@@ -210,7 +210,7 @@ export function PlaygroundPage() {
             >
               <PanelLeft className="size-4" />
             </button>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-2">
+            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">
               {activeId ? activeTitle || t('playground.untitled') : t('playground.newChat')}
             </span>
           </div>

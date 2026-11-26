@@ -14,9 +14,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  admin-ui:
+    name: admin-ui
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,6 +44,23 @@ jobs:
         working-directory: web-ui/admin-ui
         run: pnpm test
 
+      - name: Check theme contrast
+        working-directory: web-ui/admin-ui
+        run: pnpm check:contrast
+
+  user-ui:
+    name: user-ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Install user-ui dependencies
         working-directory: web-ui/user-ui
         run: npm install
@@ -50,6 +68,58 @@ jobs:
       - name: Build user-ui
         working-directory: web-ui/user-ui
         run: npm run build
+
+  rust-fmt:
+    name: rust-fmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+  rust-clippy:
+    name: rust-clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create frontend dist placeholders for rust-embed
+        run: mkdir -p web-ui/admin-ui/dist web-ui/user-ui/dist
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "rust-cache-clippy"
+          cache-on-failure: true
+
+      - name: Run clippy
+        run: cargo clippy --all-targets
+
+  rust-test:
+    name: rust-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create frontend dist placeholders for rust-embed
+        run: mkdir -p web-ui/admin-ui/dist web-ui/user-ui/dist
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable

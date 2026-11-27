@@ -567,7 +567,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
           设计稿右侧的「在新窗口打开」未实现 —— 本服务无可浏览端点（/v1/* 均需认证），渲染即死交互 */}
       <section className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 rounded-[14px] border border-transparent bg-chat-canvas px-[18px] py-3.5 shadow-hair">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[.07em] text-ink-3">
+          <div className="flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[.07em] text-ink-3">
             <span className="grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-brand-soft text-brand">
               <Link2 className="size-[11px]" />
             </span>
@@ -590,7 +590,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
         </div>
         <span aria-hidden="true" className="mx-0.5 hidden w-[0.5px] self-stretch bg-hairline sm:block" />
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[.07em] text-ink-3">
+          <div className="flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[.07em] text-ink-3">
             <span className="grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-brand-soft text-brand">
               <Link2 className="size-[11px]" />
             </span>

@@ -1,7 +1,18 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Activity, ChevronDown, Coins, Cpu, DollarSign, KeyRound, Layers, Server, Wallet } from 'lucide-react'
+import {
+  Activity,
+  ChevronDown,
+  Coins,
+  Cpu,
+  DollarSign,
+  KeyRound,
+  Layers,
+  Server,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DatePicker } from '@/components/ui/date-picker'
 import {
@@ -32,6 +43,75 @@ export const RANGE_DAYS: Record<'7' | '14' | '30', number> = { '7': 7, '14': 14,
 export interface CustomRange {
   from: string
   to: string
+}
+
+interface FilterOption {
+  id: number
+  label: string
+  serial: string
+}
+
+/** 单个过滤下拉：触发按钮显示当前选中项，菜单为「全部」+ 选项单选组 */
+function FilterDropdown({
+  icon: Icon,
+  ariaLabel,
+  allLabel,
+  value,
+  selectedLabel,
+  options,
+  onChange,
+}: {
+  icon: LucideIcon
+  ariaLabel: string
+  allLabel: string
+  value: number | null
+  selectedLabel: string
+  options: FilterOption[]
+  onChange: (id: number | null) => void
+}) {
+  const active = value !== null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          className="max-w-[168px] gap-1.5 px-2.5 text-[12px]"
+          aria-label={`${ariaLabel}: ${selectedLabel}`}
+          title={selectedLabel}
+        >
+          <Icon
+            className={`!size-[13.5px] shrink-0 ${active ? '!text-brand' : ''}`}
+            aria-hidden="true"
+          />
+          <span className={`truncate ${active ? 'font-semibold text-ink' : ''}`}>
+            {selectedLabel}
+          </span>
+          <ChevronDown className="!size-3 shrink-0 text-ink-3" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[260px] overflow-y-auto"
+      >
+        <DropdownMenuRadioGroup
+          value={active ? String(value) : 'all'}
+          onValueChange={(v) => onChange(v === 'all' ? null : Number(v))}
+        >
+          <DropdownMenuRadioItem value="all">
+            <span className="truncate">{allLabel}</span>
+          </DropdownMenuRadioItem>
+          {options.map((o) => (
+            <DropdownMenuRadioItem key={o.id} value={String(o.id)}>
+              <span className="min-w-0 flex-1 truncate">{o.label}</span>
+              <span className="ml-2 shrink-0 font-mono text-[10.5px] tabular-nums text-ink-3">
+                {o.serial}
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 /**
@@ -77,92 +157,36 @@ export function UsageFilterSelects({
         ? accountLabel(selectedCredential)
         : `#${credentialId}`
 
+  const keyOptions: FilterOption[] = sortedKeys.map((k) => {
+    const serial = `#${String(k.id).padStart(3, '0')}`
+    return { id: k.id, label: k.name || serial, serial }
+  })
+  const accountOptions: FilterOption[] = sortedCredentials.map((c) => ({
+    id: c.id,
+    label: accountLabel(c),
+    serial: `#${c.id}`,
+  }))
+
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="outline"
-            className="max-w-[168px] gap-1.5 px-2.5 text-[12px]"
-            aria-label={t('dailyStats.filterApiKeyLabel')}
-            title={selectedKeyLabel}
-          >
-            <KeyRound
-              className={`!size-[13.5px] shrink-0 ${apiKeyId !== null ? '!text-brand' : ''}`}
-              aria-hidden="true"
-            />
-            <span className={`truncate ${apiKeyId !== null ? 'font-semibold text-ink' : ''}`}>
-              {selectedKeyLabel}
-            </span>
-            <ChevronDown className="!size-3 shrink-0 text-ink-3" aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[260px] overflow-y-auto"
-        >
-          <DropdownMenuRadioGroup
-            value={apiKeyId === null ? 'all' : String(apiKeyId)}
-            onValueChange={(v) => onApiKeyChange(v === 'all' ? null : Number(v))}
-          >
-            <DropdownMenuRadioItem value="all">
-              <span className="truncate">{t('dailyStats.filterAllApiKeys')}</span>
-            </DropdownMenuRadioItem>
-            {sortedKeys.map((k) => {
-              const serial = `#${String(k.id).padStart(3, '0')}`
-              return (
-                <DropdownMenuRadioItem key={k.id} value={String(k.id)}>
-                  <span className="min-w-0 flex-1 truncate">{k.name || serial}</span>
-                  <span className="ml-2 shrink-0 font-mono text-[10.5px] tabular-nums text-ink-3">
-                    {serial}
-                  </span>
-                </DropdownMenuRadioItem>
-              )
-            })}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="outline"
-            className="max-w-[168px] gap-1.5 px-2.5 text-[12px]"
-            aria-label={t('dailyStats.filterAccountLabel')}
-            title={selectedAccountLabel}
-          >
-            <Server
-              className={`!size-[13.5px] shrink-0 ${credentialId !== null ? '!text-brand' : ''}`}
-              aria-hidden="true"
-            />
-            <span className={`truncate ${credentialId !== null ? 'font-semibold text-ink' : ''}`}>
-              {selectedAccountLabel}
-            </span>
-            <ChevronDown className="!size-3 shrink-0 text-ink-3" aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[260px] overflow-y-auto"
-        >
-          <DropdownMenuRadioGroup
-            value={credentialId === null ? 'all' : String(credentialId)}
-            onValueChange={(v) => onCredentialChange(v === 'all' ? null : Number(v))}
-          >
-            <DropdownMenuRadioItem value="all">
-              <span className="truncate">{t('dailyStats.filterAllAccounts')}</span>
-            </DropdownMenuRadioItem>
-            {sortedCredentials.map((c) => (
-              <DropdownMenuRadioItem key={c.id} value={String(c.id)}>
-                <span className="min-w-0 flex-1 truncate">{accountLabel(c)}</span>
-                <span className="ml-2 shrink-0 font-mono text-[10.5px] tabular-nums text-ink-3">
-                  #{c.id}
-                </span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <FilterDropdown
+        icon={KeyRound}
+        ariaLabel={t('dailyStats.filterApiKeyLabel')}
+        allLabel={t('dailyStats.filterAllApiKeys')}
+        value={apiKeyId}
+        selectedLabel={selectedKeyLabel}
+        options={keyOptions}
+        onChange={onApiKeyChange}
+      />
+      <FilterDropdown
+        icon={Server}
+        ariaLabel={t('dailyStats.filterAccountLabel')}
+        allLabel={t('dailyStats.filterAllAccounts')}
+        value={credentialId}
+        selectedLabel={selectedAccountLabel}
+        options={accountOptions}
+        onChange={onCredentialChange}
+      />
     </>
   )
 }

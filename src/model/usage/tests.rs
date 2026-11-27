@@ -1835,4 +1835,68 @@ mod tests {
         assert!(json.get("outcome").is_none());
         assert!(json.get("errorMessage").is_none());
     }
+
+    #[test]
+    fn test_usage_filter_matching_semantics() {
+        use crate::model::usage::UsageFilter;
+        use crate::model::usage::aggregate::DailyKey;
+
+        let rec =
+            |api_key_id: u32, credential_id: Option<u64>| -> crate::model::usage::UsageRecord {
+                serde_json::from_value(serde_json::json!({
+                    "apiKeyId": api_key_id,
+                    "credentialId": credential_id,
+                    "model": "claude-opus-4.6",
+                    "inputTokens": 100,
+                    "outputTokens": 10,
+                    "estimatedCost": 0.0,
+                    "cacheCreation5mInputTokens": 0,
+                    "cacheCreation1hInputTokens": 0,
+                    "createdAt": "2026-10-02T00:00:00Z"
+                }))
+                .unwrap()
+            };
+        let key = |api_key_id: u32, credential_id: Option<u64>| DailyKey {
+            api_key_id,
+            date: "2026-10-02".to_string(),
+            credential_id,
+            model: "claude-opus-4.6".to_string(),
+        };
+
+        // 两个维度同时过滤：必须都命中；无账号记录被账号维度排除
+        let both = UsageFilter {
+            api_key_id: Some(1),
+            credential_id: Some(7),
+        };
+        assert!(both.matches_record(&rec(1, Some(7))));
+        assert!(!both.matches_record(&rec(1, None)));
+        assert!(!both.matches_record(&rec(1, Some(8))));
+        assert!(!both.matches_record(&rec(2, Some(7))));
+        assert!(both.matches_daily_key(&key(1, Some(7))));
+        assert!(!both.matches_daily_key(&key(1, None)));
+
+        // 仅 API Key：账号维度为 None 时放行，含无账号记录
+        let key_only = UsageFilter {
+            api_key_id: Some(1),
+            credential_id: None,
+        };
+        assert!(key_only.matches_record(&rec(1, None)));
+        assert!(key_only.matches_record(&rec(1, Some(7))));
+        assert!(!key_only.matches_record(&rec(2, Some(7))));
+        assert!(key_only.matches_daily_key(&key(1, None)));
+
+        // 仅账号：无账号记录被排除
+        let acct_only = UsageFilter {
+            api_key_id: None,
+            credential_id: Some(7),
+        };
+        assert!(acct_only.matches_record(&rec(9, Some(7))));
+        assert!(!acct_only.matches_record(&rec(9, None)));
+        assert!(!acct_only.matches_daily_key(&key(9, None)));
+
+        // 全 None：全部放行
+        let none = UsageFilter::default();
+        assert!(none.matches_record(&rec(9, None)));
+        assert!(none.matches_daily_key(&key(9, None)));
+    }
 }

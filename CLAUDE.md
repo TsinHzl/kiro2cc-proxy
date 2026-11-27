@@ -21,10 +21,12 @@ cargo build --release     # release；web-ui/*/dist 编译期内嵌，dist 缺�
 
 # 前端（产物必须存在，否则 release 构建失败）
 # build-mac.sh 本地用 npm + registry.npmmirror.com；CI 用 pnpm（admin-ui）/ npm（user-ui）
-cd web-ui/admin-ui && npm install && npm run build   # pnpm test 跑 node --test scripts/*.test.mjs
+cd web-ui/admin-ui && npm install && npm run build
+#   admin-ui 另有：pnpm test（node --test scripts/*.test.mjs，4 个用例文件，需先 build）
+#                 pnpm check:contrast（python3 scripts/theme-contrast.py --check，CI 必过）
 cd web-ui/user-ui  && npm install && npm run build
 
-# 测试（当前 1309 个 #[test] / #[tokio::test]；模块内 #[cfg(test)] mod tests，大型模块用例放 tests/ 子目录）
+# 测试（当前约 1330 个 #[test] / #[tokio::test]；模块内 #[cfg(test)] mod tests，大型模块用例放 tests/ 子目录）
 cargo test                                        # 全部
 cargo test <name-substring>                       # 单个/一组，如 cargo test additional_model_request_fields
 cargo llvm-cov --lcov --output-path lcov.info     # CI 覆盖率跑法（须先构建两套前端）
@@ -51,11 +53,13 @@ cargo run -- --config app/config/config.json --credentials app/config/credential
   - `stream/` 内部：`state.rs`（状态流转）、`context/`（流式请求上下文与 usage 聚合）、`thinking*.rs`（thinking 标签重建）、`calib.rs`（客户端 token 展示口径）、`credits_footer.rs`（会话 credits 汇总，opt-in）、`echo_guard.rs`（剔除模型回声的 system-reminder）
 - `src/openai/` — OpenAI 兼容层，翻译后调用 `anthropic::handlers::post_messages`，不改动 anthropic 实现
 - `src/kiro/` — 上游客户端：`provider/`（发送、重试、故障转移、并发信号量）、`token_manager/`（多账号池、保活）、`parser/`（二进制帧解码）、`model/`（请求/事件/凭据类型）、`endpoint.rs`（4 个限流桶）
-- `src/cache/` — prompt cache 记账：`fingerprint.rs`（账号级前缀指纹）、`breakpoint.rs`（cache_control 断点模拟）、`simulation.rs`（比例兜底）
-- `src/model/` — 配置、API Key、用量、RPM、限流/失败日志、geo、chat_session
+- `src/cache/` — prompt cache 记账：`mod.rs`（四层降级链 `select_final_usage`）、`fingerprint.rs`（账号级前缀指纹）、`breakpoint.rs`（cache_control 断点模拟）、`simulation.rs`（比例兜底）、`cache_miss_diag.rs`（credits 反推命中率 <80% 时的失配诊断）
+- `src/model/` — 配置、API Key、用量、RPM、限流/失败日志、geo、chat_session；`usage/` 子模块拆 `accounting`/`aggregate`/`daily`/`export`/`pricing`/`pagination`
 - `src/admin/` + `src/admin_ui/` → `/api/admin`、`/admin`；`src/user/` + `src/user_ui/` → `/api/user`、`/user`
 - `src/token.rs`（tiktoken 计数）、`src/http_client.rs`（reqwest Client/代理）、`src/logging.rs` + `src/log_capture.rs`（可热重载 tracing 与内存日志环）、`src/common/`
 - `web-ui/admin-ui`、`web-ui/user-ui` — React + Vite + Tailwind 源码，dist 由 rust-embed 内嵌
+
+**前缀漂移诊断（只读、不影响请求内容）**：`src/anthropic/converter/drift_diag.rs` 观测 history[0] 稳定系统块指纹；`prefix_diag.rs` 观测 tools 与 history[1..] 的前缀一致性。排障 prompt cache 未命中时先看这两处 INFO 日志（`[exp2] history[0] first`、`[prefix-drift]`）。
 
 端点装配（`src/anthropic/router.rs` + `src/main.rs`）：`/v1/models`、`/v1/models/{model_id}`、`/v1/messages`、`/v1/messages/count_tokens`、`/v1/chat/completions`、`/v1/responses`、`/cc/v1/messages`（300s deadline）；公开 `/v1/ping`、`/api/hello`；`admin_psw` 非空时再挂 `/api/admin`、`/admin`、`/api/user`、`/user`。
 
@@ -90,6 +94,7 @@ Client (Anthropic SSE format)
 - **OpenAI 兼容层（`src/openai/`）是外挂适配器**：把 `/v1/chat/completions`、`/v1/responses` 的 OpenAI 请求翻译成 Anthropic Messages 请求后，复用 `anthropic::handlers::post_messages` 走完整下游链路，再把响应转回 OpenAI 格式。不改动 anthropic 模块任何实现（有意取舍，代价是 SSE 多一次解析/再编码）。
 - **Kiro 上游 4 个端点对应 4 个独立限流桶**（`src/kiro/endpoint.rs`）：ide / runtime / codewhisperer / amazonq；桶级 429 状态按 `(credential_id, endpoint)` 二元组隔离在 `EndpointBucketRegistry`，单次 429 封禁 30s。
 - **模型映射按关键词**（`converter/model.rs::map_model`）：请求模型名含 `sonnet`/`opus`/`haiku`/`gpt`/`fable` 等关键词即路由到对应 Kiro 模型，版本号（如 4.5、4.6、4.7、4.8、5、5.5）决定具体代际；未明确指定版本时 opus 兜底 4.6；未命中关键词的模型 ID 剥离 `-thinking` 后透传。
+- **OpenAI 层是另一套映射**（`src/openai/model_map.rs::map_model`）：只处理客户端模型的请求方向（`gpt-5-codex` → `gpt-5.6-terra`、`gpt-5.1-codex-max` → `gpt-5.6-luna`；`gpt-5.6-*` / `gpt-6.*` / `claude-*` 前缀透传；未知 `gpt-*` 兜底 terra 并 WARN），响应体 `model` 必须回写客户端原始名，否则 Codex 告警。改模型路由时两处都要看。
 - **模型名含 `thinking` 时覆写 thinking 配置**（`handlers/helpers.rs::override_thinking_from_model_name`）：opus 4.6+ 覆写为 adaptive，其余为 enabled，budget 固定 20000。
 - **additionalModelRequestFields 有"模型代际 × 字段"约束矩阵**：max_tokens 下限 1024 对全部 Claude 代际生效，上限按代际分 128K/64K 档；4.5 代际与 qwen3-coder-next / glm-5 / deepseek-3.2 / minimax-m2.5 / kimi-k3 整体跳过该字段（`converter/thinking.rs::additional_fields_skipped`）；GPT 系改发 `reasoning.effort`。详见 `converter/fields.rs::build_additional_model_request_fields` 注释与 `docs/源码全景解析.md` 难点 8。
 - **Prompt cache 用量四层降级链**（`src/cache/mod.rs`）：metering 真值 → `token::count_prefix_tokens` 前缀估算 → fingerprint 前缀指纹追踪（账号级）→ 比例模拟兜底。
@@ -104,6 +109,23 @@ Client (Anthropic SSE format)
 - `admin_psw` 非空才启用 Admin API/UI 与 User API/UI；为空时只暴露 Anthropic/OpenAI 端点。
 - 运行时状态全部落在配置文件同目录：`api_keys.json`、`api_key_usage.json`、`api_key_id_counter.json`、`throttle_log.json`、`failure_log.json`、`prompt_cache.json`、`chat_sessions/`、`kiro_*.json`、`ip2region_v4.xdb`（本地部署即 `app/config/`），敏感文件已 gitignore。
 
+### 运行时行为开关（`Config` + `main.rs` 全局 setter）
+
+这些开关由 `main.rs` 启动时注入 `anthropic::set_*` 全局变量，改相关逻辑前先确认开关语义，别把 opt-in 行为当默认：
+
+| 字段（camelCase JSON） | 默认 | 作用 |
+|---|---|---|
+| `clientTokenPassthrough` | `true` | usage 1:1 上报真实值，绕过 `CLIENT_TOKEN_DISPLAY_SCALE` 缩放 |
+| `outputTokensIncludeThinking` | `false` | 客户端 output_tokens 是否含 thinking（Anthropic 官方口径为包含） |
+| `thinkingAsText` / `thinkingCollapse` | `false` | 出站 thinking 改写为 text 块 / 结束后折叠为可折叠块（仅 Claude Code 入口） |
+| `showSessionCredits` | `false` | 回复末尾附 turn/session credits 汇总（`stream/credits_footer.rs`） |
+| `forwardSuggestionMode` | `false` | Claude Code 输入建议请求（末条含 `[SUGGESTION MODE`）默认拦截返回空、不转发不计费 |
+| `writeChunkingMaxLines` | 非 0 | 工具参数分块写入行数上限；设 0 关闭，大块参数可能触发上游约 240s 重置 |
+| `modelsOfficialAliases` | `false` | `/v1/models` 为点号 ID 追加连字符别名，供下游网关生成映射 |
+| `promptCacheAccounting` | `false` | 用 cache_control 断点模拟取代前缀估算（`cache/breakpoint.rs`） |
+| `dumpKiroBody` | `false` | 请求体落盘 `app/config/kiro-body-dump/`，排障用，用完关闭 |
+| `debugLogs` / `logFile` | `false` / 无 | 三处日志共用同一可重载过滤器，运行时可热切换 |
+
 ## 开发约定（来自 openspec/project.md）
 
 - `cargo fmt` + `cargo clippy` clean 后才可提交
@@ -113,7 +135,7 @@ Client (Anthropic SSE format)
 - 改动局限于最小必要范围，不做无关重构
 - 所有公开行为变更需同步更新单元测试（`#[cfg(test)] mod tests`；大型模块用例放所属模块的 `tests/` 子目录，如 `src/anthropic/converter/tests/`）
 - Commit 遵循 Conventional Commits（feat/fix/refactor/chore），提交信息用中文
-- CI：`.github/workflows/test.yaml`（先构建两套前端再 `cargo llvm-cov` 上传 codecov）、`build.yaml`（tag 构建 macOS arm64/x64 + Windows 产物）、`docker-build.yaml`
+- CI：`.github/workflows/test.yaml` 已拆成 5 个并行 job —— `admin-ui`（pnpm install/build/test/check:contrast）、`user-ui`（npm install/build）、`rust-fmt`、`rust-clippy`（只建空 `dist` 占位目录即可过 rust-embed）、`rust-test`（`cargo llvm-cov` 上传 codecov）；`build.yaml`（tag 构建 macOS arm64/x64 + Windows 产物，pre-check 校验 tag 与 `Cargo.toml` version）、`docker-build.yaml`
 
 ## 深入文档
 
@@ -121,5 +143,8 @@ Client (Anthropic SSE format)
 - `docs/源码阅读路线图.md` — 新手从零到精通的源码阅读路径（五阶段学习路线）
 - `docs/源码全景解析.md` — 全链路深度解析 + 8 个难点攻坚记录（二进制帧协议、thinking 标签检测、prompt caching、tiktoken 等）
 - `docs/代码速查表.md` — 功能 → 代码位置速查表
+- `docs/Kiro缓存与状态管理解析.md`、`docs/Claude_Code_提示词缓存分析.md` — prompt cache / 状态管理专题
+- `docs/troubleshooting/`、`docs/部署指南_*.md` — 排障与部署（VPS / Zeabur / NewAPI）
+- `scripts/test-cache-effectiveness.sh` — 用 admin API 的 `creditsUsed` 反算实测缓存命中率
 - `openspec/project.md` — 项目上下文与开发约定
 - `.claude/skills/cache-credits-analyzer/` — 分析访问日志计算 prompt cache 节省 credits 的 skill

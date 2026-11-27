@@ -4,15 +4,19 @@ import { Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { copyToClipboard } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
+import { MathView } from './math'
+import { readMathBlock } from './math-syntax'
 
 /**
  * 轻量 Markdown 渲染：只覆盖对话里常见的语法（标题 / 列表 / 引用 / 表格 / 代码块 /
- * 行内代码 / 粗斜体 / 链接），直接产出 React 元素，不使用 dangerouslySetInnerHTML。
+ * 行内代码 / 粗斜体 / 链接 / LaTeX 公式），直接产出 React 元素。
  * 模型输出属于不可信内容，所以不引入原始 HTML 支持，链接也只放行 http(s)。
+ * 唯一的 dangerouslySetInnerHTML 在 math.tsx，只承载 KaTeX（trust:false）生成的公式 HTML。
  */
 
 type Block =
   | { type: 'code'; lang: string; body: string }
+  | { type: 'math'; tex: string }
   | { type: 'heading'; level: number; text: string }
   | { type: 'hr' }
   | { type: 'quote'; text: string }
@@ -73,6 +77,13 @@ function parseBlocks(text: string): Block[] {
       continue
     }
 
+    const math = readMathBlock(lines, i)
+    if (math) {
+      blocks.push({ type: 'math', tex: math.tex })
+      i = math.next
+      continue
+    }
+
     const heading = HEADING.exec(line)
     if (heading) {
       blocks.push({ type: 'heading', level: heading[1].length, text: heading[2] })
@@ -120,15 +131,24 @@ function parseBlocks(text: string): Block[] {
 
     const para: string[] = [line]
     i++
-    while (i < lines.length && lines[i].trim() !== '' && !isBlockStart(lines[i], lines[i + 1])) para.push(lines[i++])
+    while (
+      i < lines.length &&
+      lines[i].trim() !== '' &&
+      !isBlockStart(lines[i], lines[i + 1]) &&
+      !readMathBlock(lines, i)
+    ) {
+      para.push(lines[i++])
+    }
     blocks.push({ type: 'paragraph', text: para.join('\n') })
   }
 
   return blocks
 }
 
-// 依次匹配：行内代码 / 粗体 / 删除线 / 斜体 / 链接。粗体必须排在斜体前，否则 ** 会被拆成两个 *。
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(~~[^~\n]+?~~)|(\*(?!\s)[^*\n]+?\*)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g
+// 依次匹配：行内代码 / 粗体 / 删除线 / 斜体 / 链接 / 行内公式（$$…$$、\(…\)）。粗体必须排在斜体前，否则 ** 会被拆成两个 *。
+// 不支持单 $…$ 公式：正文里的金额（$0.01 ~ $0.02）会被误判。
+const INLINE =
+  /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(~~[^~\n]+?~~)|(\*(?!\s)[^*\n]+?\*)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))|(\$\$(?:\\.|[^\n\\])+?\$\$)|(\\\((?:\\.|[^\n\\])+?\\\))/g
 
 function renderInline(text: string): ReactNode[] {
   const nodes: ReactNode[] = []
@@ -163,6 +183,8 @@ function renderInline(text: string): ReactNode[] {
           {token.slice(1, sep)}
         </a>,
       )
+    } else if (m[6] || m[7]) {
+      nodes.push(<MathView key={key++} tex={token.slice(2, -2).trim()} display={false} />)
     }
     last = index + token.length
   }
@@ -217,6 +239,8 @@ function renderBlock(block: Block, key: number): ReactNode {
   switch (block.type) {
     case 'code':
       return <CodeBlock key={key} lang={block.lang} body={block.body} />
+    case 'math':
+      return <MathView key={key} tex={block.tex} display />
     case 'heading': {
       const Tag = `h${Math.min(block.level, 6)}` as 'h1'
       return <Tag key={key} className={HEADING_CLASS[block.level]}>{renderInline(block.text)}</Tag>

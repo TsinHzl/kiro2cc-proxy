@@ -48,10 +48,14 @@ export function PageHead({ crumb, title, note, actions, onBack }: PageHeadProps)
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
-          <h1 className="text-[20px] font-semibold leading-[1.2] tracking-[-.025em] text-ink">{title}</h1>
+          {/* 副标题与标题固定 16px 间距：作为外层 flex 项时，间距会被更宽的面包屑撑开。
+              窄屏放不下时副标题折到下一行（从标题左缘起排），不挤压标题 */}
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
+            <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold leading-[1.2] tracking-[-.025em] text-ink">{title}</h1>
+            {note && <p className="min-w-0 truncate text-[12px] text-ink-3">{note}</p>}
+          </div>
         </div>
       </div>
-      {note && <p className="ml-0.5 min-w-0 truncate pb-0.5 text-[12px] text-ink-3">{note}</p>}
       {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>}
     </div>
   )

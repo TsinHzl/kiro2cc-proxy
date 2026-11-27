@@ -553,16 +553,16 @@ export function usePlayground() {
     }
   }, [refreshList, startNew, t])
 
-  /** 修改会话标题；排入 saveChainRef 串行执行，避免与消息保存请求乱序覆盖 */
-  const renameSession = useCallback(
-    (id: string, title: string): Promise<boolean> => {
+  /** 将会话元数据变更（重命名 / 置顶）排入 saveChainRef 串行执行，避免与消息保存请求乱序覆盖 */
+  const enqueueMetaTask = useCallback(
+    (action: () => Promise<unknown>, errorKey: 'playground.renameFailed' | 'playground.pinFailed'): Promise<boolean> => {
       const task = async (): Promise<boolean> => {
         try {
-          await renameChatSession(id, title)
+          await action()
           void refreshList()
           return true
         } catch (error) {
-          toast.error(t('playground.renameFailed', { message: extractErrorMessage(error) }))
+          toast.error(t(errorKey, { message: extractErrorMessage(error) }))
           return false
         }
       }
@@ -573,24 +573,16 @@ export function usePlayground() {
     [refreshList, t],
   )
 
-  /** 切换会话置顶状态；排入 saveChainRef 串行执行，避免与消息保存请求乱序覆盖 */
+  const renameSession = useCallback(
+    (id: string, title: string): Promise<boolean> =>
+      enqueueMetaTask(() => renameChatSession(id, title), 'playground.renameFailed'),
+    [enqueueMetaTask],
+  )
+
   const togglePinSession = useCallback(
-    (id: string, pinned: boolean): Promise<boolean> => {
-      const task = async (): Promise<boolean> => {
-        try {
-          await setChatSessionPinned(id, pinned)
-          void refreshList()
-          return true
-        } catch (error) {
-          toast.error(t('playground.pinFailed', { message: extractErrorMessage(error) }))
-          return false
-        }
-      }
-      const next = saveChainRef.current.then(task, task)
-      saveChainRef.current = next
-      return next
-    },
-    [refreshList, t],
+    (id: string, pinned: boolean): Promise<boolean> =>
+      enqueueMetaTask(() => setChatSessionPinned(id, pinned), 'playground.pinFailed'),
+    [enqueueMetaTask],
   )
 
   const updateConfig = useCallback(<K extends keyof PlaygroundConfig>(key: K, value: PlaygroundConfig[K]) => {

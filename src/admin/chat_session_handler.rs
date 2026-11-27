@@ -147,11 +147,7 @@ pub async fn update_chat_session(
 ) -> Result<Json<ChatSessionMeta>, ChatApiError> {
     with_store(&state, move |s| {
         match (payload.messages, payload.title, payload.pinned) {
-            (Some(messages), title, None) => s.update(&id, title.as_deref(), messages),
-            (Some(messages), title, Some(pinned)) => {
-                s.update(&id, title.as_deref(), messages)?;
-                s.update_meta(&id, None, Some(pinned))
-            }
+            (Some(messages), title, pinned) => s.update(&id, title.as_deref(), pinned, messages),
             (None, None, None) => Err(ChatSessionError::Invalid(
                 "title、pinned 和 messages 不能同时为空".into(),
             )),

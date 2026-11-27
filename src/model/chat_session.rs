@@ -250,11 +250,12 @@ impl ChatSessionStore {
         Ok(meta)
     }
 
-    /// 整体替换消息；`title` 为 None 时保留原标题
+    /// 整体替换消息；`title` / `pinned` 为 None 时保留原值
     pub fn update(
         &self,
         id: &str,
         title: Option<&str>,
+        pinned: Option<bool>,
         messages: Vec<Value>,
     ) -> Result<ChatSessionMeta, ChatSessionError> {
         if !valid_id(id) {
@@ -270,7 +271,7 @@ impl ChatSessionStore {
                 .unwrap_or_else(|| existing.title.clone()),
             created_at: existing.created_at,
             updated_at: now_ms(),
-            pinned: existing.pinned,
+            pinned: pinned.unwrap_or(existing.pinned),
             messages,
         };
         self.write_session(&session)?;
@@ -402,13 +403,15 @@ mod tests {
         let got = store.get(&meta.id).unwrap();
         assert_eq!(got.messages.len(), 2);
 
-        let updated = store.update(&meta.id, None, msgs(4)).unwrap();
+        let updated = store.update(&meta.id, None, None, msgs(4)).unwrap();
         assert_eq!(updated.title, "你好", "title 为 None 时应保留原标题");
         assert_eq!(updated.message_count, 4);
         assert_eq!(updated.created_at, meta.created_at);
         assert!(updated.updated_at >= meta.updated_at);
 
-        let renamed = store.update(&meta.id, Some("新标题"), msgs(4)).unwrap();
+        let renamed = store
+            .update(&meta.id, Some("新标题"), None, msgs(4))
+            .unwrap();
         assert_eq!(renamed.title, "新标题");
 
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -498,7 +501,7 @@ mod tests {
             );
             assert!(
                 matches!(
-                    store.update(id, None, vec![]),
+                    store.update(id, None, None, vec![]),
                     Err(ChatSessionError::NotFound)
                 ),
                 "{id}"
@@ -544,7 +547,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         let b = store.create("b", vec![]).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
-        store.update(&a.id, None, msgs(1)).unwrap();
+        store.update(&a.id, None, None, msgs(1)).unwrap();
 
         let ids: Vec<_> = store.list().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, vec![a.id.clone(), b.id.clone()]);
@@ -555,7 +558,7 @@ mod tests {
         let ids: Vec<_> = store.list().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, vec![b.id.clone(), a.id.clone()]);
 
-        let updated_b = store.update(&b.id, None, msgs(2)).unwrap();
+        let updated_b = store.update(&b.id, None, None, msgs(2)).unwrap();
         assert!(updated_b.pinned, "更新消息应保留置顶状态");
 
         let unpinned_b = store.update_meta(&b.id, None, Some(false)).unwrap();

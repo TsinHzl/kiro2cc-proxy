@@ -255,11 +255,11 @@ export function PlaygroundPage() {
               <span className="truncate text-[13px] font-semibold text-ink">
                 {activeId ? activeTitle || t('playground.untitled') : t('playground.newChat')}
               </span>
-              {activeId && (
+              {activeSession && (
                 <>
                   <button
                     type="button"
-                    onClick={() => openRenameDialog({ id: activeId, title: activeTitle ?? '' })}
+                    onClick={() => openRenameDialog({ id: activeSession.id, title: activeSession.title })}
                     title={t('playground.editTitle')}
                     aria-label={t('playground.editTitle')}
                     className="grid size-7 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
@@ -268,7 +268,7 @@ export function PlaygroundPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleTogglePin({ id: activeId, pinned: activePinned })}
+                    onClick={() => handleTogglePin(activeSession)}
                     title={t(activePinned ? 'playground.unpinSession' : 'playground.pinSession')}
                     aria-label={t(activePinned ? 'playground.unpinSession' : 'playground.pinSession')}
                     aria-pressed={activePinned}

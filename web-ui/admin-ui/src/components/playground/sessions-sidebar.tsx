@@ -92,7 +92,7 @@ export function SessionsSidebar({
                       {session.pinned && (
                         <Pin
                           className="size-3 shrink-0 text-brand"
-                          aria-label={t('playground.pinSession')}
+                          aria-hidden="true"
                         />
                       )}
                       <span className="truncate">{session.title || t('playground.untitled')}</span>

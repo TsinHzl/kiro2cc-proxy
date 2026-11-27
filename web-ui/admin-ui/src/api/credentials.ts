@@ -422,6 +422,22 @@ export async function updateChatSession(
   return data
 }
 
+export async function renameChatSession(
+  id: string,
+  title: string
+): Promise<ChatSessionMeta> {
+  const { data } = await api.put<ChatSessionMeta>(`/chat/sessions/${id}`, { title })
+  return data
+}
+
+export async function setChatSessionPinned(
+  id: string,
+  pinned: boolean
+): Promise<ChatSessionMeta> {
+  const { data } = await api.put<ChatSessionMeta>(`/chat/sessions/${id}`, { pinned })
+  return data
+}
+
 export async function deleteChatSession(id: string): Promise<SuccessResponse> {
   const { data } = await api.delete<SuccessResponse>(`/chat/sessions/${id}`)
   return data

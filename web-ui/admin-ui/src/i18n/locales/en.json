@@ -725,6 +725,10 @@
     "history": "History",
     "historyEmpty": "No conversations yet. Your first message is saved to the server automatically.",
     "untitled": "Untitled chat",
+    "editTitle": "Edit chat title",
+    "editTitlePlaceholder": "Enter chat title",
+    "pinSession": "Pin chat",
+    "unpinSession": "Unpin chat",
     "messageCount_one": "{{count}} message",
     "messageCount_other": "{{count}} messages",
     "deleteSession": "Delete chat",
@@ -734,7 +738,11 @@
     "confirmClearAll": "Clear all chat history? This cannot be undone.",
     "saveFailed": "Failed to save chat: {{message}}",
     "loadFailed": "Failed to load chat: {{message}}",
-    "deleteFailed": "Delete failed: {{message}}"
+    "deleteFailed": "Delete failed: {{message}}",
+    "renameFailed": "Failed to rename chat: {{message}}",
+    "pinFailed": "Failed to update pin state: {{message}}",
+    "expandMessage": "Expand",
+    "collapseMessage": "Collapse"
   },
   "models": {
     "pageTitle": "Supported Models",

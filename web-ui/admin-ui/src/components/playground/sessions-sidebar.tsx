@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { Loader2, MessageSquarePlus, Trash2 } from 'lucide-react'
+import { Loader2, MessageSquarePlus, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatMonthDayTime } from '@/lib/locale'
 import type { ChatSessionMeta } from '@/types/api'
@@ -13,11 +13,13 @@ interface SessionsSidebarProps {
   className?: string
   onNew: () => void
   onSelect: (id: string) => void
+  onTogglePin: (session: ChatSessionMeta) => void
+  onRename: (session: ChatSessionMeta) => void
   onDelete: (session: ChatSessionMeta) => void
   onClearAll: () => void
 }
 
-/** 历史对话列表：切换、删除单个会话、清空全部 */
+/** 历史对话列表：切换、置顶、重命名、删除单个会话、清空全部 */
 export function SessionsSidebar({
   sessions,
   isLoading,
@@ -26,6 +28,8 @@ export function SessionsSidebar({
   className = '',
   onNew,
   onSelect,
+  onTogglePin,
+  onRename,
   onDelete,
   onClearAll,
 }: SessionsSidebarProps) {
@@ -80,27 +84,56 @@ export function SessionsSidebar({
                     onClick={() => onSelect(session.id)}
                     disabled={locked && !active}
                     aria-current={active || undefined}
-                    className={`block w-full rounded-[9px] py-2 pl-3 pr-9 text-left transition-all disabled:pointer-events-none disabled:opacity-60 ${
+                    className={`block w-full rounded-[9px] py-2 pl-3 pr-3 text-left transition-all group-focus-within:pr-[82px] group-hover:pr-[82px] disabled:pointer-events-none disabled:opacity-60 max-md:pr-[82px] ${
                       active ? 'bg-brand-soft shadow-[inset_0_0_0_0.5px_var(--brand-line)]' : 'hover:bg-[color-mix(in_srgb,var(--brand-soft)_45%,transparent)]'
                     }`}
                   >
-                    <div className={`truncate text-[13px] ${active ? 'font-semibold text-ink' : 'text-ink-2'}`}>
-                      {session.title || t('playground.untitled')}
+                    <div className={`flex items-center gap-1.5 text-[13px] ${active ? 'font-semibold text-ink' : 'text-ink-2'}`}>
+                      {session.pinned && (
+                        <Pin
+                          className="size-3 shrink-0 text-brand"
+                          aria-label={t('playground.pinSession')}
+                        />
+                      )}
+                      <span className="truncate">{session.title || t('playground.untitled')}</span>
                     </div>
                     <div className="mt-0.5 truncate text-[11px] text-ink-3">
                       {formatMonthDayTime(session.updatedAt)} · {t('playground.messageCount', { count: session.messageCount })}
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(session)}
-                    disabled={deleteDisabled}
-                    title={t('playground.deleteSession')}
-                    aria-label={t('playground.deleteSession')}
-                    className="absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-ink-3 opacity-0 transition-opacity hover:bg-surface hover:text-danger focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-0 group-hover:opacity-100 max-md:opacity-100"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
+                  <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => onTogglePin(session)}
+                      title={t(session.pinned ? 'playground.unpinSession' : 'playground.pinSession')}
+                      aria-label={t(session.pinned ? 'playground.unpinSession' : 'playground.pinSession')}
+                      aria-pressed={Boolean(session.pinned)}
+                      className={`grid size-6 place-items-center rounded-md transition-colors hover:bg-surface ${
+                        session.pinned ? 'text-brand hover:text-brand' : 'text-ink-3 hover:text-ink'
+                      }`}
+                    >
+                      {session.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRename(session)}
+                      title={t('playground.editTitle')}
+                      aria-label={t('playground.editTitle')}
+                      className="grid size-6 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface hover:text-ink"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(session)}
+                      disabled={deleteDisabled}
+                      title={t('playground.deleteSession')}
+                      aria-label={t('playground.deleteSession')}
+                      className="grid size-6 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface hover:text-danger disabled:pointer-events-none disabled:opacity-30"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
                 </li>
               )
             })}

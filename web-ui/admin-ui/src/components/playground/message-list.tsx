@@ -6,7 +6,9 @@ import {
   ArrowUp,
   Brain,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Coins,
   Copy,
   Globe,
@@ -29,6 +31,16 @@ const STICK_THRESHOLD_PX = 80
 
 /** 每页消息条数（用户与助手消息各算一条） */
 const MESSAGES_PER_PAGE = 100
+
+/** 用户长消息默认折叠后的最大显示高度（px，约 6 行正文） */
+const USER_COLLAPSED_MAX_HEIGHT_PX = 160
+/** 触发用户消息默认折叠的高度阈值（px，约 8 行正文，避免只多出 1 行也折叠） */
+const USER_COLLAPSE_THRESHOLD_PX = 200
+/** 折叠态底部渐隐遮罩：不依赖实体底色，兼容任意主题与极光玻璃透明画布 */
+const COLLAPSED_MASK_STYLE = {
+  maskImage: 'linear-gradient(to bottom, black 62%, transparent 100%)',
+  WebkitMaskImage: 'linear-gradient(to bottom, black 62%, transparent 100%)',
+} as const
 
 function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`
@@ -210,6 +222,90 @@ function UsageStats({ usage, reasoning }: { usage: NonNullable<ChatMessage['usag
   )
 }
 
+interface UserMessageBubbleProps {
+  content: string
+  copied: boolean
+  onCopy: () => void
+}
+
+/** 用户长消息气泡：超出阈值默认折叠并支持点击气泡或按钮展开/收起 */
+function UserMessageBubble({ content, copied, onCopy }: UserMessageBubbleProps) {
+  const { t } = useTranslation()
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [collapsible, setCollapsible] = useState<boolean | null>(null)
+  const [expanded, setExpanded] = useState(false)
+
+  useLayoutEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+    const check = () => {
+      const next = el.scrollHeight > USER_COLLAPSE_THRESHOLD_PX
+      setCollapsible((prev) => (prev === next ? prev : next))
+    }
+    check()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [content])
+
+  const collapsed = collapsible === true && !expanded
+  // 首次测量完成前先按阈值限制高度，避免长消息在首帧撑开滚动高度
+  const clampStyle = collapsed
+    ? { ...COLLAPSED_MASK_STYLE, maxHeight: USER_COLLAPSED_MAX_HEIGHT_PX }
+    : collapsible === null && !expanded
+      ? { maxHeight: USER_COLLAPSE_THRESHOLD_PX }
+      : undefined
+  const clampClass = collapsed
+    ? 'overflow-hidden cursor-pointer'
+    : collapsible === null && !expanded
+      ? 'overflow-hidden'
+      : ''
+
+  return (
+    <>
+      <div
+        ref={boxRef}
+        onClick={() => {
+          if (collapsed && !window.getSelection()?.toString()) setExpanded(true)
+        }}
+        style={clampStyle}
+        className={`max-w-[85%] whitespace-pre-wrap break-words rounded-[16px] bg-[color-mix(in_srgb,var(--surface-3)_40%,transparent)] px-3.5 py-2.5 text-[13.5px] leading-[1.7] text-ink ${clampClass}`}
+      >
+        {content}
+      </div>
+      <div className="-mt-0.5 flex items-center gap-1.5">
+        {/* 悬停或键盘聚焦时显示；触屏设备没有悬停，始终显示 */}
+        <div className="flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+          <ActionButton label={copied ? t('common.copied') : t('common.copy')} onClick={onCopy}>
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+          </ActionButton>
+        </div>
+        {collapsible && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="inline-flex items-center gap-1 rounded-full border-[0.5px] border-hairline bg-[color-mix(in_srgb,var(--surface-3)_35%,transparent)] px-2.5 py-0.5 text-[11.5px] font-medium text-ink-2 transition-colors hover:bg-[color-mix(in_srgb,var(--surface-3)_60%,transparent)] hover:text-ink"
+          >
+            {expanded ? (
+              <>
+                <ChevronUp className="size-3" aria-hidden="true" />
+                {t('playground.collapseMessage')}
+              </>
+            ) : (
+              <>
+                <ChevronDown className="size-3" aria-hidden="true" />
+                {t('playground.expandMessage')}
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    </>
+  )
+}
+
 interface MessageItemProps {
   message: ChatMessage
   canRegenerate: boolean
@@ -241,17 +337,7 @@ const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegene
           </div>
         )}
         {message.content !== '' && (
-          <>
-            <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[16px] bg-[color-mix(in_srgb,var(--surface-3)_40%,transparent)] px-3.5 py-2.5 text-[13.5px] leading-[1.7] text-ink">
-              {message.content}
-            </div>
-            {/* 悬停或键盘聚焦时显示；触屏设备没有悬停，始终显示 */}
-            <div className="-mt-1 flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-              <ActionButton label={copied ? t('common.copied') : t('common.copy')} onClick={handleCopy}>
-                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-              </ActionButton>
-            </div>
-          </>
+          <UserMessageBubble content={message.content} copied={copied} onCopy={handleCopy} />
         )}
       </div>
     )

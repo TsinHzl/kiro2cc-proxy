@@ -96,7 +96,7 @@ export function UsageMetricsBar({
     <div className="shrink-0" aria-busy={isDailyLoading}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-3">
         <span role={isDailyError ? 'alert' : undefined}>{note}</span>
-        <span className="inline-flex items-center rounded-full border-[0.5px] border-hairline bg-surface px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-ink-2">
+        <span className="inline-flex items-center rounded-full border-[0.5px] border-hairline bg-transparent px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-ink-2">
           {from === to ? from : `${from} — ${to}`} · UTC+8
         </span>
       </div>

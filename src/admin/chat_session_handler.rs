@@ -36,7 +36,10 @@ pub struct CreateChatSessionRequest {
 pub struct UpdateChatSessionRequest {
     /// 不传则保留原标题
     pub title: Option<String>,
-    pub messages: Vec<Value>,
+    /// 不传则保留原置顶状态
+    pub pinned: Option<bool>,
+    /// 不传则保留原消息（仅修改标题或置顶状态，不刷新 updatedAt）
+    pub messages: Option<Vec<Value>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -143,7 +146,17 @@ pub async fn update_chat_session(
     Json(payload): Json<UpdateChatSessionRequest>,
 ) -> Result<Json<ChatSessionMeta>, ChatApiError> {
     with_store(&state, move |s| {
-        s.update(&id, payload.title.as_deref(), payload.messages)
+        match (payload.messages, payload.title, payload.pinned) {
+            (Some(messages), title, None) => s.update(&id, title.as_deref(), messages),
+            (Some(messages), title, Some(pinned)) => {
+                s.update(&id, title.as_deref(), messages)?;
+                s.update_meta(&id, None, Some(pinned))
+            }
+            (None, None, None) => Err(ChatSessionError::Invalid(
+                "title、pinned 和 messages 不能同时为空".into(),
+            )),
+            (None, title, pinned) => s.update_meta(&id, title.as_deref(), pinned),
+        }
     })
     .await
     .map(Json)

@@ -257,6 +257,7 @@ export interface ChatSessionMeta {
   title: string
   createdAt: number
   updatedAt: number
+  pinned?: boolean
   messageCount: number
 }
 

@@ -1,10 +1,19 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, PanelLeft } from 'lucide-react'
+import { Loader2, PanelLeft, Pencil, Pin, PinOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { readStoredChatSidebarOpen, writeStoredChatSidebarOpen } from '@/components/dashboard/panel-constants'
 import { PageHead } from '@/components/page-head'
+import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { useApiKeys, useChatSessions, useCredentials, usePlaygroundModels, useUiPreferences, useUpdateUiPreferences } from '@/hooks/use-credentials'
 import { toast } from '@/lib/toast'
 import { extractErrorMessage } from '@/lib/utils'
@@ -35,6 +44,8 @@ export function PlaygroundPage() {
     selectSession,
     deleteSession,
     clearSessions,
+    renameSession,
+    togglePinSession,
     updateConfig,
   } = usePlayground()
   const { data: apiKeys } = useApiKeys()
@@ -107,7 +118,9 @@ export function PlaygroundPage() {
   const runOptions = { apiKey: activeKey?.key ?? null, model, effort, webSearch }
   const canChat = activeKey !== null && model !== '' && !loading
 
-  const activeTitle = sessions?.find((s) => s.id === activeId)?.title
+  const activeSession = sessions?.find((s) => s.id === activeId)
+  const activeTitle = activeSession?.title
+  const activePinned = Boolean(activeSession?.pinned)
 
   const handleRegenerate = useCallback(
     () => {
@@ -138,6 +151,32 @@ export function PlaygroundPage() {
 
   const handleClearAll = async () => {
     if (await confirmDialog(t('playground.confirmClearAll'))) await clearSessions()
+  }
+
+  const handleTogglePin = (session: { id: string; pinned?: boolean }) => {
+    void togglePinSession(session.id, !session.pinned)
+  }
+
+  const [renamingTarget, setRenamingTarget] = useState<{ id: string; title: string } | null>(null)
+  const [titleDraft, setTitleDraft] = useState('')
+  const [renaming, setRenaming] = useState(false)
+
+  const openRenameDialog = (target: { id: string; title: string }) => {
+    setRenamingTarget({ id: target.id, title: target.title })
+    setTitleDraft(target.title)
+  }
+
+  const handleConfirmRename = async () => {
+    if (!renamingTarget || renaming) return
+    const nextTitle = titleDraft.trim()
+    if (nextTitle === renamingTarget.title.trim()) {
+      setRenamingTarget(null)
+      return
+    }
+    setRenaming(true)
+    const ok = await renameSession(renamingTarget.id, nextTitle)
+    setRenaming(false)
+    if (ok) setRenamingTarget(null)
   }
 
   return (
@@ -176,6 +215,8 @@ export function PlaygroundPage() {
             locked={isGenerating}
             onNew={handleNew}
             onSelect={handleSelect}
+            onTogglePin={handleTogglePin}
+            onRename={openRenameDialog}
             onDelete={handleDelete}
             onClearAll={handleClearAll}
           />
@@ -210,9 +251,36 @@ export function PlaygroundPage() {
             >
               <PanelLeft className="size-4" />
             </button>
-            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">
-              {activeId ? activeTitle || t('playground.untitled') : t('playground.newChat')}
-            </span>
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <span className="truncate text-[13px] font-semibold text-ink">
+                {activeId ? activeTitle || t('playground.untitled') : t('playground.newChat')}
+              </span>
+              {activeId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openRenameDialog({ id: activeId, title: activeTitle ?? '' })}
+                    title={t('playground.editTitle')}
+                    aria-label={t('playground.editTitle')}
+                    className="grid size-7 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                  >
+                    <Pencil className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePin({ id: activeId, pinned: activePinned })}
+                    title={t(activePinned ? 'playground.unpinSession' : 'playground.pinSession')}
+                    aria-label={t(activePinned ? 'playground.unpinSession' : 'playground.pinSession')}
+                    aria-pressed={activePinned}
+                    className={`grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-surface-3 ${
+                      activePinned ? 'text-brand hover:text-brand' : 'text-ink-3 hover:text-ink'
+                    }`}
+                  >
+                    {activePinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           {loading ? (
@@ -260,6 +328,48 @@ export function PlaygroundPage() {
           </div>
         </div>
       </div>
+
+      <Dialog
+        open={renamingTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !renaming) setRenamingTarget(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('playground.editTitle')}</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void handleConfirmRename()
+            }}
+            className="space-y-4"
+          >
+            <Input
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              placeholder={t('playground.editTitlePlaceholder')}
+              maxLength={120}
+              autoFocus
+              disabled={renaming}
+            />
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={renaming}
+                onClick={() => setRenamingTarget(null)}
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" disabled={renaming}>
+                {t('common.save')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

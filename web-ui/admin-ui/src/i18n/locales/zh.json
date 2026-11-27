@@ -724,6 +724,10 @@
     "history": "历史对话",
     "historyEmpty": "还没有历史对话。发送第一条消息后会自动保存到服务器。",
     "untitled": "未命名对话",
+    "editTitle": "编辑对话标题",
+    "editTitlePlaceholder": "输入对话标题",
+    "pinSession": "置顶对话",
+    "unpinSession": "取消置顶",
     "messageCount": "{{count}} 条消息",
     "deleteSession": "删除对话",
     "clearAll": "清空全部历史对话",
@@ -732,7 +736,11 @@
     "confirmClearAll": "清空全部历史对话？该操作无法恢复。",
     "saveFailed": "对话保存失败：{{message}}",
     "loadFailed": "加载对话失败：{{message}}",
-    "deleteFailed": "删除失败：{{message}}"
+    "deleteFailed": "删除失败：{{message}}",
+    "renameFailed": "修改标题失败：{{message}}",
+    "pinFailed": "置顶操作失败：{{message}}",
+    "expandMessage": "展开",
+    "collapseMessage": "收起"
   },
   "models": {
     "pageTitle": "支持模型",

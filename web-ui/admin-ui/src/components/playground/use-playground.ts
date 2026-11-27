@@ -7,6 +7,8 @@ import {
   createChatSession,
   deleteChatSession,
   getChatSession,
+  renameChatSession,
+  setChatSessionPinned,
   updateChatSession,
 } from '@/api/credentials'
 import { CHAT_SESSIONS_KEY } from '@/hooks/use-credentials'
@@ -551,6 +553,46 @@ export function usePlayground() {
     }
   }, [refreshList, startNew, t])
 
+  /** 修改会话标题；排入 saveChainRef 串行执行，避免与消息保存请求乱序覆盖 */
+  const renameSession = useCallback(
+    (id: string, title: string): Promise<boolean> => {
+      const task = async (): Promise<boolean> => {
+        try {
+          await renameChatSession(id, title)
+          void refreshList()
+          return true
+        } catch (error) {
+          toast.error(t('playground.renameFailed', { message: extractErrorMessage(error) }))
+          return false
+        }
+      }
+      const next = saveChainRef.current.then(task, task)
+      saveChainRef.current = next
+      return next
+    },
+    [refreshList, t],
+  )
+
+  /** 切换会话置顶状态；排入 saveChainRef 串行执行，避免与消息保存请求乱序覆盖 */
+  const togglePinSession = useCallback(
+    (id: string, pinned: boolean): Promise<boolean> => {
+      const task = async (): Promise<boolean> => {
+        try {
+          await setChatSessionPinned(id, pinned)
+          void refreshList()
+          return true
+        } catch (error) {
+          toast.error(t('playground.pinFailed', { message: extractErrorMessage(error) }))
+          return false
+        }
+      }
+      const next = saveChainRef.current.then(task, task)
+      saveChainRef.current = next
+      return next
+    },
+    [refreshList, t],
+  )
+
   const updateConfig = useCallback(<K extends keyof PlaygroundConfig>(key: K, value: PlaygroundConfig[K]) => {
     setConfig((prev) => ({ ...prev, [key]: value }))
   }, [])
@@ -569,6 +611,8 @@ export function usePlayground() {
     selectSession,
     deleteSession,
     clearSessions,
+    renameSession,
+    togglePinSession,
     updateConfig,
   }
 }

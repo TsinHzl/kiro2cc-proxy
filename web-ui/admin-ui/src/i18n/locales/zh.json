@@ -619,7 +619,11 @@
     "footTotals": "合计 {{credits}} 积分 · {{requests}} 请求",
     "navSummaryButton": "每日统计",
     "summaryPageTitle": "每日统计",
-    "summaryHeadNote": "按自然日聚合的区间用量汇总与趋势"
+    "summaryHeadNote": "按自然日聚合的区间用量汇总与趋势",
+    "filterAllApiKeys": "全部 API Key",
+    "filterAllAccounts": "全部账号",
+    "filterApiKeyLabel": "按 API Key 过滤",
+    "filterAccountLabel": "按账号过滤"
   },
   "logs": {
     "toastLogRefreshed": "已刷新日志",

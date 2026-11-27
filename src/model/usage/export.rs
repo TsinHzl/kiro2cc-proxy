@@ -16,8 +16,12 @@ pub enum ExportScope<'a> {
     ApiKey(u32),
     /// 单个账号的全部明细
     Credential(u64),
-    /// CST（UTC+8）日期闭区间 `[from, to]`（`YYYY-MM-DD`，两端含），覆盖所有 Key
-    DateRange { from: &'a str, to: &'a str },
+    /// CST（UTC+8）日期闭区间 `[from, to]`（`YYYY-MM-DD`，两端含），可选按 API Key / 账号过滤
+    DateRange {
+        from: &'a str,
+        to: &'a str,
+        filter: super::UsageFilter,
+    },
 }
 
 impl ExportScope<'_> {
@@ -25,7 +29,10 @@ impl ExportScope<'_> {
         match self {
             Self::ApiKey(id) => r.api_key_id == *id,
             Self::Credential(id) => r.credential_id == Some(*id),
-            Self::DateRange { from, to } => {
+            Self::DateRange { from, to, filter } => {
+                if !filter.matches_record(r) {
+                    return false;
+                }
                 // YYYY-MM-DD 字典序即时间序
                 let d = cst_date_of(&r.created_at);
                 *from <= d.as_str() && d.as_str() <= *to
@@ -451,6 +458,7 @@ mod tests {
             ExportScope::DateRange {
                 from: "2026-10-02",
                 to: "2026-10-04",
+                filter: crate::model::usage::UsageFilter::default(),
             },
             ExportAudience::Admin,
             &HashMap::new(),

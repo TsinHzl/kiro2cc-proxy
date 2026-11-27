@@ -642,6 +642,7 @@ mod pricing;
 #[cfg(test)]
 mod tests;
 
+pub use daily::UsageFilter;
 pub use export::{ExportAudience, ExportScope};
 pub use outcome::RequestGuard;
 pub(crate) use pricing::{

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Activity, Coins, Cpu, DollarSign, Layers, Wallet } from 'lucide-react'
+import { Activity, ChevronDown, Coins, Cpu, DollarSign, KeyRound, Layers, Server, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DatePicker } from '@/components/ui/date-picker'
 import {
@@ -11,8 +11,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { FootSep, Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
 import { formatCost, recordCredits } from '@/components/usage-log-table'
+import { useApiKeys, useCredentials } from '@/hooks/use-credentials'
+import { accountLabel } from '@/lib/account-state'
 import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
 import type { DailySummary, UsageRecord } from '@/types/api'
 
@@ -23,6 +32,139 @@ export const RANGE_DAYS: Record<'7' | '14' | '30', number> = { '7': 7, '14': 14,
 export interface CustomRange {
   from: string
   to: string
+}
+
+/**
+ * 使用日志页与单日详情页共用的顶部过滤下拉组：按 API Key 与/或 账号过滤。
+ * 两个维度可单独选择或同时组合过滤，默认「全部 API Key」与「全部账号」。
+ */
+export function UsageFilterSelects({
+  apiKeyId,
+  onApiKeyChange,
+  credentialId,
+  onCredentialChange,
+}: {
+  apiKeyId: number | null
+  onApiKeyChange: (id: number | null) => void
+  credentialId: number | null
+  onCredentialChange: (id: number | null) => void
+}) {
+  const { t } = useTranslation()
+  const { data: apiKeys } = useApiKeys()
+  const { data: credentialsData } = useCredentials()
+
+  const sortedKeys = useMemo(
+    () => [...(apiKeys ?? [])].sort((a, b) => a.id - b.id),
+    [apiKeys],
+  )
+  const sortedCredentials = useMemo(
+    () => [...(credentialsData?.credentials ?? [])].sort((a, b) => a.id - b.id),
+    [credentialsData?.credentials],
+  )
+
+  const selectedKey = apiKeyId !== null ? sortedKeys.find((k) => k.id === apiKeyId) : undefined
+  const selectedKeyLabel =
+    apiKeyId === null
+      ? t('dailyStats.filterAllApiKeys')
+      : selectedKey?.name || `#${String(apiKeyId).padStart(3, '0')}`
+
+  const selectedCredential =
+    credentialId !== null ? sortedCredentials.find((c) => c.id === credentialId) : undefined
+  const selectedAccountLabel =
+    credentialId === null
+      ? t('dailyStats.filterAllAccounts')
+      : selectedCredential
+        ? accountLabel(selectedCredential)
+        : `#${credentialId}`
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="outline"
+            className="max-w-[168px] gap-1.5 px-2.5 text-[12px]"
+            aria-label={t('dailyStats.filterApiKeyLabel')}
+            title={selectedKeyLabel}
+          >
+            <KeyRound
+              className={`!size-[13.5px] shrink-0 ${apiKeyId !== null ? '!text-brand' : ''}`}
+              aria-hidden="true"
+            />
+            <span className={`truncate ${apiKeyId !== null ? 'font-semibold text-ink' : ''}`}>
+              {selectedKeyLabel}
+            </span>
+            <ChevronDown className="!size-3 shrink-0 text-ink-3" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[260px] overflow-y-auto"
+        >
+          <DropdownMenuRadioGroup
+            value={apiKeyId === null ? 'all' : String(apiKeyId)}
+            onValueChange={(v) => onApiKeyChange(v === 'all' ? null : Number(v))}
+          >
+            <DropdownMenuRadioItem value="all">
+              <span className="truncate">{t('dailyStats.filterAllApiKeys')}</span>
+            </DropdownMenuRadioItem>
+            {sortedKeys.map((k) => {
+              const serial = `#${String(k.id).padStart(3, '0')}`
+              return (
+                <DropdownMenuRadioItem key={k.id} value={String(k.id)}>
+                  <span className="min-w-0 flex-1 truncate">{k.name || serial}</span>
+                  <span className="ml-2 shrink-0 font-mono text-[10.5px] tabular-nums text-ink-3">
+                    {serial}
+                  </span>
+                </DropdownMenuRadioItem>
+              )
+            })}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="outline"
+            className="max-w-[168px] gap-1.5 px-2.5 text-[12px]"
+            aria-label={t('dailyStats.filterAccountLabel')}
+            title={selectedAccountLabel}
+          >
+            <Server
+              className={`!size-[13.5px] shrink-0 ${credentialId !== null ? '!text-brand' : ''}`}
+              aria-hidden="true"
+            />
+            <span className={`truncate ${credentialId !== null ? 'font-semibold text-ink' : ''}`}>
+              {selectedAccountLabel}
+            </span>
+            <ChevronDown className="!size-3 shrink-0 text-ink-3" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[260px] overflow-y-auto"
+        >
+          <DropdownMenuRadioGroup
+            value={credentialId === null ? 'all' : String(credentialId)}
+            onValueChange={(v) => onCredentialChange(v === 'all' ? null : Number(v))}
+          >
+            <DropdownMenuRadioItem value="all">
+              <span className="truncate">{t('dailyStats.filterAllAccounts')}</span>
+            </DropdownMenuRadioItem>
+            {sortedCredentials.map((c) => (
+              <DropdownMenuRadioItem key={c.id} value={String(c.id)}>
+                <span className="min-w-0 flex-1 truncate">{accountLabel(c)}</span>
+                <span className="ml-2 shrink-0 font-mono text-[10.5px] tabular-nums text-ink-3">
+                  #{c.id}
+                </span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  )
 }
 
 /** Token 展示：不小于 100 万时改用紧凑缩写，避免窄列溢出 */

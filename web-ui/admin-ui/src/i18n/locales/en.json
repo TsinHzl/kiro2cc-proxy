@@ -619,7 +619,11 @@
     "footTotals": "Total {{credits}} cr · {{requests}} requests",
     "navSummaryButton": "Daily Stats",
     "summaryPageTitle": "Daily Statistics",
-    "summaryHeadNote": "Daily usage totals and trends aggregated by calendar day"
+    "summaryHeadNote": "Daily usage totals and trends aggregated by calendar day",
+    "filterAllApiKeys": "All API Keys",
+    "filterAllAccounts": "All Accounts",
+    "filterApiKeyLabel": "Filter by API Key",
+    "filterAccountLabel": "Filter by account"
   },
   "logs": {
     "toastLogRefreshed": "Logs refreshed",

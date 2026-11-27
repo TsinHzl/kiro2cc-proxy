@@ -17,6 +17,7 @@ import type {
   UsageSummary,
   RpmSnapshot,
   UsageRecordsResponse,
+  UsageLogFilter,
   DailySummary,
   CredentialDaySummary,
   CredentialRangeSummary,
@@ -317,9 +318,16 @@ export async function getCredentialUsageRecords(
 
 // ============ 使用日志 CSV 下载 ============
 
-// 下载 CST 闭区间 [from, to] 内全部请求记录（from/to 为 YYYY-MM-DD）
-export function downloadUsageRecordsCsv(from: string, to: string): Promise<void> {
-  return downloadFile('/api/admin/usage/records/download', { from, to }, `usage-logs-${from}_${to}.csv`)
+// 下载 CST 闭区间 [from, to] 内请求记录（from/to 为 YYYY-MM-DD，可选按 API Key / 账号过滤）
+export function downloadUsageRecordsCsv(
+  from: string,
+  to: string,
+  filter?: UsageLogFilter,
+): Promise<void> {
+  const params: Record<string, string> = { from, to }
+  if (filter?.apiKeyId != null) params.api_key_id = String(filter.apiKeyId)
+  if (filter?.credentialId != null) params.credential_id = String(filter.credentialId)
+  return downloadFile('/api/admin/usage/records/download', params, `usage-logs-${from}_${to}.csv`)
 }
 
 // 下载单个账号全部留存的请求记录
@@ -457,32 +465,45 @@ export async function getChangelog(): Promise<ReleaseNotesResponse> {
 
 // ============ 每日用量统计 ============
 
-export async function getDailyUsage(): Promise<DailySummary[]> {
-  const { data } = await api.get<DailySummary[]>('/usage/daily')
+export async function getDailyUsage(filter?: UsageLogFilter): Promise<DailySummary[]> {
+  const params: Record<string, number> = {}
+  if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.credentialId != null) params.credential_id = filter.credentialId
+  const { data } = await api.get<DailySummary[]>('/usage/daily', {
+    params: Object.keys(params).length > 0 ? params : undefined,
+  })
   return data
 }
 
 export async function getDailyUsageRecords(
   date: string,
   page: number,
-  pageSize: number
+  pageSize: number,
+  filter?: UsageLogFilter,
 ): Promise<UsageRecordsResponse> {
+  const params: Record<string, number> = { page, page_size: pageSize }
+  if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.credentialId != null) params.credential_id = filter.credentialId
   const { data } = await api.get<UsageRecordsResponse>(
     `/usage/daily/${date}/records`,
-    { params: { page, page_size: pageSize } }
+    { params }
   )
   return data
 }
 
-// 获取 CST 闭区间 [from, to] 的原始请求记录（降序保留最新 10000 条后分页）
+// 获取 CST 闭区间 [from, to] 的原始请求记录（降序保留最新 10000 条后分页，可选按 API Key / 账号过滤）
 export async function getUsageRecordsByRange(
   from: string,
   to: string,
   page: number,
-  pageSize: number
+  pageSize: number,
+  filter?: UsageLogFilter,
 ): Promise<UsageRecordsResponse> {
+  const params: Record<string, string | number> = { from, to, page, page_size: pageSize }
+  if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.credentialId != null) params.credential_id = filter.credentialId
   const { data } = await api.get<UsageRecordsResponse>('/usage/records', {
-    params: { from, to, page, page_size: pageSize },
+    params,
   })
   return data
 }

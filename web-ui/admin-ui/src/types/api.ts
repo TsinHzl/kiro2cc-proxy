@@ -333,6 +333,12 @@ export interface UsageRecordsResponse {
   totalPages: number
 }
 
+// 使用日志过滤条件（按 API Key 与/或 账号过滤）
+export interface UsageLogFilter {
+  apiKeyId?: number | null
+  credentialId?: number | null
+}
+
 // 每日用量汇总
 export interface DailySummary {
   date: string          // "2026-05-21" CST (UTC+8)，与 get_daily_summaries() 的聚合口径一致

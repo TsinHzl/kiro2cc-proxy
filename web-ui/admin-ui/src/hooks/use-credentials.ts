@@ -64,6 +64,7 @@ import type {
   ModelItem,
   UiPreferences,
   UpdateUiPreferencesRequest,
+  UsageLogFilter,
 } from '@/types/api'
 
 // 查询凭据列表
@@ -626,18 +627,28 @@ export function useChangelog() {
 
 // ============ 每日用量统计 Hooks ============
 
-export function useDailyUsage() {
+export function useDailyUsage(filter?: UsageLogFilter) {
+  const apiKeyId = filter?.apiKeyId ?? null
+  const credentialId = filter?.credentialId ?? null
+  const hasFilter = apiKeyId !== null || credentialId !== null
   return useQuery({
-    queryKey: ['dailyUsage'],
-    queryFn: getDailyUsage,
+    queryKey: hasFilter ? ['dailyUsage', apiKeyId, credentialId] : ['dailyUsage'],
+    queryFn: () => getDailyUsage(hasFilter ? { apiKeyId, credentialId } : undefined),
     refetchInterval: 60000,
   })
 }
 
-export function useDailyUsageRecords(date: string, page: number, pageSize = 50) {
+export function useDailyUsageRecords(
+  date: string,
+  page: number,
+  pageSize = 50,
+  filter?: UsageLogFilter,
+) {
+  const apiKeyId = filter?.apiKeyId ?? null
+  const credentialId = filter?.credentialId ?? null
   return useQuery({
-    queryKey: ['dailyUsageRecords', date, page, pageSize],
-    queryFn: () => getDailyUsageRecords(date, page, pageSize),
+    queryKey: ['dailyUsageRecords', date, page, pageSize, apiKeyId, credentialId],
+    queryFn: () => getDailyUsageRecords(date, page, pageSize, { apiKeyId, credentialId }),
     enabled: !!date,
   })
 }
@@ -646,11 +657,14 @@ export function useUsageRecordsByRange(
   from: string,
   to: string,
   page: number,
-  pageSize = 50
+  pageSize = 50,
+  filter?: UsageLogFilter,
 ) {
+  const apiKeyId = filter?.apiKeyId ?? null
+  const credentialId = filter?.credentialId ?? null
   return useQuery({
-    queryKey: ['usageRecordsByRange', from, to, page, pageSize],
-    queryFn: () => getUsageRecordsByRange(from, to, page, pageSize),
+    queryKey: ['usageRecordsByRange', from, to, page, pageSize, apiKeyId, credentialId],
+    queryFn: () => getUsageRecordsByRange(from, to, page, pageSize, { apiKeyId, credentialId }),
     enabled: !!from && !!to,
   })
 }

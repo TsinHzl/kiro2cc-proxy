@@ -6,7 +6,14 @@ import { toast } from '@/lib/toast'
 import { BarChart3, CalendarDays, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DownloadCsvButton } from '@/components/download-csv-button'
-import { CustomRangeDialog, RANGE_DAYS, UsageMetricsBar, cstDateString, type CustomRange } from '@/components/daily-shared'
+import {
+  CustomRangeDialog,
+  RANGE_DAYS,
+  UsageFilterSelects,
+  UsageMetricsBar,
+  cstDateString,
+  type CustomRange,
+} from '@/components/daily-shared'
 import { ModelAggPanel } from '@/components/model-agg-panel'
 import { PageHead } from '@/components/page-head'
 import { PANEL, PANEL_FOOT, PANEL_TITLE, Pager, TableScroll } from '@/components/table-kit'
@@ -16,7 +23,7 @@ import { useDailyUsage, useDailyUsageRecords, useUsageRecordsByRange } from '@/h
 import { useIpGeo } from '@/hooks/use-ip-geo'
 import { downloadUsageRecordsCsv } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
-import type { DailySummary } from '@/types/api'
+import type { DailySummary, UsageLogFilter } from '@/types/api'
 
 interface DailyStatsPageProps {
   onBack: () => void
@@ -44,8 +51,11 @@ export function DailyStatsPage({
 }: DailyStatsPageProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const [apiKeyId, setApiKeyId] = useState<number | null>(null)
+  const [credentialId, setCredentialId] = useState<number | null>(null)
+  const filter: UsageLogFilter = { apiKeyId, credentialId }
   // 保持无条件挂载：60s 轮询触发重渲染驱动今日视图跨午夜滚动日期（不依赖区间模式被选中）
-  const { data: dailyUsage, isLoading, isError } = useDailyUsage()
+  const { data: dailyUsage, isLoading, isError } = useDailyUsage(filter)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -109,6 +119,12 @@ export function DailyStatsPage({
         onBack={showBack ? onBack : undefined}
         actions={
           <>
+            <UsageFilterSelects
+              apiKeyId={apiKeyId}
+              onApiKeyChange={setApiKeyId}
+              credentialId={credentialId}
+              onCredentialChange={setCredentialId}
+            />
             <Segmented
               value={range}
               onChange={onRangeChange}
@@ -140,7 +156,7 @@ export function DailyStatsPage({
               {t('dailyStats.navSummaryButton')}
             </Button>
             <DownloadCsvButton
-              onDownload={() => downloadUsageRecordsCsv(exportRange.from, exportRange.to)}
+              onDownload={() => downloadUsageRecordsCsv(exportRange.from, exportRange.to, filter)}
             />
             <Button variant="outline" onClick={handleRefreshClick} disabled={isLoading || refreshing}>
               <RotateCw className={isLoading || refreshing ? 'animate-spin' : ''} aria-hidden="true" />
@@ -152,13 +168,19 @@ export function DailyStatsPage({
 
       {/* 三态均为明细记录表：今日 / 自定义区间 / 最近 N 天固定区间（与自定义区间呈现一致） */}
       {range === 'today' ? (
-        <TodayRecordsView daily={dailyUsage} dailyLoading={isLoading} dailyError={isError} />
+        <TodayRecordsView
+          daily={dailyUsage}
+          dailyLoading={isLoading}
+          dailyError={isError}
+          filter={filter}
+        />
       ) : range === 'custom' && customRange ? (
         <CustomRangeRecordsView
           range={customRange}
           daily={dailyUsage}
           dailyLoading={isLoading}
           dailyError={isError}
+          filter={filter}
         />
       ) : fixedRangeObj ? (
         <CustomRangeRecordsView
@@ -166,9 +188,15 @@ export function DailyStatsPage({
           daily={dailyUsage}
           dailyLoading={isLoading}
           dailyError={isError}
+          filter={filter}
         />
       ) : (
-        <TodayRecordsView daily={dailyUsage} dailyLoading={isLoading} dailyError={isError} />
+        <TodayRecordsView
+          daily={dailyUsage}
+          dailyLoading={isLoading}
+          dailyError={isError}
+          filter={filter}
+        />
       )}
 
       <CustomRangeDialog
@@ -185,11 +213,12 @@ export function DailyStatsPage({
   )
 }
 
-/** 父页下发的日报查询状态（总计取自日报，与明细分页独立） */
+/** 父页下发的日报查询状态与过滤条件（总计取自日报，与明细分页独立） */
 interface DailyTotalsProps {
   daily: DailySummary[] | undefined
   dailyLoading: boolean
   dailyError: boolean
+  filter: UsageLogFilter
 }
 
 /** 今日明细视图的分页大小（与单日明细页一致） */
@@ -205,16 +234,22 @@ const TODAY_PAGE_SIZE = 100
  * - 与 DailyDetailPage 的差异：无独立 PageHead/面包屑（tab 内嵌在本页），
  *   复用其明细表体 UsageLogTable
  */
-function TodayRecordsView({ daily, dailyLoading, dailyError }: DailyTotalsProps) {
+function TodayRecordsView({ daily, dailyLoading, dailyError, filter }: DailyTotalsProps) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const todayCst = cstDateString(0)
-  const { data: recordsData, isLoading, isError } = useDailyUsageRecords(todayCst, page, TODAY_PAGE_SIZE)
+  const { data: recordsData, isLoading, isError } = useDailyUsageRecords(
+    todayCst,
+    page,
+    TODAY_PAGE_SIZE,
+    filter,
+  )
 
-  // 跨 CST 午夜日期滚动后重置回第一页，避免停留在已越界的旧页码
-  const [lastTodayCst, setLastTodayCst] = useState(todayCst)
-  if (lastTodayCst !== todayCst) {
-    setLastTodayCst(todayCst)
+  // 跨 CST 午夜日期滚动或切换过滤条件后重置回第一页，避免停留在已越界的旧页码
+  const queryKey = `${todayCst}|${filter.apiKeyId ?? ''}|${filter.credentialId ?? ''}`
+  const [lastQueryKey, setLastQueryKey] = useState(queryKey)
+  if (lastQueryKey !== queryKey) {
+    setLastQueryKey(queryKey)
     setPage(1)
   }
 
@@ -285,12 +320,13 @@ function CustomRangeRecordsView({
   daily,
   dailyLoading,
   dailyError,
+  filter,
 }: { range: CustomRange } & DailyTotalsProps) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
 
-  // 重新应用新区间后重置回第一页，避免残留页码越界（与今日视图跨午夜重置同模式）
-  const rangeKey = `${range.from}~${range.to}`
+  // 重新应用新区间或切换过滤条件后重置回第一页，避免残留页码越界（与今日视图跨午夜重置同模式）
+  const rangeKey = `${range.from}~${range.to}|${filter.apiKeyId ?? ''}|${filter.credentialId ?? ''}`
   const [lastRangeKey, setLastRangeKey] = useState(rangeKey)
   if (lastRangeKey !== rangeKey) {
     setLastRangeKey(rangeKey)
@@ -302,6 +338,7 @@ function CustomRangeRecordsView({
     range.to,
     page,
     RANGE_PAGE_SIZE,
+    filter,
   )
 
   const records = recordsData?.records ?? []

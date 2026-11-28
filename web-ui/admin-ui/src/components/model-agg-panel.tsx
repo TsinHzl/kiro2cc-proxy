@@ -42,7 +42,10 @@ export function ModelAggPanel({
     setOpen(modelAggOpenRef.current)
   }
 
-  const { data } = useUsageByModel(from, to, filter)
+  const { data, isError } = useUsageByModel(from, to, filter)
+  if (isError && !data) {
+    return <div className="mt-[15px] text-[12px] text-ink-3">{t('common.loadFailed')}</div>
+  }
   if (!data || data.length === 0) return null
 
   return (

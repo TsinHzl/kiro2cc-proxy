@@ -74,8 +74,11 @@ export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
   const handleRefresh = async () => {
     setRefreshing(true)
     try {
-      void queryClient.invalidateQueries({ queryKey: ['usageByModel'] })
-      const results = await Promise.all([refetch(), dailyUsage.refetch()])
+      const [, ...results] = await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['usageByModel'] }),
+        refetch(),
+        dailyUsage.refetch(),
+      ])
       const failed = results.find((result) => result.isError)
       if (failed) {
         toast.error(extractErrorMessage(failed.error))

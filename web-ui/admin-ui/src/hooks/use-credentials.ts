@@ -1,5 +1,11 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  useQuery,
+  useQueries,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query'
 import {
   getCredentials,
   setCredentialDisabled,
@@ -676,6 +682,7 @@ export function useUsageByModel(from?: string, to?: string, filter?: UsageLogFil
   return useQuery({
     queryKey: ['usageByModel', from ?? null, to ?? null, apiKeyId, credentialId],
     queryFn: () => getUsageByModel(from, to, { apiKeyId, credentialId }),
+    placeholderData: keepPreviousData,
     refetchInterval: 60000,
   })
 }

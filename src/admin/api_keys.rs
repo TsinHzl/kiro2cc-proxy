@@ -842,6 +842,80 @@ mod tests {
         assert_eq!(body["error"]["type"], "internal_error");
     }
 
+    async fn call_usage_by_model(
+        state: AdminState,
+        query: &str,
+    ) -> (axum::http::StatusCode, serde_json::Value) {
+        let params: std::collections::HashMap<String, String> = query
+            .split('&')
+            .filter(|kv| !kv.is_empty())
+            .map(|kv| {
+                let (k, v) = kv.split_once('=').expect("查询串须为 k=v 形式");
+                (k.to_string(), v.to_string())
+            })
+            .collect();
+        let response = get_usage_by_model(State(state), axum::extract::Query(params))
+            .await
+            .into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("读取响应体失败");
+        (
+            status,
+            serde_json::from_slice(&body).expect("解析响应体失败"),
+        )
+    }
+
+    /// usage_by_model：单边日期 / 非法格式 / from > to / 非法过滤参数均 400
+    #[tokio::test]
+    async fn test_usage_by_model_invalid_params_rejected() {
+        let (state, _tracker, _guard) = admin_state_with_usage_tracker();
+        for (query, why) in [
+            ("to=2026-10-07", "缺 from"),
+            ("from=2026-10-01", "缺 to"),
+            ("from=2026-13-01&to=2026-10-07", "非法日期"),
+            ("from=2026-10-08&to=2026-10-07", "from > to"),
+            ("api_key_id=abc", "非法 api_key_id"),
+        ] {
+            let (status, body) = call_usage_by_model(state.clone(), query).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "应拒绝：{why}");
+            assert_eq!(body["error"]["type"], "invalid_request", "{why}");
+        }
+    }
+
+    /// usage_by_model：不传 from/to 返回全量；传区间时区间外为空
+    #[tokio::test]
+    async fn test_usage_by_model_without_range_returns_all() {
+        use crate::model::usage::RecordOptions;
+        let (state, tracker, _guard) = admin_state_with_usage_tracker();
+        tracker.record(
+            1,
+            "claude-opus-4.6".to_string(),
+            100,
+            10,
+            RecordOptions {
+                credits_used: Some(2.0),
+                ..Default::default()
+            },
+        );
+        let (status, body) = call_usage_by_model(state.clone(), "").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body[0]["model"], "claude-opus-4.6");
+        assert_eq!(body[0]["requests"], 1);
+        let (status, body) = call_usage_by_model(state, "from=2000-01-01&to=2000-01-02").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.as_array().unwrap().len(), 0);
+    }
+
+    /// usage_by_model：用量追踪未启用时 503
+    #[tokio::test]
+    async fn test_usage_by_model_tracker_disabled_503() {
+        let (status, body) = call_usage_by_model(empty_admin_state(), "").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["error"]["type"], "internal_error");
+    }
+
     // ============ usage records CSV 下载端点测试 ============
 
     async fn call_download(

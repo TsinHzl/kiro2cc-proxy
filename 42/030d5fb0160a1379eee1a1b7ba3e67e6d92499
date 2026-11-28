@@ -1,0 +1,25 @@
+web-ui/admin-ui/package.json
+  3cb609b3e57e2446 7
+web-ui/user-ui/package.json
+  3cb609b3e57e2446 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "42030d5fb0160a1379eee1a1b7ba3e67e6d92499",
+  "prompts": {
+    "3cb609b3e57e2446": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6207d14f-e099-48fc-b741-7865a7578226",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 2,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    }
+  }
+}

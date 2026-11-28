@@ -72,6 +72,8 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
   const totalCost = usageSummary?.totalCost ?? 0
   const totalCredits = usageSummary?.totalCredits ?? 0
   const hasUsageSummary = usageSummary !== undefined
+  const summaryRequests = usageSummary?.totalRequests ?? 0
+  const avgCredits = summaryRequests > 0 ? totalCredits / summaryRequests : 0
 
   // refetch 默认不抛异常，失败只体现在返回结果上，须显式检查（与 API Key 详情页同口径）。
   // 明细与两个汇总查询一并刷新，避免同屏数据时间点不一致；refreshing 重入锁与
@@ -143,8 +145,10 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
             unit={t('dailyStats.unitCredits')}
           />
           <MetricFoot className="min-w-0">
-            <span className="min-w-0 truncate" title={t('dailyStats.totalCreditsHint')}>
-              {t('dailyStats.totalCreditsHint')}
+            <span className="min-w-0 truncate">
+              {hasUsageSummary && summaryRequests > 0
+                ? t('dailyStats.avgCreditsPerRequest', { value: creditsText(avgCredits) })
+                : '—'}
             </span>
           </MetricFoot>
         </Metric>

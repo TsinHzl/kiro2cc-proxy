@@ -553,7 +553,7 @@
     "totalsRetainedNote": "总计覆盖区间内全部留存记录，不受分页限制 · Token 为输入 + 输出（输入已含缓存命中） · Credits 真实用量优先，缺失按模型估算",
     "totalsRefreshFailed": "刷新失败，显示上次成功数据",
     "totalCostHint": "估算 USD",
-    "totalCreditsHint": "真实值优先",
+    "avgCreditsPerRequest": "平均每次消费 {{value}}",
     "totalTokensHint": "输入 + 输出",
     "toastDetailRefreshed": "已刷新当日明细",
     "trendTitle": "积分消耗趋势",

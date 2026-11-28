@@ -553,7 +553,7 @@
     "totalsRetainedNote": "Totals cover all retained records in range, ignoring pagination · Tokens = input + output (incl. cache hits) · Credits: actual first, else estimated",
     "totalsRefreshFailed": "Refresh failed; showing the last successful data",
     "totalCostHint": "Est. USD",
-    "totalCreditsHint": "Actual first",
+    "avgCreditsPerRequest": "Avg per request {{value}}",
     "totalTokensHint": "In + out",
     "toastDetailRefreshed": "Day detail refreshed",
     "trendTitle": "Credits Trend",

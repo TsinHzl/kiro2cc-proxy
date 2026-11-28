@@ -239,6 +239,7 @@ export function UsageMetricsBar({
       { requests: 0, cost: 0, credits: 0, tokens: 0 },
     )
   const hasDaily = daily !== undefined
+  const avgCredits = totals.requests > 0 ? totals.credits / totals.requests : 0
   const note = isDailyError
     ? t(hasDaily ? 'dailyStats.totalsRefreshFailed' : 'common.loadFailed')
     : isDailyLoading
@@ -272,7 +273,11 @@ export function UsageMetricsBar({
             unit={t('dailyStats.unitCredits')}
           />
           <MetricFoot className="min-w-0">
-            <FootText title={t('dailyStats.totalCreditsHint')}>{t('dailyStats.totalCreditsHint')}</FootText>
+            <FootText>
+              {hasDaily && totals.requests > 0
+                ? t('dailyStats.avgCreditsPerRequest', { value: creditsText(avgCredits) })
+                : '—'}
+            </FootText>
           </MetricFoot>
         </Metric>
         <Metric label={t('dailyStats.metricTotalCostLabel')} icon={<DollarSign />}>

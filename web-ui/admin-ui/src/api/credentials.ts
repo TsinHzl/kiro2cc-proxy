@@ -18,6 +18,7 @@ import type {
   RpmSnapshot,
   UsageRecordsResponse,
   UsageLogFilter,
+  ModelUsage,
   DailySummary,
   CredentialDaySummary,
   CredentialRangeSummary,
@@ -505,6 +506,23 @@ export async function getUsageRecordsByRange(
   const { data } = await api.get<UsageRecordsResponse>('/usage/records', {
     params,
   })
+  return data
+}
+
+// 按模型聚合的全量用量（日汇总口径，仅含已完成请求）；不传 from/to 即不限日期
+export async function getUsageByModel(
+  from?: string,
+  to?: string,
+  filter?: UsageLogFilter,
+): Promise<ModelUsage[]> {
+  const params: Record<string, string | number> = {}
+  if (from && to) {
+    params.from = from
+    params.to = to
+  }
+  if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.credentialId != null) params.credential_id = filter.credentialId
+  const { data } = await api.get<ModelUsage[]>('/usage/by-model', { params })
   return data
 }
 

@@ -2,14 +2,15 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
-import { Activity, Calendar, Coins, Cpu, DollarSign, Layers, RotateCw, Wallet } from 'lucide-react'
+import { Activity, Calendar, Coins, Cpu, DollarSign, RotateCw } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { DownloadCsvButton } from '@/components/download-csv-button'
-import { FootSep, Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
+import { Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
 import { ModelAggPanel } from '@/components/model-agg-panel'
 import { PageHead } from '@/components/page-head'
 import { PANEL, PANEL_FOOT, PANEL_TITLE, Pager, TableScroll } from '@/components/table-kit'
-import { UsageLogTable, formatCost, recordCredits } from '@/components/usage-log-table'
+import { UsageLogTable, formatCost } from '@/components/usage-log-table'
 import {
   useCredentials,
   useCredentialUsageRecords,
@@ -41,6 +42,7 @@ const TAG =
 
 export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailPageProps) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -63,12 +65,6 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
   const totalRequests = recordsData?.total ?? 0
   const totalPages = Math.max(1, recordsData?.totalPages ?? 1)
 
-  const pageInput = records.reduce((s, r) => s + r.inputTokens, 0)
-  const pageOutput = records.reduce((s, r) => s + r.outputTokens, 0)
-  const pageCost = records.reduce((s, r) => s + r.estimatedCost, 0)
-  const pageCredits = records.reduce((s, r) => s + recordCredits(r), 0)
-  const avgCost = records.length > 0 ? pageCost / records.length : 0
-  const avgCredits = records.length > 0 ? pageCredits / records.length : 0
   const todayRequests = todaySummary?.totalRequests ?? 0
 
   // 全量总计：与该页「总请求数」同口径，只统计仍留存于明细缓冲的记录
@@ -83,6 +79,7 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
   const handleRefresh = async () => {
     setRefreshing(true)
     try {
+      void queryClient.invalidateQueries({ queryKey: ['usageByModel'] })
       const results = await Promise.all([refetch(), summaryQuery.refetch(), todayQuery.refetch()])
       const failed = results.find((result) => result.isError)
       if (failed) {
@@ -123,7 +120,7 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
       />
 
       {/* 指标条（设计稿 .metrics）：主值统一 ink 色，费用/积分不再单独染色 */}
-      <MetricsBar cols={8}>
+      <MetricsBar cols={5}>
         <Metric label={t('common.statTotalRequests')} icon={<Activity />}>
           <MetricValue value={totalRequests.toLocaleString(localeTag())} />
           <MetricFoot className="min-w-0">
@@ -159,32 +156,6 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
             </span>
           </MetricFoot>
         </Metric>
-        <Metric label={t('credentials.pageTokens')} icon={<Layers />}>
-          <MetricValue value={formatTokenCount(pageInput + pageOutput)} />
-          <MetricFoot className="whitespace-nowrap">
-            <span>{t('common.inboundPrefix', { value: formatCompactToken(pageInput) })}</span>
-            <FootSep />
-            <span>{t('common.outboundPrefix', { value: formatCompactToken(pageOutput) })}</span>
-          </MetricFoot>
-        </Metric>
-        <Metric label={t('common.pageCredits')} icon={<Wallet />}>
-          <MetricValue value={creditsText(pageCredits)} unit={t('dailyStats.unitCredits')} />
-          <MetricFoot className="min-w-0">
-            <span className="min-w-0 truncate">
-              {t('dailyStats.detailAvgCredits')}{' '}
-              <b className="font-semibold text-ink-2">{creditsText(avgCredits)}</b>
-            </span>
-          </MetricFoot>
-        </Metric>
-        <Metric label={t('common.pageCost')} icon={<DollarSign />}>
-          <MetricValue value={formatCost(pageCost)} />
-          <MetricFoot className="min-w-0">
-            <span className="min-w-0 truncate">
-              {t('dailyStats.detailAvgCost')}{' '}
-              <b className="font-semibold text-ink-2">{formatCost(avgCost)}</b>
-            </span>
-          </MetricFoot>
-        </Metric>
         <Metric label={t('credentials.todayCredits')} icon={<Calendar />}>
           <MetricValue
             value={creditsText(todaySummary?.totalCredits ?? 0)}
@@ -199,7 +170,7 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
       </MetricsBar>
 
       {/* 逐模型用量（可折叠面板，聚合与表格结构在 ModelAggPanel 内） */}
-      <ModelAggPanel records={records} />
+      <ModelAggPanel filter={{ credentialId }} />
 
       {/* 请求日志（.panel + .tscroll + .panel-foot） */}
       <div className="mt-[15px] flex min-h-0 flex-1 flex-col">

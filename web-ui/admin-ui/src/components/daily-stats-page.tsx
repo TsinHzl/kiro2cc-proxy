@@ -38,7 +38,12 @@ interface DailyStatsPageProps {
 export type RangeKey = 'today' | '7' | '14' | '30' | 'custom'
 
 /** 刷新按钮管辖的查询键前缀（失效与失败判定共用一份定义） */
-const REFRESH_QUERY_ROOTS = ['dailyUsage', 'dailyUsageRecords', 'usageRecordsByRange'] as const
+const REFRESH_QUERY_ROOTS = [
+  'dailyUsage',
+  'dailyUsageRecords',
+  'usageRecordsByRange',
+  'usageByModel',
+] as const
 
 export function DailyStatsPage({
   onBack,
@@ -268,14 +273,13 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter }: DailyTota
         to={todayCst}
         isDailyLoading={dailyLoading}
         isDailyError={dailyError}
-        records={records}
         totalRecords={totalRecords}
         page={page}
         totalPages={totalPages}
       />
 
-      {/* 按模型分组（当前页）：与详情页同款可折叠面板 */}
-      <ModelAggPanel records={records} />
+      {/* 按模型分组（全量）：与详情页同款可折叠面板 */}
+      <ModelAggPanel from={todayCst} to={todayCst} filter={filter} />
 
       {/* 请求日志（.panel + .tscroll + .panel-foot），与单日明细页共用同一张表 */}
       <div className="mt-[15px] flex min-h-0 flex-1 flex-col">
@@ -357,14 +361,13 @@ function CustomRangeRecordsView({
         to={range.to}
         isDailyLoading={dailyLoading}
         isDailyError={dailyError}
-        records={records}
         totalRecords={totalRecords}
         page={page}
         totalPages={totalPages}
       />
 
-      {/* 按模型分组（当前页）：与详情页同款可折叠面板 */}
-      <ModelAggPanel records={records} />
+      {/* 按模型分组（全量）：与详情页同款可折叠面板 */}
+      <ModelAggPanel from={range.from} to={range.to} filter={filter} />
 
       {/* 请求日志（.panel + .tscroll + .panel-foot），与今日视图共用同一张表 */}
       <div className="mt-[15px] flex min-h-0 flex-1 flex-col">

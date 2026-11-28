@@ -399,6 +399,31 @@ pub async fn get_usage_records(
     .into_response()
 }
 
+/// GET /api/admin/usage/by-model?from=YYYY-MM-DD&to=YYYY-MM-DD&api_key_id=1&credential_id=2
+/// 按模型聚合的全量用量（日汇总口径）。from/to 须同时给出或同时省略（省略即不限日期）
+pub async fn get_usage_by_model(
+    State(state): State<AdminState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    let Some(tracker) = &state.usage_tracker else {
+        let error = AdminErrorResponse::internal_error("用量追踪未启用");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+    };
+    let range = if params.contains_key("from") || params.contains_key("to") {
+        match parse_cst_date_range(&params) {
+            Ok(r) => Some(r),
+            Err(message) => return bad_request(message),
+        }
+    } else {
+        None
+    };
+    let filter = match parse_usage_filter(&params) {
+        Ok(f) => f,
+        Err(message) => return bad_request(message),
+    };
+    Json(tracker.get_model_summaries_filtered(range, filter)).into_response()
+}
+
 /// 400 响应（invalid_request）
 fn bad_request(message: &str) -> Response {
     let error = AdminErrorResponse::invalid_request(message);

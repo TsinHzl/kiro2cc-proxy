@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -47,6 +48,7 @@ export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
     filter,
   )
   const dailyUsage = useDailyUsage(filter)
+  const queryClient = useQueryClient()
   const [refreshing, setRefreshing] = useState(false)
 
   const handleApiKeyChange = (id: number | null) => {
@@ -72,6 +74,7 @@ export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
   const handleRefresh = async () => {
     setRefreshing(true)
     try {
+      void queryClient.invalidateQueries({ queryKey: ['usageByModel'] })
       const results = await Promise.all([refetch(), dailyUsage.refetch()])
       const failed = results.find((result) => result.isError)
       if (failed) {
@@ -116,14 +119,13 @@ export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
         to={date}
         isDailyLoading={dailyUsage.isLoading}
         isDailyError={dailyUsage.isError}
-        records={records}
         totalRecords={totalRecords}
         page={page}
         totalPages={totalPages}
       />
 
-      {/* 按模型分组（当前页）：与详情页同款可折叠面板 */}
-      <ModelAggPanel records={records} />
+      {/* 按模型分组（全量）：与详情页同款可折叠面板 */}
+      <ModelAggPanel from={date} to={date} filter={filter} />
 
       {/* 请求日志（.panel + .tscroll + .panel-foot），与 API Key 详情页共用同一张表 */}
       <div className="mt-[15px] flex min-h-0 flex-1 flex-col">

@@ -47,6 +47,7 @@ import {
   getDailyUsage,
   getDailyUsageRecords,
   getUsageRecordsByRange,
+  getUsageByModel,
   getThrottleLogs,
   getFailureLogs,
   getModels,
@@ -666,6 +667,16 @@ export function useUsageRecordsByRange(
     queryKey: ['usageRecordsByRange', from, to, page, pageSize, apiKeyId, credentialId],
     queryFn: () => getUsageRecordsByRange(from, to, page, pageSize, { apiKeyId, credentialId }),
     enabled: !!from && !!to,
+  })
+}
+
+export function useUsageByModel(from?: string, to?: string, filter?: UsageLogFilter) {
+  const apiKeyId = filter?.apiKeyId ?? null
+  const credentialId = filter?.credentialId ?? null
+  return useQuery({
+    queryKey: ['usageByModel', from ?? null, to ?? null, apiKeyId, credentialId],
+    queryFn: () => getUsageByModel(from, to, { apiKeyId, credentialId }),
+    refetchInterval: 60000,
   })
 }
 

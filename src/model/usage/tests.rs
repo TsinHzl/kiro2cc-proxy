@@ -1899,4 +1899,105 @@ mod tests {
         assert!(none.matches_record(&rec(9, None)));
         assert!(none.matches_daily_key(&key(9, None)));
     }
+
+    /// 注入指定账号 / 模型 / 时间戳的记录，同步写入日汇总（input 100 / output 10）
+    fn inject_model_record_at(
+        tracker: &UsageTracker,
+        credential_id: u64,
+        model: &str,
+        created_at: chrono::DateTime<chrono::Utc>,
+        credits_used: f64,
+    ) {
+        let record = crate::model::usage::UsageRecord {
+            api_key_id: 1,
+            credential_id: Some(credential_id),
+            model: model.to_string(),
+            input_tokens: 100,
+            output_tokens: 10,
+            estimated_cost: 0.5,
+            credits_used: Some(credits_used),
+            cache_read_input_tokens: None,
+            cache_creation_input_tokens: None,
+            cache_creation_5m_input_tokens: 0,
+            cache_creation_1h_input_tokens: 0,
+            created_at,
+            client_ip: None,
+            effort: None,
+            first_token_ms: None,
+            duration_ms: None,
+            thinking_token_count: None,
+            is_stream: None,
+            user_agent: None,
+            outcome: None,
+            error_message: None,
+        };
+        tracker.daily.write().add(&record);
+        tracker.records.write().push(record);
+    }
+
+    #[tokio::test]
+    async fn test_model_summaries_group_range_and_filter() {
+        use crate::model::usage::UsageFilter;
+        let path = temp_usage_path("model_summaries");
+        let tracker = UsageTracker::load(&path).unwrap();
+        inject_model_record_at(
+            &tracker,
+            1,
+            "claude-opus-4.6",
+            utc_at("2026-10-01T04:00:00Z"),
+            2.0,
+        );
+        inject_model_record_at(
+            &tracker,
+            1,
+            "claude-opus-4.6",
+            utc_at("2026-10-02T04:00:00Z"),
+            3.0,
+        );
+        inject_model_record_at(
+            &tracker,
+            2,
+            "claude-sonnet-4.5",
+            utc_at("2026-10-02T05:00:00Z"),
+            1.0,
+        );
+
+        // 不限日期：跨日累加，credits 降序（opus 5.0 在 sonnet 1.0 之前）
+        let all = tracker.get_model_summaries_filtered(None, UsageFilter::default());
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].model, "claude-opus-4.6");
+        assert_eq!(all[0].requests, 2);
+        assert_eq!(all[0].input_tokens, 200);
+        assert_eq!(all[0].output_tokens, 20);
+        assert!((all[0].credits - 5.0).abs() < 1e-9);
+        assert_eq!(all[1].model, "claude-sonnet-4.5");
+
+        // 闭区间仅含 10-02
+        let day2 = tracker.get_model_summaries_filtered(
+            Some(("2026-10-02", "2026-10-02")),
+            UsageFilter::default(),
+        );
+        assert_eq!(day2.len(), 2);
+        assert_eq!(day2[0].requests, 1);
+        assert!((day2[0].credits - 3.0).abs() < 1e-9);
+
+        // 区间外为空
+        let none = tracker.get_model_summaries_filtered(
+            Some(("2026-10-03", "2026-10-05")),
+            UsageFilter::default(),
+        );
+        assert!(none.is_empty());
+
+        // 账号过滤
+        let acct2 = tracker.get_model_summaries_filtered(
+            None,
+            UsageFilter {
+                api_key_id: None,
+                credential_id: Some(2),
+            },
+        );
+        assert_eq!(acct2.len(), 1);
+        assert_eq!(acct2[0].model, "claude-sonnet-4.5");
+        cleanup_usage_path(&path);
+    }
 }

@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::aggregate::{DailyKey, DayTotals, cst_date_of};
 use super::pagination::{UsageRecordItem, UsageRecordsPage};
-use super::{UsageRecord, UsageTracker, get_k_ref};
+use super::{ModelUsage, UsageRecord, UsageTracker, get_k_ref};
 
 /// 单日明细查询的截断上限（既有行为，保持不变）
 const MAX_DAILY_TOTAL: usize = 2000;
@@ -228,6 +228,44 @@ impl UsageTracker {
             })
             .collect();
         result.sort_by(|a, b| b.date.cmp(&a.date));
+        result
+    }
+
+    /// 按模型聚合日汇总：range 为 CST 闭区间 [from, to]，None 表示不限日期；叠加 API Key / 账号过滤。
+    /// 读日汇总而非明细缓冲，只含已完成请求，不受明细截断影响；按 credits 降序。
+    pub fn get_model_summaries_filtered(
+        &self,
+        range: Option<(&str, &str)>,
+        filter: UsageFilter,
+    ) -> Vec<ModelUsage> {
+        use std::collections::BTreeMap;
+        let mut map: BTreeMap<String, DayTotals> = BTreeMap::new();
+        for (k, t) in self.daily.read().iter() {
+            if !filter.matches_daily_key(k) {
+                continue;
+            }
+            if range.is_some_and(|(from, to)| k.date.as_str() < from || k.date.as_str() > to) {
+                continue;
+            }
+            map.entry(k.model.clone()).or_default().merge(t);
+        }
+        let mut result: Vec<ModelUsage> = map
+            .into_iter()
+            .map(|(model, t)| ModelUsage {
+                model,
+                requests: t.requests,
+                input_tokens: t.input_tokens as i64,
+                output_tokens: t.output_tokens as i64,
+                cost: t.cost,
+                credits: t.credits,
+                credits_saved: t.credits_saved,
+            })
+            .collect();
+        result.sort_by(|a, b| {
+            b.credits
+                .total_cmp(&a.credits)
+                .then_with(|| a.model.cmp(&b.model))
+        });
         result
     }
 

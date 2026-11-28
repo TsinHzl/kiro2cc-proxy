@@ -8,9 +8,7 @@ import {
   Cpu,
   DollarSign,
   KeyRound,
-  Layers,
   Server,
-  Wallet,
   type LucideIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -29,12 +27,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { FootSep, Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
-import { formatCost, recordCredits } from '@/components/usage-log-table'
+import { Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
+import { formatCost } from '@/components/usage-log-table'
 import { useApiKeys, useCredentials } from '@/hooks/use-credentials'
 import { accountLabel } from '@/lib/account-state'
 import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
-import type { DailySummary, UsageRecord } from '@/types/api'
+import type { DailySummary } from '@/types/api'
 
 /** 固定档区间天数（每日统计汇总页与使用日志页共用档位） */
 export const RANGE_DAYS: Record<'7' | '14' | '30', number> = { '7': 7, '14': 14, '30': 30 }
@@ -194,7 +192,7 @@ export function UsageFilterSelects({
 /** Token 展示：不小于 100 万时改用紧凑缩写，避免窄列溢出 */
 const tokenText = (n: number) => (n >= 1e6 ? formatCompactToken(n) : formatTokenCount(n))
 
-/** Credits 展示：不小于 1 万时用紧凑缩写，避免 7 列窄格内长整数溢出（与账号详情页 creditsText 同口径） */
+/** Credits 展示：不小于 1 万时用紧凑缩写，避免窄格内长整数溢出（与账号详情页 creditsText 同口径） */
 const creditsText = (n: number) => (n >= 1e4 ? formatCompactToken(n) : n.toFixed(4))
 
 /** 紧凑脚注文本：在 flex 脚注行内独立截断并带省略号 */
@@ -207,8 +205,7 @@ function FootText({ children, title }: { children: ReactNode; title?: string }) 
 }
 
 /**
- * 七项单行指标条：前 4 项为 CST 闭区间 [from, to] 的日报总计（全部留存记录，不受分页与截断影响），
- * 后 3 项为当前页明细汇总。
+ * 四项单行指标条：CST 闭区间 [from, to] 的日报总计（全部留存记录，不受分页与截断影响）
  */
 export function UsageMetricsBar({
   daily,
@@ -216,7 +213,6 @@ export function UsageMetricsBar({
   to,
   isDailyLoading,
   isDailyError,
-  records,
   totalRecords,
   page,
   totalPages,
@@ -226,7 +222,6 @@ export function UsageMetricsBar({
   to: string
   isDailyLoading: boolean
   isDailyError: boolean
-  records: UsageRecord[]
   totalRecords: number
   page: number
   totalPages: number
@@ -244,14 +239,6 @@ export function UsageMetricsBar({
       { requests: 0, cost: 0, credits: 0, tokens: 0 },
     )
   const hasDaily = daily !== undefined
-  const pageCost = records.reduce((s, r) => s + r.estimatedCost, 0)
-  const pageCredits = records.reduce((s, r) => s + recordCredits(r), 0)
-  const pageTokens = records.reduce((s, r) => s + r.inputTokens + r.outputTokens, 0)
-  const pageInput = records.reduce((s, r) => s + r.inputTokens, 0)
-  const pageCacheRead = records.reduce((s, r) => s + (r.cacheReadInputTokens ?? 0), 0)
-  const cacheShare = pageInput > 0 ? (pageCacheRead / pageInput) * 100 : 0
-  const avgCost = records.length > 0 ? pageCost / records.length : 0
-  const avgCredits = records.length > 0 ? pageCredits / records.length : 0
   const note = isDailyError
     ? t(hasDaily ? 'dailyStats.totalsRefreshFailed' : 'common.loadFailed')
     : isDailyLoading
@@ -266,7 +253,7 @@ export function UsageMetricsBar({
           {from === to ? from : `${from} — ${to}`} · UTC+8
         </span>
       </div>
-      <MetricsBar cols={7}>
+      <MetricsBar cols={4}>
         <Metric label={t('common.statTotalRequests')} icon={<Activity />}>
           <MetricValue value={(hasDaily ? totals.requests : totalRecords).toLocaleString(localeTag())} />
           <MetricFoot className="min-w-0">
@@ -292,35 +279,6 @@ export function UsageMetricsBar({
           <MetricValue value={hasDaily ? formatCost(totals.cost) : '—'} />
           <MetricFoot className="min-w-0">
             <FootText title={t('dailyStats.totalCostHint')}>{t('dailyStats.totalCostHint')}</FootText>
-          </MetricFoot>
-        </Metric>
-        <Metric label={t('dailyStats.metricPageTokensLabel')} icon={<Layers />}>
-          <MetricValue value={tokenText(pageTokens)} />
-          <MetricFoot className="min-w-0">
-            <FootText>
-              {t('dailyStats.metricCacheRead')}{' '}
-              <b className="font-semibold text-ok">{formatCompactToken(pageCacheRead)}</b>
-            </FootText>
-            <FootSep />
-            <span className="shrink-0">{cacheShare.toFixed(1)}%</span>
-          </MetricFoot>
-        </Metric>
-        <Metric label={t('common.pageCredits')} icon={<Wallet />}>
-          <MetricValue value={creditsText(pageCredits)} unit={t('dailyStats.unitCredits')} />
-          <MetricFoot className="min-w-0">
-            <FootText>
-              {t('dailyStats.detailAvgCredits')}{' '}
-              <b className="font-semibold text-ink-2">{creditsText(avgCredits)}</b>
-            </FootText>
-          </MetricFoot>
-        </Metric>
-        <Metric label={t('common.pageCost')} icon={<DollarSign />}>
-          <MetricValue value={formatCost(pageCost)} />
-          <MetricFoot className="min-w-0">
-            <FootText>
-              {t('dailyStats.detailAvgCost')}{' '}
-              <b className="font-semibold text-ink-2">{formatCost(avgCost)}</b>
-            </FootText>
           </MetricFoot>
         </Metric>
       </MetricsBar>

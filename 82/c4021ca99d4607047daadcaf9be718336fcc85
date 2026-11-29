@@ -1,0 +1,41 @@
+src/admin/router.rs
+  174e807d8e4227a0 26-29,151-155
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  174e807d8e4227a0 32,347-357
+src/admin/dump_handler.rs
+  174e807d8e4227a0 4,10,21,166-183
+web-ui/admin-ui/src/api/credentials.ts
+  174e807d8e4227a0 33,248-253
+web-ui/admin-ui/src/i18n/locales/en.json
+  174e807d8e4227a0 877-880
+web-ui/admin-ui/src/i18n/locales/zh.json
+  174e807d8e4227a0 875-878
+web-ui/admin-ui/src/components/dump-files-dialog.tsx
+  174e807d8e4227a0 5,14-15,24-26,121,138,182-193,302-308,310
+web-ui/admin-ui/src/types/api.ts
+  174e807d8e4227a0 453-457
+src/common/dump.rs
+  174e807d8e4227a0 20,28,202-232,597-617
+src/admin/types.rs
+  174e807d8e4227a0 229,236,656-663
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "82c4021ca99d4607047daadcaf9be718336fcc85",
+  "prompts": {
+    "174e807d8e4227a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5fd6c415-5a4c-491f-a6c2-33a263e4d288",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 155,
+      "total_deletions": 15,
+      "accepted_lines": 154,
+      "overriden_lines": 1
+    }
+  }
+}

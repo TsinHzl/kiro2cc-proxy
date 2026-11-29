@@ -1,0 +1,25 @@
+scripts/release_notes.py
+  3a262075f6b0ac96 1-109
+.github/workflows/build.yaml
+  3a262075f6b0ac96 141-144,146,171-183,192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "786d792254598a1813d28b61574050e1cd46721f",
+  "prompts": {
+    "3a262075f6b0ac96": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "92e2375b-886d-42c1-936d-f762970006bd",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 136,
+      "total_deletions": 15,
+      "accepted_lines": 128,
+      "overriden_lines": 0
+    }
+  }
+}

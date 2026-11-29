@@ -1,0 +1,23 @@
+run-local-service-mac.sh
+  06b3396addee5053 112,117,127,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "10e05a872bcd323cfc58f9acd406da8fb30b4291",
+  "prompts": {
+    "06b3396addee5053": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e32af839-cee9-44cd-abda-bab69ab7144d",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 4,
+      "total_deletions": 4,
+      "accepted_lines": 4,
+      "overriden_lines": 0
+    }
+  }
+}

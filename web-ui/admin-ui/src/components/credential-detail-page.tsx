@@ -21,7 +21,7 @@ import { useIpGeo } from '@/hooks/use-ip-geo'
 import { ACCOUNT_STATE_VISUAL, accountLabel, deriveAccountState } from '@/lib/account-state'
 import { downloadCredentialUsageRecordsCsv } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
-import { formatCompactToken, localeTag } from '@/lib/locale'
+import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
 
 interface CredentialDetailPageProps {
   credentialId: number
@@ -65,7 +65,9 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
   const todayRequests = todaySummary?.totalRequests ?? 0
 
   // 全量总计：与该页「总请求数」同口径，只统计仍留存于明细缓冲的记录
-  const totalTokens = (usageSummary?.totalInputTokens ?? 0) + (usageSummary?.totalOutputTokens ?? 0)
+  const totalInput = usageSummary?.totalInputTokens ?? 0
+  const totalOutput = usageSummary?.totalOutputTokens ?? 0
+  const totalTokens = totalInput + totalOutput
   const totalCost = usageSummary?.totalCost ?? 0
   const totalCredits = usageSummary?.totalCredits ?? 0
   const hasUsageSummary = usageSummary !== undefined
@@ -73,8 +75,14 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
   const avgCredits = summaryRequests > 0 ? totalCredits / summaryRequests : 0
   const tokenHint = hasUsageSummary
     ? t('dailyStats.totalTokensHint', {
-        input: formatCompactToken(usageSummary?.totalInputTokens ?? 0),
-        output: formatCompactToken(usageSummary?.totalOutputTokens ?? 0),
+        input: formatCompactToken(totalInput),
+        output: formatCompactToken(totalOutput),
+      })
+    : '—'
+  const tokenHintExact = hasUsageSummary
+    ? t('dailyStats.totalTokensHint', {
+        input: formatTokenCount(totalInput),
+        output: formatTokenCount(totalOutput),
       })
     : '—'
 
@@ -141,7 +149,7 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
         <Metric label={t('dailyStats.metricTotalTokensLabel')} icon={<Cpu />}>
           <MetricValue value={hasUsageSummary ? formatCompactToken(totalTokens) : '—'} />
           <MetricFoot className="min-w-0">
-            <span className="min-w-0 truncate" title={tokenHint}>
+            <span className="min-w-0 truncate" title={tokenHintExact}>
               {tokenHint}
             </span>
           </MetricFoot>

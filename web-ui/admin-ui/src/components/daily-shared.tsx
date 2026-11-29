@@ -31,7 +31,7 @@ import { Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metric
 import { formatCost } from '@/components/usage-log-table'
 import { useApiKeys, useCredentials } from '@/hooks/use-credentials'
 import { accountLabel } from '@/lib/account-state'
-import { formatCompactToken, localeTag } from '@/lib/locale'
+import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
 import type { DailySummary } from '@/types/api'
 
 /** 固定档区间天数（每日统计汇总页与使用日志页共用档位） */
@@ -244,6 +244,12 @@ export function UsageMetricsBar({
         output: formatCompactToken(totals.outputTokens),
       })
     : '—'
+  const tokenHintExact = hasDaily
+    ? t('dailyStats.totalTokensHint', {
+        input: formatTokenCount(totals.inputTokens),
+        output: formatTokenCount(totals.outputTokens),
+      })
+    : '—'
   const avgCredits = totals.requests > 0 ? totals.credits / totals.requests : 0
   const note = isDailyError
     ? t(hasDaily ? 'dailyStats.totalsRefreshFailed' : 'common.loadFailed')
@@ -269,7 +275,7 @@ export function UsageMetricsBar({
         <Metric label={t('dailyStats.metricTotalTokensLabel')} icon={<Cpu />}>
           <MetricValue value={hasDaily ? formatCompactToken(totals.tokens) : '—'} />
           <MetricFoot className="min-w-0">
-            <FootText title={tokenHint}>{tokenHint}</FootText>
+            <FootText title={tokenHintExact}>{tokenHint}</FootText>
           </MetricFoot>
         </Metric>
         <Metric label={t('dailyStats.metricTotalCreditsLabel')} icon={<Coins />}>

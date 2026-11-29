@@ -893,6 +893,8 @@ pub struct AdminModelItem {
     pub description: Option<String>,
     /// 上游声明的输入模态（`TEXT` / `IMAGE`）；上游未返回或回退静态表时为空数组
     pub input_types: Vec<String>,
+    /// 公开定价（美元 / 百万 tokens）；仅用于页面展示，不参与计费，智能路由伪模型为 None
+    pub pricing: Option<super::model_pricing::ModelPricing>,
 }
 
 /// 支持模型列表响应

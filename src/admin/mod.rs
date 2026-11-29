@@ -27,6 +27,7 @@ mod error;
 mod handlers;
 mod log_handler;
 mod middleware;
+mod model_pricing;
 mod model_release;
 mod router;
 mod service;

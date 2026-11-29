@@ -48,6 +48,7 @@ fn live_model_to_admin_item(
         released_at: release.release_date(&info.model_id),
         description: info.description.clone(),
         input_types: info.supported_input_types.clone(),
+        pricing: super::model_pricing::model_pricing(&info.model_id),
     }
 }
 
@@ -58,6 +59,7 @@ fn fallback_model_to_admin_item(
     model: crate::anthropic::types::Model,
     release: &super::model_release::ModelReleaseTracker,
 ) -> super::types::AdminModelItem {
+    let pricing = super::model_pricing::model_pricing(&model.id);
     super::types::AdminModelItem {
         released_at: release.release_date(&model.id),
         model,
@@ -65,6 +67,7 @@ fn fallback_model_to_admin_item(
         description: None,
         // 静态表不声明模态：不做猜测，交由前端展示「未返回」
         input_types: Vec::new(),
+        pricing,
     }
 }
 
@@ -950,6 +953,7 @@ mod tests {
                 released_at: None,
                 description: None,
                 input_types: Vec::new(),
+                pricing: super::super::model_pricing::model_pricing(id),
             }
         }
 

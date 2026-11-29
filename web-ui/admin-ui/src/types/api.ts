@@ -244,6 +244,14 @@ export interface ModelItem {
   description?: string | null
   /** 上游声明的输入模态（`TEXT` / `IMAGE`）；上游未返回或回退静态表时为空数组 */
   input_types?: string[]
+  /** 公开定价（美元 / 百万 tokens）；仅用于展示，智能路由伪模型为 null */
+  pricing?: ModelPricing | null
+}
+
+export interface ModelPricing {
+  input: number
+  cache_read: number
+  output: number
 }
 
 export interface ModelsResponse {

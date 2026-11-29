@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn sonnet_hai_ku_and_fable_match_upstream_tiers() {
+    fn sonnet_haiku_and_fable_match_upstream_tiers() {
         assert_eq!(price("claude-sonnet-5"), (2.0, 0.2, 10.0));
         assert_eq!(price("claude-sonnet-5.5"), (2.0, 0.2, 10.0));
         assert_eq!(price("claude-sonnet-4-6"), (3.0, 0.3, 15.0));

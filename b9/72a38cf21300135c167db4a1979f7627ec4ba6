@@ -1,0 +1,23 @@
+src/admin/model_pricing.rs
+  9331089d4aa17661 4-8,38,44,47-48,50,52,66,70-88,93,95-97,99-107,115,120-123,139-142,150-151,155-165,169-171,173-174,195-196,202,204-210,214-228,230,232-236,242-243,251-252,254-261,271-276,282
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "b972a38cf21300135c167db4a1979f7627ec4ba6",
+  "prompts": {
+    "9331089d4aa17661": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64f0a540-4065-4b96-8588-d2165ff66b46",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 121,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,38 @@
+web-ui/admin-ui/src/components/credential-detail-page.tsx
+  3a262075f6b0ac96 24,68-70,78-85,152
+web-ui/admin-ui/src/components/daily-shared.tsx
+  3a262075f6b0ac96 34,247-252,278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "c59fcdc2b2fcd7b60a8973b1d43d8203101017ba",
+  "prompts": {
+    "3103cc9397d760e0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "318eaddc-475f-4e78-a333-4d3cee9cc7e4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 136,
+      "total_deletions": 0,
+      "accepted_lines": 136,
+      "overriden_lines": 0
+    },
+    "3a262075f6b0ac96": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "92e2375b-886d-42c1-936d-f762970006bd",
+        "model": "glm-5.3-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 21,
+      "total_deletions": 7,
+      "accepted_lines": 21,
+      "overriden_lines": 0
+    }
+  }
+}

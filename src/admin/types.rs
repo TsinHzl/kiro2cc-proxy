@@ -226,14 +226,14 @@ mod tests {
             }],
             total_bytes: 1024,
             max_files: 200,
-            max_archive_bytes: 128 * 1024 * 1024,
+            max_archive_bytes: 256 * 1024 * 1024,
         };
 
         let json = serde_json::to_value(&resp).unwrap();
 
         assert_eq!(json["totalBytes"], 1024);
         assert_eq!(json["maxFiles"], 200);
-        assert_eq!(json["maxArchiveBytes"], 128 * 1024 * 1024);
+        assert_eq!(json["maxArchiveBytes"], 256 * 1024 * 1024);
         // 嵌套的 DumpFileMeta 同样为 camelCase
         assert_eq!(json["files"][0]["name"], "body-1700000000000.json");
         assert_eq!(json["files"][0]["sizeBytes"], 1024);
@@ -667,6 +667,14 @@ pub struct DumpFilesResponse {
     pub max_files: usize,
     /// 归档总量上限，供前端判断是否提示截断（取自 `common::dump::MAX_ARCHIVE_BYTES`）
     pub max_archive_bytes: u64,
+}
+
+/// 清空 dump 落盘文件响应
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DumpClearResponse {
+    /// 实际删除的文件个数
+    pub deleted: usize,
 }
 
 /// DEBUG 日志开关查询响应

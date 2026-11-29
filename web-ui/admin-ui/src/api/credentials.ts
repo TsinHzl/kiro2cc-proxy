@@ -30,6 +30,7 @@ import type {
   ChatSessionMeta,
   ReleaseNotesResponse,
   DumpFilesResponse,
+  DumpClearResponse,
   UiPreferences,
   UpdateUiPreferencesRequest,
 } from '@/types/api'
@@ -253,6 +254,12 @@ export async function setDebugLogs(enabled: boolean): Promise<{ success: boolean
 // 获取 dump 落盘文件清单（仅 JSON；二进制下载走 fetch + Blob，不经本层）
 export async function getDumpFiles(): Promise<DumpFilesResponse> {
   const { data } = await api.get<DumpFilesResponse>('/dump-kiro-body/files')
+  return data
+}
+
+// 清空全部 dump 落盘文件
+export async function clearDumpFiles(): Promise<DumpClearResponse> {
+  const { data } = await api.delete<DumpClearResponse>('/dump-kiro-body/files')
   return data
 }
 

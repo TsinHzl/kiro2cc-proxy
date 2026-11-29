@@ -17,7 +17,7 @@ pub const DUMP_DIR: &str = "app/config/kiro-body-dump";
 /// [`WRITE_LOCK`] 串行化，故并发写入下目录内文件数仍恒 ≤ 本值。
 pub const MAX_DUMP_FILES: usize = 200;
 
-/// 归档总量上限（防御性上限：实测 200 文件约 34 MB，本值约为其 4 倍）。
+/// 归档总量上限（防御性上限：实测 200 文件约 34 MB，本值约为其 7 倍）。
 ///
 /// 口径：对「条目数据 + 本地头 + 中央目录 + EOCD」为**严格保证**；
 /// 截断时追加的 `README.txt` 说明条目不在判据内（其大小取决于被跳过条目数，
@@ -25,7 +25,7 @@ pub const MAX_DUMP_FILES: usize = 200;
 ///
 /// 注意：ZIP 未实现 ZIP64，中央目录偏移以 u32 表示，本值必须 < 4 GiB 否则偏移溢出。
 /// 调高前先评估 ZIP64 必要性（见 `src/admin/zip.rs`）。
-pub const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
+pub const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 
 // 编译期守卫：未实现 ZIP64，中央目录偏移以 u32 表示，上限必须 < 4 GiB 否则溢出
 const _: () = assert!(MAX_ARCHIVE_BYTES < 4 * 1024 * 1024 * 1024);
@@ -197,6 +197,37 @@ pub fn evict_for_incoming_in(dir: &Path) {
             );
         }
     }
+}
+
+/// 清空目录内所有符合命名规则的 dump 文件，返回成功删除的个数。
+///
+/// 持有 [`WRITE_LOCK`]，与落盘写入互斥。过滤口径与列表/滚动清理同源，
+/// 故手工放入的非本功能命名文件不会被删。单个文件删除失败不中断其余删除，
+/// 全部尝试后若有失败则返回首个错误，由调用方决定如何呈现。
+pub fn clear_dump_files_in(dir: &Path) -> std::io::Result<usize> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut deleted = 0usize;
+    let mut first_err: Option<std::io::Error> = None;
+    for (path, _) in enumerate_valid(dir) {
+        match std::fs::remove_file(&path) {
+            Ok(()) => deleted += 1,
+            // 与并发删除竞态时文件已不在，视为已清空
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                tracing::warn!("[BODY-DUMP] 清空 dump 文件失败 {}: {}", path.display(), e);
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    match first_err {
+        Some(e) => Err(e),
+        None => Ok(deleted),
+    }
+}
+
+/// 生产包装：清空 [`DUMP_DIR`]。
+pub fn clear_dump_files() -> std::io::Result<usize> {
+    clear_dump_files_in(Path::new(DUMP_DIR))
 }
 
 /// 向刚创建的文件写入内容；写入失败时删除残留文件，避免半个文件占用 [`MAX_DUMP_FILES`] 名额。
@@ -562,5 +593,26 @@ mod tests {
         assert_eq!(read_dump_file_in(&dir, "../config.json"), None);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_clear_dump_files_removes_only_valid_names() {
+        let dir = temp_dump_dir("clear");
+        for i in 0..3 {
+            write_dump_body_in(&dir, "{}", 1_700_000_000_000 + i).unwrap();
+        }
+        std::fs::write(dir.join("notes.json"), "keep").unwrap();
+
+        assert_eq!(clear_dump_files_in(&dir).unwrap(), 3);
+        assert!(list_dump_files_in(&dir).is_empty());
+        assert!(dir.join("notes.json").exists(), "非 dump 命名文件不得被删");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_clear_dump_files_missing_dir_returns_zero() {
+        let dir = temp_dump_dir("clear-missing");
+        assert_eq!(clear_dump_files_in(&dir).unwrap(), 0);
     }
 }

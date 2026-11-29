@@ -450,6 +450,11 @@ export interface DumpFilesResponse {
   maxArchiveBytes: number
 }
 
+// 清空 dump 落盘文件响应（后端 DELETE /dump-kiro-body/files）
+export interface DumpClearResponse {
+  deleted: number
+}
+
 // Admin UI 界面偏好（服务端持久化，跨设备同步）
 export interface UiPreferences {
   adminSidebarCollapsed: boolean

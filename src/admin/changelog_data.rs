@@ -69,6 +69,46 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.2".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "使用日志与日期明细支持按 API Key 和账号过滤；账号管理页新增单 API Key 区间用量聚合接口",
+                        "Added filtering by API Key and account across usage logs and daily details, plus a range usage summary endpoint for a single API Key",
+                    ),
+                    Bilingual::new(
+                        "对话页新增会话标题编辑、会话置顶、长消息折叠与透明日期标签",
+                        "The chat page now supports editing session titles, pinning sessions, collapsing long messages, and transparent date labels",
+                    ),
+                    Bilingual::new(
+                        "对话页新增 KaTeX 渲染 LaTeX 公式",
+                        "The chat page now renders LaTeX formulas with KaTeX",
+                    ),
+                ]),
+                improve_group(vec![
+                    Bilingual::new(
+                        "使用日志按模型分组改为全量统计，移除本页统计；总 Credits 卡片脚注改为平均每次消费",
+                        "Model grouping in usage logs now aggregates all data instead of the current page, and the Total Credits card footnote shows the average per request",
+                    ),
+                    Bilingual::new(
+                        "前端构建仅输出 warn 级别日志并去掉产物文件清单",
+                        "Frontend builds now only print warn-level logs and no longer list output files",
+                    ),
+                ]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复 thinking 请求反推缓存读取为 0 时未回落前缀估算的问题",
+                        "Fixed thinking requests not falling back to prefix estimation when the reverse-derived cache read was zero",
+                    ),
+                    Bilingual::new(
+                        "修复按模型分组面板缺少失败态、切换后不保留，以及刷新等待期间面板未重拉的问题",
+                        "Fixed the model grouping panel missing its failure state, losing the selection after switching, and not refetching while a refresh was pending",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.1".to_string(),
             is_latest: false,
             groups: vec![

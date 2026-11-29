@@ -1,0 +1,27 @@
+web-ui/admin-ui/src/i18n/locales/en.json
+  dfb110f3f6b18049 868-871
+web-ui/admin-ui/src/i18n/locales/zh.json
+  dfb110f3f6b18049 866-869
+web-ui/admin-ui/src/components/im-channels-section.tsx
+  dfb110f3f6b18049 19,223,225,255-262,280-283,353-365,367,369-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "3b0d920341a86c03d8f31605d47d3a6071cf1f57",
+  "prompts": {
+    "dfb110f3f6b18049": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d08135c2-1e34-496e-b05d-2e6550238414",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 49,
+      "total_deletions": 8,
+      "accepted_lines": 49,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -1,0 +1,40 @@
+web-ui/admin-ui/src/components/model-list-page.tsx
+  9331089d4aa17661 95,98,103-107,483
+web-ui/admin-ui/src/i18n/locales/zh.json
+  9331089d4aa17661 775-777
+web-ui/admin-ui/src/i18n/locales/en.json
+  9331089d4aa17661 777-779
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "761fcdd6697b1e4cb7a1ade31f471169cd631ea3",
+  "prompts": {
+    "69c780caff760828": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85b11d2c-cd30-45ac-baa3-8d8f5d98f219",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 123,
+      "overriden_lines": 0
+    },
+    "9331089d4aa17661": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64f0a540-4065-4b96-8588-d2165ff66b46",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 143,
+      "total_deletions": 43,
+      "accepted_lines": 139,
+      "overriden_lines": 0
+    }
+  }
+}

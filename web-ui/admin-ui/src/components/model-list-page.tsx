@@ -92,19 +92,16 @@ const FAMILY_PREVIEW = 3
 const COLUMN_WIDTHS: (number | undefined)[] = [44, undefined, 118, 124, 96, 158, 140, 108, 52]
 
 /**
- * 单模型定价文案：`输入 $5 / 缓存读取 $0.5 / 输出 $25`，单位美元/百万 tokens。
- * 去掉无意义的尾零（$0.50 → $0.5），0 价（兜底档未声明缓存价）显示为 `$0`。
+ * 单模型定价文案：`$5 / $0.5 / $25`，单位美元/百万 tokens。
+ * 列序由表头「输入 / 缓存读取 / 输出」界定，格内不再重复标签。
+ * 去掉无意义的尾零（$0.50 → $0.5），0 价（官方未公布缓存价）显示为 `$0`。
  */
-function formatPricing(pricing: ModelPricing, t: (key: string) => string): string {
+function formatPricing(pricing: ModelPricing): string {
   const money = (value: number): string => {
     if (!Number.isFinite(value)) return '—'
     return `$${Number(value.toFixed(4))}`
   }
-  return [
-    `${t('models.pricingInput')} ${money(pricing.input)}`,
-    `${t('models.pricingCacheRead')} ${money(pricing.cache_read)}`,
-    `${t('models.pricingOutput')} ${money(pricing.output)}`,
-  ].join(' / ')
+  return `${money(pricing.input)} / ${money(pricing.cache_read)} / ${money(pricing.output)}`
 }
 
 /** 输入模态徽章：Text 走中性面、Image 走品牌软底 —— 均复用既有设计令牌，不新增色板 */
@@ -480,7 +477,7 @@ export function ModelListPage() {
                                 className="whitespace-nowrap font-mono text-[12px] tabular-nums text-ink-2"
                                 title={t('models.colPricingHint')}
                               >
-                                {formatPricing(model.pricing, t)}
+                                {formatPricing(model.pricing)}
                               </span>
                             )}
                           </td>

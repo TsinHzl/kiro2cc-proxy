@@ -31,7 +31,7 @@ import { Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metric
 import { formatCost } from '@/components/usage-log-table'
 import { useApiKeys, useCredentials } from '@/hooks/use-credentials'
 import { accountLabel } from '@/lib/account-state'
-import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
+import { formatCompactToken, localeTag } from '@/lib/locale'
 import type { DailySummary } from '@/types/api'
 
 /** 固定档区间天数（每日统计汇总页与使用日志页共用档位） */
@@ -189,9 +189,6 @@ export function UsageFilterSelects({
   )
 }
 
-/** Token 展示：不小于 100 万时改用紧凑缩写，避免窄列溢出 */
-const tokenText = (n: number) => (n >= 1e6 ? formatCompactToken(n) : formatTokenCount(n))
-
 /** Credits 展示：不小于 1 万时用紧凑缩写，避免窄格内长整数溢出（与账号详情页 creditsText 同口径） */
 const creditsText = (n: number) => (n >= 1e4 ? formatCompactToken(n) : n.toFixed(4))
 
@@ -235,10 +232,18 @@ export function UsageMetricsBar({
         cost: sum.cost + day.totalCost,
         credits: sum.credits + day.totalCredits,
         tokens: sum.tokens + day.totalInputTokens + day.totalOutputTokens,
+        inputTokens: sum.inputTokens + day.totalInputTokens,
+        outputTokens: sum.outputTokens + day.totalOutputTokens,
       }),
-      { requests: 0, cost: 0, credits: 0, tokens: 0 },
+      { requests: 0, cost: 0, credits: 0, tokens: 0, inputTokens: 0, outputTokens: 0 },
     )
   const hasDaily = daily !== undefined
+  const tokenHint = hasDaily
+    ? t('dailyStats.totalTokensHint', {
+        input: formatCompactToken(totals.inputTokens),
+        output: formatCompactToken(totals.outputTokens),
+      })
+    : '—'
   const avgCredits = totals.requests > 0 ? totals.credits / totals.requests : 0
   const note = isDailyError
     ? t(hasDaily ? 'dailyStats.totalsRefreshFailed' : 'common.loadFailed')
@@ -262,9 +267,9 @@ export function UsageMetricsBar({
           </MetricFoot>
         </Metric>
         <Metric label={t('dailyStats.metricTotalTokensLabel')} icon={<Cpu />}>
-          <MetricValue value={hasDaily ? tokenText(totals.tokens) : '—'} />
+          <MetricValue value={hasDaily ? formatCompactToken(totals.tokens) : '—'} />
           <MetricFoot className="min-w-0">
-            <FootText title={t('dailyStats.totalTokensHint')}>{t('dailyStats.totalTokensHint')}</FootText>
+            <FootText title={tokenHint}>{tokenHint}</FootText>
           </MetricFoot>
         </Metric>
         <Metric label={t('dailyStats.metricTotalCreditsLabel')} icon={<Coins />}>

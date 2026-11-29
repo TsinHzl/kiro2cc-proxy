@@ -21,7 +21,7 @@ import { useIpGeo } from '@/hooks/use-ip-geo'
 import { ACCOUNT_STATE_VISUAL, accountLabel, deriveAccountState } from '@/lib/account-state'
 import { downloadCredentialUsageRecordsCsv } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
-import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
+import { formatCompactToken, localeTag } from '@/lib/locale'
 
 interface CredentialDetailPageProps {
   credentialId: number
@@ -29,9 +29,6 @@ interface CredentialDetailPageProps {
 }
 
 const PAGE_SIZE = 100
-
-/** Token 展示：不小于 100 万时改用紧凑缩写，避免窄列溢出（与 daily-shared 同口径） */
-const tokenText = (n: number) => (n >= 1e6 ? formatCompactToken(n) : formatTokenCount(n))
 
 /** Credits 展示：不小于 1 万时用紧凑缩写，避免 8 列窄格内长整数溢出 */
 const creditsText = (n: number) => (n >= 1e4 ? formatCompactToken(n) : n.toFixed(4))
@@ -74,6 +71,12 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
   const hasUsageSummary = usageSummary !== undefined
   const summaryRequests = usageSummary?.totalRequests ?? 0
   const avgCredits = summaryRequests > 0 ? totalCredits / summaryRequests : 0
+  const tokenHint = hasUsageSummary
+    ? t('dailyStats.totalTokensHint', {
+        input: formatCompactToken(usageSummary?.totalInputTokens ?? 0),
+        output: formatCompactToken(usageSummary?.totalOutputTokens ?? 0),
+      })
+    : '—'
 
   // refetch 默认不抛异常，失败只体现在返回结果上，须显式检查（与 API Key 详情页同口径）。
   // 明细与两个汇总查询一并刷新，避免同屏数据时间点不一致；refreshing 重入锁与
@@ -136,10 +139,10 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
           </MetricFoot>
         </Metric>
         <Metric label={t('dailyStats.metricTotalTokensLabel')} icon={<Cpu />}>
-          <MetricValue value={hasUsageSummary ? tokenText(totalTokens) : '—'} />
+          <MetricValue value={hasUsageSummary ? formatCompactToken(totalTokens) : '—'} />
           <MetricFoot className="min-w-0">
-            <span className="min-w-0 truncate" title={t('dailyStats.totalTokensHint')}>
-              {t('dailyStats.totalTokensHint')}
+            <span className="min-w-0 truncate" title={tokenHint}>
+              {tokenHint}
             </span>
           </MetricFoot>
         </Metric>

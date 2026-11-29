@@ -554,7 +554,7 @@
     "totalsRefreshFailed": "刷新失败，显示上次成功数据",
     "totalCostHint": "估算 USD",
     "avgCreditsPerRequest": "平均每次消费 {{value}}",
-    "totalTokensHint": "输入 + 输出",
+    "totalTokensHint": "输入 {{input}} + 输出 {{output}}",
     "toastDetailRefreshed": "已刷新当日明细",
     "trendTitle": "积分消耗趋势",
     "headNote": "按时间维度查看用量与请求明细",

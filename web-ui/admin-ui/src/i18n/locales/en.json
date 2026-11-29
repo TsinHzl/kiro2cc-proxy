@@ -554,7 +554,7 @@
     "totalsRefreshFailed": "Refresh failed; showing the last successful data",
     "totalCostHint": "Est. USD",
     "avgCreditsPerRequest": "Avg per request {{value}}",
-    "totalTokensHint": "In + out",
+    "totalTokensHint": "In {{input}} + Out {{output}}",
     "toastDetailRefreshed": "Day detail refreshed",
     "trendTitle": "Credits Trend",
     "headNote": "View usage and request details by time range",

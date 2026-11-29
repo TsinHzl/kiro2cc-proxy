@@ -1,0 +1,42 @@
+src/model/usage/daily.rs
+  c6bcbead3b236aff 95-116,222-256
+src/admin/router.rs
+  c6bcbead3b236aff 18-19,133
+src/admin/api_keys.rs
+  c6bcbead3b236aff 155-177
+src/model/usage/tests.rs
+  c6bcbead3b236aff 357-391,1410-1529
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "2f6e23ae690634f430619c260074f3b8dac50a86",
+  "prompts": {
+    "c6bcbead3b236aff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91d4e08a-942d-4720-96aa-cfe45fc45c87",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 240,
+      "total_deletions": 4,
+      "accepted_lines": 238,
+      "overriden_lines": 0
+    },
+    "c9733f84f461a875": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a8cb9e56-dfda-4cc9-9caa-f4628960fba0",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 141,
+      "overriden_lines": 0
+    }
+  }
+}

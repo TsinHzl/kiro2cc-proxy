@@ -19,3 +19,4 @@ mod retry;
 mod tests;
 
 pub use core::KiroProvider;
+pub(crate) use errors::UpstreamThrottled;

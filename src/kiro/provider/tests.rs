@@ -870,4 +870,135 @@ mod tests {
         assert_eq!(headers.get("amz-sdk-request").unwrap(), "attempt=8; max=3");
         assert!(headers.get("x-amzn-kiro-attempt").is_none());
     }
+
+    // -------- 429 账号级限流：原因识别 / 等待提示 / 退避决策 --------
+
+    #[test]
+    fn test_is_account_rate_limited_reasons() {
+        let yes = [
+            r#"{"message":"Too many requests","reason":"USER_REQUEST_RATE_EXCEEDED"}"#,
+            r#"{"reason":"CREDIT_CONSUMPTION_RATE_EXCEEDED"}"#,
+            r#"{"error":{"reason":"USER_REQUEST_RATE_EXCEEDED"}}"#,
+        ];
+        for body in yes {
+            assert!(KiroProvider::is_account_rate_limited(body), "{body}");
+        }
+        let no = [
+            r#"{"reason":"SERVICE_REQUEST_RATE_EXCEEDED"}"#,
+            r#"{"message":"Too many requests"}"#,
+            "USER_REQUEST_RATE_EXCEEDED",
+            "",
+        ];
+        for body in no {
+            assert!(!KiroProvider::is_account_rate_limited(body), "{body}");
+        }
+    }
+
+    #[test]
+    fn test_upstream_retry_after_priority_and_units() {
+        use reqwest::header::{HeaderMap, HeaderValue};
+        use std::time::Duration;
+
+        let body = r#"{"retryAfterMilliseconds":3000}"#;
+        let mut h = HeaderMap::new();
+        h.insert(
+            "x-amzn-kiro-ratelimit-retry-after",
+            HeaderValue::from_static("1500"),
+        );
+        h.insert("x-amz-retry-after", HeaderValue::from_static("2500"));
+        h.insert("retry-after", HeaderValue::from_static("9"));
+        assert_eq!(
+            KiroProvider::upstream_retry_after(&h, body),
+            Some(Duration::from_millis(1500))
+        );
+
+        h.remove("x-amzn-kiro-ratelimit-retry-after");
+        assert_eq!(
+            KiroProvider::upstream_retry_after(&h, body),
+            Some(Duration::from_millis(2500))
+        );
+
+        h.remove("x-amz-retry-after");
+        assert_eq!(
+            KiroProvider::upstream_retry_after(&h, body),
+            Some(Duration::from_millis(3000))
+        );
+        // 小数毫秒向上取整
+        assert_eq!(
+            KiroProvider::upstream_retry_after(&h, r#"{"retryAfterMilliseconds":1200.4}"#),
+            Some(Duration::from_millis(1201))
+        );
+        // 响应体无提示时退到 Retry-After（秒）
+        assert_eq!(
+            KiroProvider::upstream_retry_after(&h, "{}"),
+            Some(Duration::from_secs(9))
+        );
+
+        // 0 与无法解析视为未给出
+        let mut h = HeaderMap::new();
+        h.insert(
+            "x-amzn-kiro-ratelimit-retry-after",
+            HeaderValue::from_static("0"),
+        );
+        h.insert("retry-after", HeaderValue::from_static("soon"));
+        assert_eq!(
+            KiroProvider::upstream_retry_after(&h, r#"{"retryAfterMilliseconds":0}"#),
+            None
+        );
+        assert_eq!(
+            KiroProvider::upstream_retry_after(&HeaderMap::new(), "not-json"),
+            None
+        );
+    }
+
+    #[test]
+    fn test_account_throttle_delay_doubles_with_jitter_and_cap() {
+        use std::time::Duration;
+        let within = |d: Duration, lo: u64, hi: u64| {
+            d >= Duration::from_millis(lo) && d <= Duration::from_millis(hi)
+        };
+        for _ in 0..50 {
+            let d0 = KiroProvider::account_throttle_delay(0);
+            assert!(within(d0, 800, 1200), "{d0:?}");
+            let d1 = KiroProvider::account_throttle_delay(1);
+            assert!(within(d1, 1600, 2400), "{d1:?}");
+            let big = KiroProvider::account_throttle_delay(30);
+            assert!(within(big, 16_000, 24_000), "{big:?}");
+        }
+    }
+
+    #[test]
+    fn test_throttle_action_branches() {
+        use crate::kiro::provider::errors::ThrottleAction;
+        use std::time::Duration;
+
+        let act = KiroProvider::throttle_action;
+        // 单账号池：上游提示 ≤ 20s 照等，> 20s 放弃
+        assert_eq!(
+            act(true, true, Some(Duration::from_secs(5)), 0),
+            ThrottleAction::Retry(Duration::from_secs(5))
+        );
+        assert_eq!(
+            act(true, false, Some(Duration::from_secs(20)), 0),
+            ThrottleAction::Retry(Duration::from_secs(20))
+        );
+        assert_eq!(
+            act(true, true, Some(Duration::from_secs(21)), 0),
+            ThrottleAction::GiveUp
+        );
+        // 单账号池无提示：账号级走 1s 起退避，其余沿用原 2s 起退避
+        match act(true, true, None, 0) {
+            ThrottleAction::Retry(d) => assert!(d <= Duration::from_millis(1200), "{d:?}"),
+            other => panic!("{other:?}"),
+        }
+        match act(true, false, None, 0) {
+            ThrottleAction::Retry(d) => assert!(d >= Duration::from_millis(2000), "{d:?}"),
+            other => panic!("{other:?}"),
+        }
+        // 多账号池：不因等待提示放弃，继续切换账号
+        match act(false, true, Some(Duration::from_secs(60)), 0) {
+            ThrottleAction::Retry(d) => assert!(d >= Duration::from_millis(2000), "{d:?}"),
+            other => panic!("{other:?}"),
+        }
+    }
 }

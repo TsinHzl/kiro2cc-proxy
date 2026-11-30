@@ -11,6 +11,7 @@ use crate::kiro::model::credentials::KiroCredentials;
 
 use super::core::{KiroProvider, MAX_RETRIES_PER_CREDENTIAL, MAX_TOTAL_RETRIES};
 use super::diagnostics;
+use super::errors::{ThrottleAction, UpstreamThrottled};
 
 /// 返回该账号本次请求内的尝试序号（从 0 开始）并加一
 pub(super) fn next_cred_attempt(attempts: &mut HashMap<u64, usize>, credential_id: u64) -> usize {
@@ -52,7 +53,8 @@ impl KiroProvider {
     /// - 每个账号最多重试 MAX_RETRIES_PER_CREDENTIAL 次
     /// - 总重试次数 = min(可用池大小 × 每账号重试次数, MAX_TOTAL_RETRIES)
     /// - 硬上限 9 次，避免无限重试
-    /// - 当可用池 ≤ 1 时，仅重试 3 次并使用更长退避间隔
+    /// - 当可用池 ≤ 1 时，仅重试 3 次；429 优先按上游等待提示（> 20s 直接返回），
+    ///   账号级限流无提示时按 1s/2s 退避
     /// - 单账号内 3 次 attempts 之间切换多端点（不消耗切账号配额）
     pub(crate) async fn call_api_with_retry(
         &self,
@@ -392,12 +394,14 @@ impl KiroProvider {
                 continue;
             }
 
-            // 429 Too Many Requests - 限流：驱逐 sticky cache + rotation bias 轮转 + 封禁当前端点桶
+            // 429 Too Many Requests - 限流：驱逐 sticky cache + rotation bias 轮转 + 非账号级时封禁当前端点桶
             if status.as_u16() == 429 {
+                let account_level = Self::is_account_rate_limited(&body);
+                let retry_after = Self::upstream_retry_after(&failure_headers, &body);
                 tracing::warn!(
                     "API 请求失败（上游限流，{}重试，尝试 {}/{}）: {} {}",
                     if small_pool {
-                        "单账号延长间隔"
+                        "单账号按上游提示/退避"
                     } else {
                         "切换账号"
                     },
@@ -414,20 +418,28 @@ impl KiroProvider {
                     .map(|d| format!("{}ms", d.as_millis()))
                     .unwrap_or_else(|| "never-in-process".to_string());
                 tracing::warn!(
-                    "[THROTTLE-DIAG] credential={} endpoint={:?} attempt={}/{} response_ms={} since_token_refresh={} upstream_headers=[{}]",
+                    "[THROTTLE-DIAG] credential={} endpoint={:?} attempt={}/{} response_ms={} since_token_refresh={} account_level={} retry_after={:?} upstream_headers=[{}]",
                     ctx.id,
                     endpoint.name,
                     attempt + 1,
                     max_retries,
                     response_ms,
                     since_refresh,
+                    account_level,
+                    retry_after,
                     diagnostics::format_upstream_headers(&failure_headers)
                 );
                 self.token_manager.report_throttled(ctx.id);
                 self.token_manager.report_throttled_for_rotation(ctx.id);
-                // 端点级：封禁当前命中桶 30s（不动其它桶，不动账号）
-                self.endpoint_registry
-                    .throttle(ctx.id, endpoint.name, BUCKET_THROTTLE_DURATION);
+                // 端点级：封禁当前命中桶 30s（不动其它桶，不动账号）。
+                // 账号级限流按账号计速率，封桶无助于解除，反而让后续请求落入「端点全封」分支（502）
+                if !account_level {
+                    self.endpoint_registry.throttle(
+                        ctx.id,
+                        endpoint.name,
+                        BUCKET_THROTTLE_DURATION,
+                    );
+                }
                 if let Some(cid) = continuation_id.as_deref() {
                     self.token_manager.report_sticky_throttled(cid, ctx.id);
                 }
@@ -443,16 +455,27 @@ impl KiroProvider {
                         Some(endpoint.name.as_str()),
                     );
                 }
-                last_error = Some(anyhow::anyhow!(
-                    "{} API 请求失败: {} {}",
-                    api_type,
-                    status,
-                    body
-                ));
+                last_error = Some(anyhow::Error::new(UpstreamThrottled {
+                    message: format!("{} API 请求失败: {} {}", api_type, status, body),
+                    // 提示只针对当前账号；多账号池不能把它当成整个池的等待时间回给客户端
+                    retry_after: retry_after.filter(|_| small_pool),
+                    account_level,
+                }));
                 if attempt + 1 < max_retries {
-                    let delay = Self::throttle_delay(attempt);
-                    drop(_cred_permit);
-                    sleep(delay).await;
+                    match Self::throttle_action(small_pool, account_level, retry_after, attempt) {
+                        ThrottleAction::Retry(delay) => {
+                            drop(_cred_permit);
+                            sleep(delay).await;
+                        }
+                        ThrottleAction::GiveUp => {
+                            tracing::warn!(
+                                "[THROTTLE] credential={} 上游要求等待 {:?}，超过代理内等待上限，停止重试",
+                                ctx.id,
+                                retry_after
+                            );
+                            break;
+                        }
+                    }
                 }
                 continue;
             }

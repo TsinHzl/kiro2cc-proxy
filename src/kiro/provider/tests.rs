@@ -1092,7 +1092,7 @@ mod tests {
             headers.get("x-amz-target").unwrap(),
             "AmazonCodeWhispererStreamingService.GenerateAssistantResponse"
         );
-        assert_eq!(headers.get("x-amzn-codewhisperer-optout").unwrap(), "false");
+        assert_eq!(headers.get("x-amzn-codewhisperer-optout").unwrap(), "true");
         assert!(headers.get("x-amzn-kiro-agent-mode").is_none());
         assert!(headers.get("x-amzn-kiro-client-attribution").is_none());
         assert!(headers.get("TokenType").is_none());
@@ -1112,5 +1112,11 @@ mod tests {
             x_ua.contains(" m/F ") && x_ua.ends_with("app/AmazonQ-For-CLI"),
             "{x_ua}"
         );
+
+        // 账号内第 8 次尝试也不超过 max=3（与 aws-sdk-rust 一致）
+        let headers = provider
+            .build_headers(&ctx, "{}", 7, &endpoint, None)
+            .unwrap();
+        assert_eq!(headers.get("amz-sdk-request").unwrap(), "attempt=3; max=3");
     }
 }

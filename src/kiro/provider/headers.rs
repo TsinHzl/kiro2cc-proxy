@@ -88,7 +88,8 @@ impl KiroProvider {
                 ),
             )
         };
-        let sdk_attempt = if ide_identity {
+        // IDE 身份与 kiro-cli 形态都按 SDK 语义：attempt 按账号计数，不超过 max
+        let sdk_attempt = if ide_identity || cli {
             attempt.min(MAX_RETRIES_PER_CREDENTIAL - 1)
         } else {
             attempt
@@ -106,9 +107,10 @@ impl KiroProvider {
                 "application/json"
             }),
         );
+        // optout 是数据使用授权而非客户端身份特征，两种形态都保持退出
         headers.insert(
             "x-amzn-codewhisperer-optout",
-            HeaderValue::from_static(if cli { "false" } else { "true" }),
+            HeaderValue::from_static("true"),
         );
         if !cli {
             headers.insert(

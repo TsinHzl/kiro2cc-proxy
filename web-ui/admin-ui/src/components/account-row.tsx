@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
-import { Boxes, FileText, Lightbulb, LightbulbOff, MoreHorizontal, Pencil, Power, RefreshCw, Terminal, Trash2, Wallet } from 'lucide-react'
+import { Boxes, createLucideIcon, FileText, Lightbulb, LightbulbOff, MoreHorizontal, Pencil, Power, RefreshCw, Terminal, Trash2, Wallet } from 'lucide-react'
 import { EditCredentialDialog } from '@/components/edit-credential-dialog'
 import { CELL, DataCheckbox, ICON_BTN, ROW_HOVER } from '@/components/table-kit'
 import { Button } from '@/components/ui/button'
@@ -38,6 +38,13 @@ import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
 
 /** RPM 高压阈值：设计稿把 12 染成 danger、1–3 用 accent，取 10 作分界 */
 const RPM_DANGER = 10
+
+/** lucide 没有 TerminalOff：Terminal 加一道斜线，与 LightbulbOff 一样用斜线表示关闭 */
+const TerminalOff = createLucideIcon('TerminalOff', [
+  ['polyline', { points: '4 17 10 11 4 5', key: 'akl6gq' }],
+  ['line', { x1: '12', x2: '20', y1: '19', y2: '19', key: 'q2wloq' }],
+  ['path', { d: 'M21 4 5 20', key: 'terminal-off-slash' }],
+])
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
@@ -437,7 +444,11 @@ export function AccountRow({
             className="grid size-[26px] flex-none place-items-center rounded-[6px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50 data-[cli=on]:text-brand"
             data-cli={credential.cliProtocol ? 'on' : 'off'}
           >
-            <Terminal className="size-[14px]" strokeWidth={credential.cliProtocol ? 2 : 1.75} />
+            {credential.cliProtocol ? (
+              <Terminal className="size-[14px]" strokeWidth={2} />
+            ) : (
+              <TerminalOff className="size-[14px]" strokeWidth={1.75} />
+            )}
           </button>
           <button
             type="button"

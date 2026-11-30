@@ -1,0 +1,25 @@
+src/kiro/provider/tests.rs
+  92f6103691e72909 1105-1107
+src/kiro/provider/headers.rs
+  92f6103691e72909 17,19,21-23,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "86e43b1ed32fc27eb9254dbc6dc3f27990b18123",
+  "prompts": {
+    "92f6103691e72909": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd942c2d-52a8-4ab9-92f5-2f25d640c70e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 9,
+      "total_deletions": 4,
+      "accepted_lines": 9,
+      "overriden_lines": 0
+    }
+  }
+}

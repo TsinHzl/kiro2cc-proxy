@@ -1,0 +1,37 @@
+src/kiro/provider/api.rs
+  db31a39159f3c55e 81
+src/kiro/provider/tests.rs
+  db31a39159f3c55e 58-60,160,679-681,708-710,715-872
+src/model/config.rs
+  db31a39159f3c55e 203-209,374,690-700
+src/kiro/provider/retry.rs
+  db31a39159f3c55e 2,6,15-22,78,88-91,196-203
+src/kiro/token_manager/manager/core.rs
+  db31a39159f3c55e 252-260
+src/kiro/provider/headers.rs
+  db31a39159f3c55e 14-16,19,26,36-76,103-105,108,114,119-133,144,148-149,151-152
+README.md
+  db31a39159f3c55e 692
+src/kiro/provider/core.rs
+  db31a39159f3c55e 162-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "85cd83fa9c7c1709c472e26bf5f1c39ff93087d1",
+  "prompts": {
+    "db31a39159f3c55e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f8c9b573-e2cc-483d-aa9a-e3caf0695a20",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 315,
+      "total_deletions": 47,
+      "accepted_lines": 303,
+      "overriden_lines": 0
+    }
+  }
+}

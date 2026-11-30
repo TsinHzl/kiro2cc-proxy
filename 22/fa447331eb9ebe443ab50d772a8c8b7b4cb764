@@ -1,0 +1,51 @@
+src/kiro/model/credentials/model.rs
+  92f6103691e72909 153-161,209
+src/admin/service.rs
+  92f6103691e72909 165,390
+web-ui/admin-ui/src/components/account-row.tsx
+  92f6103691e72909 6,159-170,429-441
+src/kiro/token_manager/types.rs
+  92f6103691e72909 82-83
+README.md
+  92f6103691e72909 671-680
+src/kiro/provider/core.rs
+  92f6103691e72909 195,198,201-205
+src/kiro/model/credentials/tests.rs
+  92f6103691e72909 347,474,513,634,724-742
+src/kiro/token_manager/manager/admin_ops.rs
+  92f6103691e72909 117,191,209,1012-1014
+src/kiro/provider/tests.rs
+  92f6103691e72909 1004-1113
+web-ui/admin-ui/src/i18n/locales/zh.json
+  92f6103691e72909 187-189
+web-ui/admin-ui/src/i18n/locales/en.json
+  92f6103691e72909 187-189
+src/kiro/provider/errors.rs
+  92f6103691e72909 308-311,315-353
+src/admin/types.rs
+  92f6103691e72909 76-77,213,419-421
+src/kiro/provider/headers.rs
+  92f6103691e72909 17-22,42-53,99-104,107-108,110-115,164-171
+web-ui/admin-ui/src/types/api.ts
+  92f6103691e72909 43-44,167-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "22fa447331eb9ebe443ab50d772a8c8b7b4cb764",
+  "prompts": {
+    "92f6103691e72909": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd942c2d-52a8-4ab9-92f5-2f25d640c70e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 298,
+      "total_deletions": 14,
+      "accepted_lines": 297,
+      "overriden_lines": 0
+    }
+  }
+}

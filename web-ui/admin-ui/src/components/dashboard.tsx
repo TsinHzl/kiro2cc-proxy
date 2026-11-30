@@ -242,6 +242,19 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const cumulativeAttempts = allCredentials.reduce((sum, c) => sum + c.successCount + c.failureCount, 0)
   const cumulativeFailureRate = cumulativeAttempts > 0 ? (cumulativeFailures / cumulativeAttempts) * 100 : null
 
+  // 过滤条件生命周期随 Dashboard 会话延长（切 tab 不再卸载重置），删除 API Key / 账号后
+  // 选中 ID 会残留：查询恒空、下拉只剩 #N 兜底标签。列表尚未加载完成时（空数组）不判定，
+  // 避免首次渲染把有效选择误清。
+  useEffect(() => {
+    if (dailyApiKeyId === null || !apiKeys?.length) return
+    if (!apiKeys.some((k) => k.id === dailyApiKeyId)) setDailyApiKeyId(null)
+  }, [apiKeys, dailyApiKeyId])
+  useEffect(() => {
+    const credentials = data?.credentials
+    if (dailyCredentialId === null || !credentials?.length) return
+    if (!credentials.some((c) => c.id === dailyCredentialId)) setDailyCredentialId(null)
+  }, [data?.credentials, dailyCredentialId])
+
   // ===== 搜索 / 筛选 / 分页派生管道（排序状态在 T15 接表头时接入 sortCredentials）=====
   // 搜索：昵称 / 邮箱 / 账号 ID，不区分大小写
   const filtered = useMemo(() => {
@@ -920,7 +933,16 @@ export function Dashboard({ onLogout }: DashboardProps) {
           creditsTrend={creditsTrend}
           cumulativeFailures={cumulativeFailures}
           cumulativeFailureRate={cumulativeFailureRate}
-          onTodayClick={() => { setDailyView('list'); setDailyFromSidebar(false); setDailyRange('today'); setDailyCustomRange(null); setDailyDetailFromSummary(false) }}
+          onTodayClick={() => {
+            setDailyView('list')
+            setDailyFromSidebar(false)
+            setDailyRange('today')
+            setDailyCustomRange(null)
+            // 卡片数值取自无过滤的 useDailyUsage()，落地页须回全量才与卡片一致
+            setDailyApiKeyId(null)
+            setDailyCredentialId(null)
+            setDailyDetailFromSummary(false)
+          }}
           onOpenDocs={() => { setActiveTab('docs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) }}
         />
 

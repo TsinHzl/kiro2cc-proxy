@@ -1,0 +1,36 @@
+web-ui/admin-ui/src/components/dashboard.tsx
+  2f019449f2447f45 245-257,936-945
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "44a3e7d6e263e5d949000ccabeaa1f23e7923199",
+  "prompts": {
+    "1fedbd16e51bc355": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7f57e023-5655-41ae-bd18-1cd9675d09d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 88,
+      "total_deletions": 0,
+      "accepted_lines": 88,
+      "overriden_lines": 0
+    },
+    "2f019449f2447f45": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ede8c9a-1063-4b98-be2c-6d84d7844e43",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 23,
+      "total_deletions": 1,
+      "accepted_lines": 23,
+      "overriden_lines": 0
+    }
+  }
+}

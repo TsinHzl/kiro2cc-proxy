@@ -1,0 +1,25 @@
+Cargo.toml
+  db31a39159f3c55e 3
+src/admin/changelog_data.rs
+  db31a39159f3c55e 72-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "cda8326d4fb8f440155d47cdb98c86e5d3e6d73f",
+  "prompts": {
+    "db31a39159f3c55e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f8c9b573-e2cc-483d-aa9a-e3caf0695a20",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 15,
+      "total_deletions": 1,
+      "accepted_lines": 15,
+      "overriden_lines": 0
+    }
+  }
+}

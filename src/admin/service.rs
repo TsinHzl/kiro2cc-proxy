@@ -162,6 +162,7 @@ impl AdminService {
                 has_proxy: entry.has_proxy,
                 proxy_url: entry.proxy_url,
                 thinking_adaptive: entry.thinking_adaptive,
+                cli_protocol: entry.cli_protocol,
                 health_status: entry.health_status,
                 throttle_count: self
                     .throttle_log_store
@@ -386,6 +387,7 @@ impl AdminService {
             disabled: initially_disabled,
             endpoint: None,
             thinking_adaptive: true, // 新添加的账号默认注入 thinking 字段（默认开启）
+            cli_protocol: false,     // 默认 IDE 请求形态
             created_at: None,        // 由 token_manager::add_credential 统一写入添加时间
         };
 

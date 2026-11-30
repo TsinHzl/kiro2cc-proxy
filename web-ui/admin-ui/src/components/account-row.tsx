@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
-import { Boxes, FileText, Lightbulb, LightbulbOff, MoreHorizontal, Pencil, Power, RefreshCw, Trash2, Wallet } from 'lucide-react'
+import { Boxes, FileText, Lightbulb, LightbulbOff, MoreHorizontal, Pencil, Power, RefreshCw, Terminal, Trash2, Wallet } from 'lucide-react'
 import { EditCredentialDialog } from '@/components/edit-credential-dialog'
 import { CELL, DataCheckbox, ICON_BTN, ROW_HOVER } from '@/components/table-kit'
 import { Button } from '@/components/ui/button'
@@ -151,6 +151,18 @@ export function AccountRow({
       {
         onSuccess: () =>
           toast.success(t(next ? 'credentials.toggleThinkingAdaptiveOn' : 'credentials.toggleThinkingAdaptiveOff')),
+        onError: opFailed,
+      },
+    )
+  }
+
+  // 账号级 kiro-cli 请求形态开关（实验性，排查账号级 429）
+  const handleToggleCliProtocol = (next: boolean) => {
+    updateCredential.mutate(
+      { id: credential.id, data: { cliProtocol: next } },
+      {
+        onSuccess: () =>
+          toast.success(t(next ? 'credentials.toggleCliProtocolOn' : 'credentials.toggleCliProtocolOff')),
         onError: opFailed,
       },
     )
@@ -413,6 +425,19 @@ export function AccountRow({
             ) : (
               <LightbulbOff className="size-[14px]" strokeWidth={1.75} />
             )}
+          </button>
+          {/* 账号级 kiro-cli 请求形态：点击直接切换，开启时高亮 */}
+          <button
+            type="button"
+            disabled={updateCredential.isPending}
+            aria-label={t('credentials.toggleCliProtocol')}
+            title={t('credentials.toggleCliProtocol')}
+            aria-pressed={credential.cliProtocol}
+            onClick={() => handleToggleCliProtocol(!credential.cliProtocol)}
+            className="grid size-[26px] flex-none place-items-center rounded-[6px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50 data-[cli=on]:text-brand"
+            data-cli={credential.cliProtocol ? 'on' : 'off'}
+          >
+            <Terminal className="size-[14px]" strokeWidth={credential.cliProtocol ? 2 : 1.75} />
           </button>
           <button
             type="button"

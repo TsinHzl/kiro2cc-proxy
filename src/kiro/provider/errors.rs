@@ -305,7 +305,52 @@ impl KiroProvider {
             Self::inject_native_thinking(&mut value);
         }
 
+        if credentials.cli_protocol {
+            Self::apply_cli_body(&mut value);
+        }
+
         serde_json::to_string(&value).unwrap_or_else(|_| body.to_string())
+    }
+
+    /// kiro-cli 请求形态的请求体改写（账号开关 `cliProtocol`，对齐 kiro.rs / codex2api）：
+    /// - currentMessage 与 history 中 `userInputMessage.origin` 的 `AI_EDITOR` → `KIRO_CLI`
+    ///   （只改消息自身字段，不碰工具结果等正文）
+    /// - 删除 history 中的 `userInputMessage.modelId`（currentMessage 保留）
+    /// - 保留 `agentContinuationId`：真实 kiro-cli 不发该字段，但去掉会影响上游缓存，
+    ///   且没有证据表明上游据此识别客户端，故有意与 kiro-cli 保持这一处差异
+    /// - 无 `conversationState`（如 MCP 请求体）→ 不改动
+    fn apply_cli_body(value: &mut serde_json::Value) {
+        let Some(state) = value
+            .get_mut("conversationState")
+            .and_then(|s| s.as_object_mut())
+        else {
+            return;
+        };
+        let rewrite = |message: &mut serde_json::Value, history: bool| {
+            let Some(user) = message
+                .get_mut("userInputMessage")
+                .and_then(|u| u.as_object_mut())
+            else {
+                return;
+            };
+            if user.get("origin").and_then(|o| o.as_str()) == Some("AI_EDITOR") {
+                user.insert(
+                    "origin".to_string(),
+                    serde_json::Value::String("KIRO_CLI".to_string()),
+                );
+            }
+            if history {
+                user.remove("modelId");
+            }
+        };
+        if let Some(current) = state.get_mut("currentMessage") {
+            rewrite(current, false);
+        }
+        if let Some(history) = state.get_mut("history").and_then(|h| h.as_array_mut()) {
+            for entry in history {
+                rewrite(entry, true);
+            }
+        }
     }
 
     /// 账号开关开启时强制注入原生 `thinking: {"type": "adaptive"}`。

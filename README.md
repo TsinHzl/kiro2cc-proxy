@@ -668,6 +668,16 @@ Kiro 上游的 4 个接入端点（`ide` / `runtime` / `codewhisperer` / `amazon
 
 **回滚指引**：若某端点异常，修改 `endpoint` 字段移除该端点，重启即可（**无需**重发版本）。
 
+### kiro-cli 请求形态（实验性，issue #74）
+
+账号级 `cliProtocol` 字段（默认 `false`）。开启后，该账号的对话请求改用 kiro-cli 形态：`POST https://{端点}/` 并带 `x-amz-target: AmazonCodeWhispererStreamingService.GenerateAssistantResponse`，`Content-Type: application/x-amz-json-1.0`，User-Agent 为 aws-sdk-rust（`app/AmazonQ-For-CLI`）；请求体 `origin` 改为 `KIRO_CLI`，去掉 history 中的 `modelId`，`agentContinuationId` 保留以免影响上游缓存。端点轮询不变，MCP（WebSearch）请求不受影响。
+
+只用于排查「同一账号用 kiro-cli 正常、经代理持续 429」的情况。UA 版本号取自开源实现，未与官方 kiro-cli 逐字节核对。Admin 面板账号行的终端图标可即时切换，也可直接写入 credentials.json 后重启：
+
+```json
+{ "refreshToken": "...", "cliProtocol": true }
+```
+
 ---
 
 ## ⚙️ 配置详解

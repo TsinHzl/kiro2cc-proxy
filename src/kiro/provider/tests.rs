@@ -1001,4 +1001,114 @@ mod tests {
             other => panic!("{other:?}"),
         }
     }
+
+    fn cli_cred() -> KiroCredentials {
+        let mut cred = KiroCredentials::default();
+        cred.cli_protocol = true;
+        cred.refresh_token = Some("a".repeat(150));
+        cred
+    }
+
+    const CLI_BODY: &str = r#"{"conversationState":{"agentContinuationId":"c-1","currentMessage":{"userInputMessage":{"content":"hi","modelId":"claude-sonnet-4-6","origin":"AI_EDITOR","userInputMessageContext":{"toolResults":[{"content":[{"text":"AI_EDITOR"}]}]}}},"history":[{"userInputMessage":{"content":"q","modelId":"claude-sonnet-4-6","origin":"AI_EDITOR"}},{"assistantResponseMessage":{"content":"a"}}]}}"#;
+
+    #[test]
+    fn test_cli_protocol_rewrites_body() {
+        let result = KiroProvider::rewrite_request_body(CLI_BODY, &cli_cred(), false);
+        let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+        let state = &v["conversationState"];
+        assert_eq!(state["agentContinuationId"], "c-1");
+        let current = &state["currentMessage"]["userInputMessage"];
+        assert_eq!(current["origin"], "KIRO_CLI");
+        assert_eq!(current["modelId"], "claude-sonnet-4-6");
+        // 工具结果正文里的同名字面量不得被改写
+        assert_eq!(
+            current["userInputMessageContext"]["toolResults"][0]["content"][0]["text"],
+            "AI_EDITOR"
+        );
+        let h0 = &state["history"][0]["userInputMessage"];
+        assert_eq!(h0["origin"], "KIRO_CLI");
+        assert!(h0.get("modelId").is_none());
+        assert_eq!(
+            state["history"][1]["assistantResponseMessage"]["content"],
+            "a"
+        );
+    }
+
+    #[test]
+    fn test_cli_protocol_off_keeps_body_form() {
+        let result =
+            KiroProvider::rewrite_request_body(CLI_BODY, &KiroCredentials::default(), false);
+        let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+        let state = &v["conversationState"];
+        assert_eq!(state["agentContinuationId"], "c-1");
+        assert_eq!(
+            state["currentMessage"]["userInputMessage"]["origin"],
+            "AI_EDITOR"
+        );
+        assert_eq!(
+            state["history"][0]["userInputMessage"]["modelId"],
+            "claude-sonnet-4-6"
+        );
+    }
+
+    #[test]
+    fn test_base_url_for_cli_protocol_uses_root_path() {
+        let provider = create_test_provider(Config::default(), KiroCredentials::default());
+        let endpoint = Endpoint::by_name(EndpointName::Runtime, "us-east-1");
+        assert_eq!(
+            provider.base_url_for(&KiroCredentials::default(), &endpoint),
+            "https://runtime.us-east-1.kiro.dev/generateAssistantResponse"
+        );
+        assert_eq!(
+            provider.base_url_for(&cli_cred(), &endpoint),
+            "https://runtime.us-east-1.kiro.dev/"
+        );
+    }
+
+    #[test]
+    fn test_build_headers_cli_protocol() {
+        let mut config = Config::default();
+        config.region = "us-east-1".to_string();
+        config.kiro_version = "0.8.0".to_string();
+        config.ide_identity = true; // cli 优先：IDE 专属头不应出现
+        let creds = cli_cred();
+        let provider = create_test_provider(config, creds.clone());
+        let ctx = CallContext {
+            id: 1,
+            credentials: creds,
+            token: "tok".to_string(),
+        };
+        // amazonq 端点自带 SendMessage target，cli 形态必须覆盖
+        let endpoint = Endpoint::by_name(EndpointName::Amazonq, "us-east-1");
+        let headers = provider
+            .build_headers(&ctx, "{}", 0, &endpoint, None)
+            .unwrap();
+
+        assert_eq!(
+            headers.get(CONTENT_TYPE).unwrap(),
+            "application/x-amz-json-1.0"
+        );
+        assert_eq!(
+            headers.get("x-amz-target").unwrap(),
+            "AmazonCodeWhispererStreamingService.GenerateAssistantResponse"
+        );
+        assert_eq!(headers.get("x-amzn-codewhisperer-optout").unwrap(), "false");
+        assert!(headers.get("x-amzn-kiro-agent-mode").is_none());
+        assert!(headers.get("x-amzn-kiro-client-attribution").is_none());
+        assert!(headers.get("TokenType").is_none());
+        let ua = headers
+            .get(reqwest::header::USER_AGENT)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(ua.starts_with("aws-sdk-rust/"), "{ua}");
+        assert!(ua.contains("md/appVersion-0.8.0"), "{ua}");
+        assert!(ua.ends_with("app/AmazonQ-For-CLI"), "{ua}");
+        assert!(!ua.contains("KiroIDE"), "{ua}");
+        let x_ua = headers.get("x-amz-user-agent").unwrap().to_str().unwrap();
+        assert!(
+            x_ua.contains(" m/F ") && x_ua.ends_with("app/AmazonQ-For-CLI"),
+            "{x_ua}"
+        );
+    }
 }

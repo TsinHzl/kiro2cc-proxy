@@ -14,6 +14,12 @@ const CODEWHISPERER_STREAMING_API_VERSION: &str = "1.0.27";
 const IDE_AWS_SDK_JS_VERSION: &str = "1.0.0";
 const IDE_RUNTIME_API_VERSION: &str = "1.0.0";
 const IDE_AGENT_SUFFIX: &str = "KAS/0.66.89 acp-client/kiro-ide";
+/// kiro-cli 形态 UA 公共前缀（取自 kiro.rs / codex2api，未与官方 kiro-cli 逐字节核对）
+const CLI_SDK_UA: &str =
+    "aws-sdk-rust/1.3.15 ua/2.1 api/codewhispererstreaming/0.1.14474 os/macos lang/rust/1.92.0";
+const CLI_APP_SUFFIX: &str = "app/AmazonQ-For-CLI";
+/// kiro-cli 形态固定的 x-amz-target（覆盖端点自带 target，如 amazonq 的 SendMessage）
+const CLI_AMZ_TARGET: &str = "AmazonCodeWhispererStreamingService.GenerateAssistantResponse";
 
 impl KiroProvider {
     /// `invocation_id` 为 Some 时复用调用方给定的 amz-sdk-invocation-id（同一请求的重试共用）
@@ -33,8 +39,18 @@ impl KiroProvider {
         let os_name = &config.system_version;
         let node_version = &config.node_version;
 
-        let ide_identity = config.ide_identity;
-        let (x_amz_user_agent, user_agent) = if ide_identity {
+        // 账号级 cli 形态优先于全局 ideIdentity：两者身份互斥，不混发 IDE 专属头
+        let cli = ctx.credentials.cli_protocol;
+        let ide_identity = config.ide_identity && !cli;
+        let (x_amz_user_agent, user_agent) = if cli {
+            (
+                format!("{} m/F {}", CLI_SDK_UA, CLI_APP_SUFFIX),
+                format!(
+                    "{} md/appVersion-{} {}",
+                    CLI_SDK_UA, kiro_version, CLI_APP_SUFFIX
+                ),
+            )
+        } else if ide_identity {
             let tail = format!(
                 "KiroIDE-{}-{}-{}",
                 kiro_version, machine_id, IDE_AGENT_SUFFIX
@@ -79,15 +95,24 @@ impl KiroProvider {
 
         let mut headers = HeaderMap::new();
 
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static(if cli {
+                "application/x-amz-json-1.0"
+            } else {
+                "application/json"
+            }),
+        );
         headers.insert(
             "x-amzn-codewhisperer-optout",
-            HeaderValue::from_static("true"),
+            HeaderValue::from_static(if cli { "false" } else { "true" }),
         );
-        headers.insert(
-            "x-amzn-kiro-agent-mode",
-            HeaderValue::from_static(agent_mode),
-        );
+        if !cli {
+            headers.insert(
+                "x-amzn-kiro-agent-mode",
+                HeaderValue::from_static(agent_mode),
+            );
+        }
         headers.insert(
             "x-amz-user-agent",
             HeaderValue::from_str(&x_amz_user_agent).unwrap(),
@@ -136,8 +161,14 @@ impl KiroProvider {
             HeaderValue::from_str(&format!("Bearer {}", ctx.token)).unwrap(),
         );
 
-        // codewhisperer / amazonq 端点需要 x-amz-target 头路由到对应后端服务
-        if let Some(target) = endpoint.amz_target {
+        // codewhisperer / amazonq 端点需要 x-amz-target 头路由到对应后端服务；
+        // cli 形态一律走 CodeWhisperer GenerateAssistantResponse
+        let target = if cli {
+            Some(CLI_AMZ_TARGET)
+        } else {
+            endpoint.amz_target
+        };
+        if let Some(target) = target {
             headers.insert("x-amz-target", HeaderValue::from_static(target));
         }
 

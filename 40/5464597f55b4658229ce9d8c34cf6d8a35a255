@@ -1,0 +1,33 @@
+src/anthropic/handlers/tests/error.rs
+  92f6103691e72909 165-211
+src/kiro/provider/tests.rs
+  92f6103691e72909 873-1003
+src/kiro/provider/mod.rs
+  92f6103691e72909 22
+src/anthropic/handlers/error.rs
+  92f6103691e72909 7,15-32,115-120,123
+src/kiro/provider/errors.rs
+  92f6103691e72909 3-4,20-63,88-155
+src/kiro/provider/retry.rs
+  92f6103691e72909 14,56-57,397,399-400,404,421,428-429,434-442,458-463,465-478
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "405464597f55b4658229ce9d8c34cf6d8a35a255",
+  "prompts": {
+    "92f6103691e72909": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd942c2d-52a8-4ab9-92f5-2f25d640c70e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 364,
+      "total_deletions": 23,
+      "accepted_lines": 359,
+      "overriden_lines": 0
+    }
+  }
+}

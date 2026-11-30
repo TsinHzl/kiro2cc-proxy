@@ -1102,7 +1102,9 @@ mod tests {
             .to_str()
             .unwrap();
         assert!(ua.starts_with("aws-sdk-rust/"), "{ua}");
-        assert!(ua.contains("md/appVersion-0.8.0"), "{ua}");
+        // appVersion 用 kiro-cli 自身版本，不能取 IDE 的 kiro_version（会被上游判为过旧客户端）
+        assert!(ua.contains("md/appVersion-2.37.1"), "{ua}");
+        assert!(!ua.contains("appVersion-0.8.0"), "{ua}");
         assert!(ua.ends_with("app/AmazonQ-For-CLI"), "{ua}");
         assert!(!ua.contains("KiroIDE"), "{ua}");
         let x_ua = headers.get("x-amz-user-agent").unwrap().to_str().unwrap();

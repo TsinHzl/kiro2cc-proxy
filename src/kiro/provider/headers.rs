@@ -14,10 +14,13 @@ const CODEWHISPERER_STREAMING_API_VERSION: &str = "1.0.27";
 const IDE_AWS_SDK_JS_VERSION: &str = "1.0.0";
 const IDE_RUNTIME_API_VERSION: &str = "1.0.0";
 const IDE_AGENT_SUFFIX: &str = "KAS/0.66.89 acp-client/kiro-ide";
-/// kiro-cli 形态 UA 公共前缀（取自 kiro.rs / codex2api，未与官方 kiro-cli 逐字节核对）
+/// kiro-cli 形态 UA 公共前缀。api 版本取自 kiro-cli 2.37.1 二进制；aws-sdk-rust / rustc 版本未核对
 const CLI_SDK_UA: &str =
-    "aws-sdk-rust/1.3.15 ua/2.1 api/codewhispererstreaming/0.1.14474 os/macos lang/rust/1.92.0";
+    "aws-sdk-rust/1.3.15 ua/2.1 api/codewhispererstreaming/0.1.19636 os/macos lang/rust/1.92.0";
 const CLI_APP_SUFFIX: &str = "app/AmazonQ-For-CLI";
+/// kiro-cli 应用版本（`md/appVersion-`）。上游按它校验最低版本，填 IDE 版本号会 400
+/// UnsupportedClientVersionException；取自 `kiro-cli --version` 2.37.1
+const CLI_APP_VERSION: &str = "2.37.1";
 /// kiro-cli 形态固定的 x-amz-target（覆盖端点自带 target，如 amazonq 的 SendMessage）
 const CLI_AMZ_TARGET: &str = "AmazonCodeWhispererStreamingService.GenerateAssistantResponse";
 
@@ -47,7 +50,7 @@ impl KiroProvider {
                 format!("{} m/F {}", CLI_SDK_UA, CLI_APP_SUFFIX),
                 format!(
                     "{} md/appVersion-{} {}",
-                    CLI_SDK_UA, kiro_version, CLI_APP_SUFFIX
+                    CLI_SDK_UA, CLI_APP_VERSION, CLI_APP_SUFFIX
                 ),
             )
         } else if ide_identity {

@@ -200,6 +200,13 @@ pub struct Config {
     #[serde(default)]
     pub forward_suggestion_mode: bool,
 
+    /// 请求头对齐 Kiro IDE 1.4.121 身份：api/kiroruntime UA 与 KAS 后缀、client-attribution、
+    /// x-amzn-kiro-attempt、IdC 的 TokenType=SSO_OIDC，并让同一请求的重试共用 invocation-id、
+    /// attempt 按账号计数（不超过 max=3）。MCP（WebSearch）请求头不受影响。
+    /// 默认 false；用于排查按客户端身份限流的 429，实验性，重启生效。
+    #[serde(default)]
+    pub ide_identity: bool,
+
     /// 思考内容文本化展示（仅 Claude Code 客户端）
     ///
     /// Claude Code 默认隐藏/折叠 thinking，长推理期间界面像卡住。开启后，出站 SSE 的
@@ -364,6 +371,7 @@ impl Default for Config {
             models_official_aliases: false,
             output_tokens_include_thinking: false,
             forward_suggestion_mode: false,
+            ide_identity: false,
             thinking_as_text: true,
             thinking_collapse: default_true(),
             show_session_credits: false,
@@ -676,6 +684,18 @@ mod tests {
     fn test_forward_suggestion_mode_deserialize_explicit() {
         let config: Config = serde_json::from_str(r#"{"forwardSuggestionMode": true}"#).unwrap();
         assert!(config.forward_suggestion_mode);
+    }
+
+    #[test]
+    fn test_ide_identity_default_false() {
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert!(!config.ide_identity);
+    }
+
+    #[test]
+    fn test_ide_identity_deserialize_explicit() {
+        let config: Config = serde_json::from_str(r#"{"ideIdentity": true}"#).unwrap();
+        assert!(config.ide_identity);
     }
 
     #[test]

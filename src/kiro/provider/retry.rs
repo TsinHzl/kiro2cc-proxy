@@ -1,7 +1,9 @@
 //! 重试与故障转移：端点选择（select_endpoint）与 call_api_with_retry 多账号多轮重试。
+use std::collections::HashMap;
 use std::time::Instant;
 
 use tokio::time::sleep;
+use uuid::Uuid;
 
 use crate::kiro::endpoint::{BUCKET_THROTTLE_DURATION, Endpoint, EndpointName};
 use crate::kiro::machine_id;
@@ -9,6 +11,14 @@ use crate::kiro::model::credentials::KiroCredentials;
 
 use super::core::{KiroProvider, MAX_RETRIES_PER_CREDENTIAL, MAX_TOTAL_RETRIES};
 use super::diagnostics;
+
+/// 返回该账号本次请求内的尝试序号（从 0 开始）并加一
+pub(super) fn next_cred_attempt(attempts: &mut HashMap<u64, usize>, credential_id: u64) -> usize {
+    let n = attempts.entry(credential_id).or_insert(0);
+    let cur = *n;
+    *n += 1;
+    cur
+}
 
 impl KiroProvider {
     pub(crate) fn select_endpoint(
@@ -65,11 +75,7 @@ impl KiroProvider {
         // 总超时约束，统一使用 `UPSTREAM_TIMEOUT_SECS` 长超时档；若使用较短
         // 档位会在长生成中途被掐断（历史分档背景见常量注释）
         let use_long_timeout = is_stream || is_compact;
-        let effective_pool = if bound_ids.is_empty() {
-            self.token_manager.total_count()
-        } else {
-            bound_ids.len()
-        };
+        let effective_pool = self.retry_pool_size(bound_ids);
         let max_retries = (effective_pool * MAX_RETRIES_PER_CREDENTIAL).min(MAX_TOTAL_RETRIES);
         let small_pool = effective_pool <= 1;
         let mut last_error: Option<anyhow::Error> = None;
@@ -79,6 +85,10 @@ impl KiroProvider {
         let continuation_id = Self::extract_continuation_id_from_request(request_body);
         // 本次请求内已限流的账号：重试时避开，但不销毁 sticky 绑定
         let mut throttled_in_request: Vec<u64> = Vec::new();
+        // ideIdentity：同一请求的所有尝试共用一个 invocation-id，尝试序号按账号分别计数
+        let ide_identity = self.token_manager.config().ide_identity;
+        let invocation_id = Uuid::new_v4().to_string();
+        let mut cred_attempts: HashMap<u64, usize> = HashMap::new();
 
         for attempt in 0..max_retries {
             // 获取调用上下文（优先路由到同一会话的缓存账号）
@@ -183,7 +193,14 @@ impl KiroProvider {
                 &ctx.credentials,
                 thinking_adaptive_requested,
             );
-            let headers = match self.build_headers(&ctx, &effective_body, attempt, &endpoint) {
+            let cred_attempt = next_cred_attempt(&mut cred_attempts, ctx.id);
+            let headers = match self.build_headers(
+                &ctx,
+                &effective_body,
+                if ide_identity { cred_attempt } else { attempt },
+                &endpoint,
+                ide_identity.then_some(invocation_id.as_str()),
+            ) {
                 Ok(h) => h,
                 Err(e) => {
                     last_error = Some(e);

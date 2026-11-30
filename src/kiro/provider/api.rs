@@ -78,11 +78,7 @@ impl KiroProvider {
         bound_ids: &[u64],
     ) -> anyhow::Result<(reqwest::Response, u64)> {
         let _permit = self.concurrency_limit.acquire().await?;
-        let effective_pool = if bound_ids.is_empty() {
-            self.token_manager.total_count()
-        } else {
-            bound_ids.len()
-        };
+        let effective_pool = self.retry_pool_size(bound_ids);
         let max_retries = (effective_pool * MAX_RETRIES_PER_CREDENTIAL).min(MAX_TOTAL_RETRIES);
         let small_pool = effective_pool <= 1;
         let mut last_error: Option<anyhow::Error> = None;

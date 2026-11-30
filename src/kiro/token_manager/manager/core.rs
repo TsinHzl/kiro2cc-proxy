@@ -249,6 +249,15 @@ impl MultiTokenManager {
         self.entries.lock().iter().filter(|e| !e.disabled).count()
     }
 
+    /// `ids` 中未禁用账号的数量
+    pub fn available_count_in(&self, ids: &[u64]) -> usize {
+        self.entries
+            .lock()
+            .iter()
+            .filter(|e| !e.disabled && ids.contains(&e.id))
+            .count()
+    }
+
     /// 返回当前未禁用账号的 id 列表
     pub fn credential_ids(&self) -> Vec<u64> {
         self.entries

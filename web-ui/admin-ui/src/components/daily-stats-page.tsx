@@ -33,6 +33,10 @@ interface DailyStatsPageProps {
   onRangeChange: (r: RangeKey) => void
   customRange: CustomRange | null
   onCustomRangeChange: (r: CustomRange | null) => void
+  apiKeyId: number | null
+  onApiKeyChange: (id: number | null) => void
+  credentialId: number | null
+  onCredentialChange: (id: number | null) => void
 }
 
 export type RangeKey = 'today' | '7' | '14' | '30' | 'custom'
@@ -53,11 +57,13 @@ export function DailyStatsPage({
   onRangeChange,
   customRange,
   onCustomRangeChange,
+  apiKeyId,
+  onApiKeyChange,
+  credentialId,
+  onCredentialChange,
 }: DailyStatsPageProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [apiKeyId, setApiKeyId] = useState<number | null>(null)
-  const [credentialId, setCredentialId] = useState<number | null>(null)
   const filter: UsageLogFilter = { apiKeyId, credentialId }
   // 保持无条件挂载：60s 轮询触发重渲染驱动今日视图跨午夜滚动日期（不依赖区间模式被选中）
   const { data: dailyUsage, isLoading, isError } = useDailyUsage(filter)
@@ -126,9 +132,9 @@ export function DailyStatsPage({
           <>
             <UsageFilterSelects
               apiKeyId={apiKeyId}
-              onApiKeyChange={setApiKeyId}
+              onApiKeyChange={onApiKeyChange}
               credentialId={credentialId}
-              onCredentialChange={setCredentialId}
+              onCredentialChange={onCredentialChange}
             />
             <Segmented
               value={range}

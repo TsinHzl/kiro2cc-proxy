@@ -150,6 +150,15 @@ pub struct KiroCredentials {
     #[serde(default = "default_true")]
     pub thinking_adaptive: bool,
 
+    /// 账号级 kiro-cli 请求形态开关（默认 false，实验性，issue #74）
+    ///
+    /// 开启后该账号的对话请求改用 kiro-cli 形态：`POST /` + `x-amz-target`、
+    /// `application/x-amz-json-1.0`、aws-sdk-rust UA；请求体 origin 改为 `KIRO_CLI`，
+    /// 并去掉 history 中的 `modelId`（保留 `agentContinuationId`，维持缓存稳定）。MCP 请求不受影响。
+    /// 为 false 时不落盘，关闭状态与引入本字段前逐字节一致。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cli_protocol: bool,
+
     /// 账号添加时间（RFC3339 格式，前端展示「添加日期」）
     ///
     /// 新增账号时写入；旧版 credentials.json 不含此字段，加载时补写当前时间
@@ -197,6 +206,7 @@ impl std::fmt::Debug for KiroCredentials {
             .field("proxy_password", &redact(&self.proxy_password))
             .field("disabled", &self.disabled)
             .field("thinking_adaptive", &self.thinking_adaptive)
+            .field("cli_protocol", &self.cli_protocol)
             .field("created_at", &self.created_at)
             .finish()
     }

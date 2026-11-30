@@ -162,6 +162,53 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 
+    fn throttled_err(
+        retry_after: Option<std::time::Duration>,
+        account_level: bool,
+    ) -> anyhow::Error {
+        anyhow::Error::new(crate::kiro::provider::UpstreamThrottled {
+            message: "流式 API 请求失败: 429 Too Many Requests {}".to_string(),
+            retry_after,
+            account_level,
+        })
+    }
+
+    fn retry_after_header(resp: &Response) -> &str {
+        resp.headers()
+            .get(axum::http::header::RETRY_AFTER)
+            .unwrap()
+            .to_str()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_map_provider_error_429_retry_after_passthrough() {
+        // 上游提示透传，毫秒向上取整到秒
+        let resp = map_provider_error_with_context(
+            throttled_err(Some(std::time::Duration::from_millis(1500)), true),
+            "claude-sonnet-4-6",
+            100,
+        );
+        assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(retry_after_header(&resp), "2");
+
+        // 账号级限流无提示：30s
+        let resp =
+            map_provider_error_with_context(throttled_err(None, true), "claude-sonnet-4-6", 100);
+        assert_eq!(retry_after_header(&resp), "30");
+
+        // 非账号级无提示、以及普通 429 文案：保持 5s
+        let resp =
+            map_provider_error_with_context(throttled_err(None, false), "claude-sonnet-4-6", 100);
+        assert_eq!(retry_after_header(&resp), "5");
+        let resp = map_provider_error_with_context(
+            anyhow::anyhow!("上游限流：429 Too Many Requests"),
+            "claude-sonnet-4-6",
+            100,
+        );
+        assert_eq!(retry_after_header(&resp), "5");
+    }
+
     #[tokio::test]
     async fn test_map_provider_error_default_branch_does_not_leak_internal_detail() {
         // M3 回归：502 兜底分支不应把账号池内部细节（数量/禁用原因拆解）

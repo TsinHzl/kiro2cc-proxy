@@ -40,6 +40,8 @@ export interface CredentialStatusItem {
   proxyUrl?: string
   /** 账号级 thinking adaptive 注入开关（客户端请求 thinking: adaptive 时按此开关注入 Kiro） */
   thinkingAdaptive: boolean
+  /** 账号级 kiro-cli 请求形态开关（实验性，issue #74） */
+  cliProtocol: boolean
   healthStatus: 'healthy' | 'warning' | 'degraded' | 'unhealthy' | 'disabled'
   throttleCount: number
   /**
@@ -162,6 +164,8 @@ export interface UpdateCredentialRequest {
   provider?: string
   /** 账号级 thinking adaptive 注入开关（可选，不传则不更新该字段） */
   thinkingAdaptive?: boolean
+  /** 账号级 kiro-cli 请求形态开关（可选，不传则不更新该字段） */
+  cliProtocol?: boolean
 }
 
 // 添加凭据响应

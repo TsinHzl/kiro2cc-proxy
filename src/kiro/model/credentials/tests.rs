@@ -344,6 +344,7 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            cli_protocol: false,
             created_at: None,
         };
 
@@ -470,6 +471,7 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            cli_protocol: false,
             created_at: None,
         };
 
@@ -508,6 +510,7 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            cli_protocol: false,
             created_at: None,
         };
 
@@ -628,6 +631,7 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            cli_protocol: false,
             created_at: None,
         };
 
@@ -715,6 +719,25 @@ mod tests {
         assert!(json.contains("thinkingAdaptive"));
         let parsed = KiroCredentials::from_json(&json).unwrap();
         assert!(parsed.thinking_adaptive);
+    }
+
+    // ============ cli_protocol 字段测试 ============
+
+    #[test]
+    fn test_cli_protocol_default_false_and_not_serialized() {
+        // 旧 credentials.json 无该字段 → false；false 不落盘，保持文件内容不变
+        let creds = KiroCredentials::from_json(r#"{"refreshToken": "test"}"#).unwrap();
+        assert!(!creds.cli_protocol);
+        assert!(!creds.to_pretty_json().unwrap().contains("cliProtocol"));
+    }
+
+    #[test]
+    fn test_cli_protocol_roundtrip() {
+        let json = r#"{"refreshToken": "test", "cliProtocol": true}"#;
+        let creds = KiroCredentials::from_json(json).unwrap();
+        assert!(creds.cli_protocol);
+        let parsed = KiroCredentials::from_json(&creds.to_pretty_json().unwrap()).unwrap();
+        assert!(parsed.cli_protocol);
     }
 
     // ============ created_at 字段测试 ============

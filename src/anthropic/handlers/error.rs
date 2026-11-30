@@ -4,12 +4,32 @@
 use crate::anthropic::stream::{CLIENT_ASSUMED_CONTEXT_WINDOW, scale_for_client};
 use crate::anthropic::types::{ErrorResponse, MessagesRequest};
 
+use crate::kiro::provider::UpstreamThrottled;
 use crate::kiro::token_manager::QUOTA_EXHAUSTED_ALL_MARKER;
 use anyhow::Error;
 use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Json, Response},
 };
+
+/// 上游 429 透传给客户端的默认 Retry-After（秒）
+const DEFAULT_CLIENT_RETRY_AFTER_SECS: u64 = 5;
+/// 账号级限流且上游未给等待时间时的 Retry-After（秒）：压住客户端每 5s 一次的
+/// 自动重试，每次重试都计入同一账号的速率，短间隔会让限流窗口一直清不掉
+const ACCOUNT_THROTTLE_CLIENT_RETRY_AFTER_SECS: u64 = 30;
+
+/// 回给客户端的 Retry-After 秒数：上游给了等待时间就照转（向上取整），
+/// 账号级限流无提示时 30s，其余保持 5s
+fn client_retry_after_secs(err: &Error) -> u64 {
+    let Some(throttled) = err.downcast_ref::<UpstreamThrottled>() else {
+        return DEFAULT_CLIENT_RETRY_AFTER_SECS;
+    };
+    match throttled.retry_after {
+        Some(d) => (d.as_millis().div_ceil(1000) as u64).max(1),
+        None if throttled.account_level => ACCOUNT_THROTTLE_CLIENT_RETRY_AFTER_SECS,
+        None => DEFAULT_CLIENT_RETRY_AFTER_SECS,
+    }
+}
 
 /// 超窗错误文案（对齐 Anthropic 官方 `prompt is too long: N tokens > M maximum`）。
 ///
@@ -92,10 +112,15 @@ pub(crate) fn map_provider_error_with_context(
     // 内置指数退避重试接管 —— 502 会被客户端判定为硬失败，导致"请求那一轮直接废掉"
     // （表现为工具调用不执行 / 卡住），而 429 会触发客户端自动等待重试。
     if err_str.contains("429") || err_str.contains("Too Many Requests") {
-        tracing::warn!(error = %err, "上游限流（所有账号 429 耗尽）：透传 429 给客户端以触发其退避重试");
+        let retry_after = client_retry_after_secs(&err);
+        tracing::warn!(
+            error = %err,
+            retry_after,
+            "上游限流（所有账号 429 耗尽）：透传 429 给客户端以触发其退避重试"
+        );
         return (
             StatusCode::TOO_MANY_REQUESTS,
-            [(header::RETRY_AFTER, "5")],
+            [(header::RETRY_AFTER, retry_after.to_string())],
             Json(ErrorResponse::new(
                 "rate_limit_error",
                 "Upstream rate limit reached on all accounts. Please retry shortly.",

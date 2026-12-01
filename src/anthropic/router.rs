@@ -55,6 +55,8 @@ fn build_router(state: AppState) -> Router {
     // 不需要认证的公开路由
     let public_routes = Router::new()
         .route("/v1/ping", get(ping))
+        // 客户端 / 反代常用 HEAD / 探活根路径；axum 的 get() 自动接受 HEAD
+        .route("/", get(ping))
         // Claude Code 启动时会探测 HEAD /api/hello 判断服务可达性，未注册会产生 404 日志
         .route("/api/hello", get(ping));
 
@@ -136,4 +138,27 @@ fn build_router(state: AppState) -> Router {
                 ),
         )
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anthropic::middleware::AppState;
+
+    #[tokio::test]
+    async fn test_root_head_probe_returns_ok() {
+        // 客户端 / 反代常用 HEAD / 探活：axum 的 get() 自动接受 HEAD
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router(AppState::new());
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let resp = reqwest::Client::new()
+            .head(format!("http://{}/", addr))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+    }
 }

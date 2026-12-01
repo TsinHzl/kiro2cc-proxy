@@ -79,8 +79,6 @@ pub struct CredentialEntrySnapshot {
     pub disabled_reason: Option<DisabledReason>,
     /// 账号级 thinking adaptive 注入开关
     pub thinking_adaptive: bool,
-    /// 账号级 kiro-cli 请求形态开关
-    pub cli_protocol: bool,
     /// 账号添加时间（RFC3339 格式，前端展示「添加日期」）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
@@ -143,6 +141,8 @@ pub struct MultiTokenManager {
     /// 每账号 RPM 上限（运行时可经 Admin API 热切换；0 = 不限）。
     /// 独立于 config 持久化值，避免为热切换引入 Config 内部可变性
     pub(crate) max_rpm_per_credential: AtomicU32,
+    /// 全局 kiro-cli 请求形态开关（运行时可经 Admin API 热切换）
+    pub(crate) cli_protocol: AtomicBool,
     /// 每账号实际可用模型缓存（账号 ID → 上游 ListAvailableModels 结果），
     /// 用于按模型路由；仅在内存中，重启后按需重新探测。
     /// 锁序：可在持有 `entries` 时获取，但它是叶子锁，持有期间不得再获取其它锁

@@ -214,6 +214,18 @@ export async function setShowSessionCredits(enabled: boolean): Promise<{ success
   return data
 }
 
+// 获取全局 kiro-cli 请求形态开关
+export async function getCliProtocol(): Promise<{ enabled: boolean }> {
+  const { data } = await api.get<{ enabled: boolean }>('/config/cli-protocol')
+  return data
+}
+
+// 设置全局 kiro-cli 请求形态开关
+export async function setCliProtocol(enabled: boolean): Promise<{ success: boolean; message: string }> {
+  const { data } = await api.put<{ success: boolean; message: string }>('/config/cli-protocol', { enabled })
+  return data
+}
+
 // 获取 Kiro 请求体落盘取证开关
 export async function getDumpKiroBody(): Promise<{ enabled: boolean }> {
   const { data } = await api.get<{ enabled: boolean }>('/config/dump-kiro-body')

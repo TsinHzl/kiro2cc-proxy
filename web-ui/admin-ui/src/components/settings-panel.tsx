@@ -14,6 +14,7 @@ import {
   useThinkingAsText, useSetThinkingAsText,
   useThinkingCollapse, useSetThinkingCollapse,
   useShowSessionCredits, useSetShowSessionCredits,
+  useCliProtocol, useSetCliProtocol,
   useDumpKiroBody, useSetDumpKiroBody,
   useDebugLogs, useSetDebugLogs,
   useRuntimeConfig, useSetRuntimeConfig,
@@ -193,6 +194,8 @@ export function SettingsPanel({
   const { mutate: setThinkingCollapse, isPending: isSettingThinkingCollapse } = useSetThinkingCollapse()
   const { data: showSessionCreditsData, isError: showSessionCreditsError, isLoading: isLoadingShowSessionCredits } = useShowSessionCredits()
   const { mutate: setShowSessionCredits, isPending: isSettingShowSessionCredits } = useSetShowSessionCredits()
+  const { data: cliProtocolData, isError: cliProtocolError, isLoading: isLoadingCliProtocol } = useCliProtocol()
+  const { mutate: setCliProtocolMut, isPending: isSettingCliProtocol } = useSetCliProtocol()
   const { data: dumpKiroBodyData, isError: dumpKiroBodyError, isLoading: isLoadingDumpKiroBody } = useDumpKiroBody()
   const { mutate: setDumpKiroBody, isPending: isSettingDumpKiroBody } = useSetDumpKiroBody()
   const { data: debugLogsData, isError: debugLogsError, isLoading: isLoadingDebugLogs } = useDebugLogs()
@@ -360,6 +363,19 @@ export function SettingsPanel({
               disabled={suggestionModeError || isLoadingSuggestionMode || isSettingSuggestionMode}
               onToggle={() =>
                 setSuggestionMode(!suggestionModeData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
+          </Row>
+          <Row label={t('settings.cliProtocol')} desc={cliProtocolError ? t('common.loadFailed') : t('settings.cliProtocolDesc')}>
+            <Sw
+              label={t('settings.cliProtocol')}
+              on={!!cliProtocolData?.enabled}
+              disabled={cliProtocolError || isLoadingCliProtocol || isSettingCliProtocol}
+              onToggle={() =>
+                setCliProtocolMut(!cliProtocolData?.enabled, {
                   onSuccess: (d) => toast.success(d.message),
                   onError: (e) => toast.error(extractErrorMessage(e)),
                 })

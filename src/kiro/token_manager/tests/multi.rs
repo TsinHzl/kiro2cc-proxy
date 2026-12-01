@@ -18,6 +18,30 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn test_cli_protocol_defaults_from_config_and_hot_switches() {
+        let manager = MultiTokenManager::new(
+            Config::default(),
+            vec![KiroCredentials::default()],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        assert!(manager.cli_protocol(), "Config 默认 true 应带入管理器");
+        manager.set_cli_protocol(false);
+        assert!(!manager.cli_protocol());
+        manager.set_cli_protocol(true);
+        assert!(manager.cli_protocol());
+
+        let mut config = Config::default();
+        config.cli_protocol = false;
+        let manager =
+            MultiTokenManager::new(config, vec![KiroCredentials::default()], None, None, false)
+                .unwrap();
+        assert!(!manager.cli_protocol(), "Config 显式 false 应带入管理器");
+    }
+
+    #[test]
     fn test_multi_token_manager_new() {
         let config = Config::default();
         let mut cred1 = KiroCredentials::default();

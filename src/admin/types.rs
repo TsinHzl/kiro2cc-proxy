@@ -73,8 +73,6 @@ pub struct CredentialStatusItem {
     pub proxy_url: Option<String>,
     /// 账号级 thinking adaptive 注入开关（前端按钮显示当前状态）
     pub thinking_adaptive: bool,
-    /// 账号级 kiro-cli 请求形态开关（实验性，issue #74）
-    pub cli_protocol: bool,
     /// 健康状态
     pub health_status: crate::kiro::token_manager::HealthStatus,
     /// 最近 7 天限流次数（429 响应，滚动 7×24 小时窗口）
@@ -210,7 +208,6 @@ mod tests {
             has_proxy: false,
             proxy_url: None,
             thinking_adaptive: true,
-            cli_protocol: false,
             health_status: crate::kiro::token_manager::HealthStatus::Healthy,
             throttle_count: 0,
             disabled_reason: None,
@@ -416,9 +413,6 @@ pub struct UpdateCredentialRequest {
 
     /// 账号级 thinking adaptive 注入开关（可选，None 表示不更新该字段）
     pub thinking_adaptive: Option<bool>,
-
-    /// 账号级 kiro-cli 请求形态开关（可选，None 表示不更新该字段）
-    pub cli_protocol: Option<bool>,
 }
 
 // ============ 余额查询 ============
@@ -639,6 +633,22 @@ pub struct DumpKiroBodyResponse {
 #[serde(rename_all = "camelCase")]
 pub struct SetDumpKiroBodyRequest {
     /// 是否把发往 Kiro 的请求体落盘到 app/config/kiro-body-dump/
+    pub enabled: bool,
+}
+
+/// 全局 kiro-cli 请求形态开关响应
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliProtocolResponse {
+    /// 是否让所有账号的对话请求按 kiro-cli 形态发送
+    pub enabled: bool,
+}
+
+/// 设置全局 kiro-cli 请求形态开关请求
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetCliProtocolRequest {
+    /// 是否让所有账号的对话请求按 kiro-cli 形态发送
     pub enabled: bool,
 }
 

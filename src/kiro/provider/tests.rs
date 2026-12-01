@@ -56,7 +56,7 @@ mod tests {
         };
         let endpoint = Endpoint::by_name(EndpointName::Ide, "us-east-1");
         let headers = provider
-            .build_headers(&ctx, "{}", 0, &endpoint, None)
+            .build_headers(&ctx, "{}", 0, &endpoint, None, false)
             .unwrap();
 
         assert_eq!(headers.get(CONTENT_TYPE).unwrap(), "application/json");
@@ -157,7 +157,7 @@ mod tests {
         let spectask_body = r#"{"conversationState":{"agentTaskType":"spectask"}}"#;
         let endpoint = Endpoint::by_name(EndpointName::Ide, "us-east-1");
         let headers = provider
-            .build_headers(&ctx, spectask_body, 0, &endpoint, None)
+            .build_headers(&ctx, spectask_body, 0, &endpoint, None, false)
             .unwrap();
         assert_eq!(headers.get("x-amzn-kiro-agent-mode").unwrap(), "spectask");
     }
@@ -228,7 +228,7 @@ mod tests {
         // 开关关闭 + 请求体已含 thinking（converter 注入）→ 剥离
         let body = r#"{"conversationState":{"currentMessage":{"userInputMessage":{"modelId":"claude-sonnet-4-6"}}},"additionalModelRequestFields":{"thinking":{"type":"adaptive"}}}"#;
         let cred = KiroCredentials::default(); // thinking_adaptive = false
-        let result = KiroProvider::rewrite_request_body(body, &cred, true);
+        let result = KiroProvider::rewrite_request_body(body, &cred, true, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert!(v["additionalModelRequestFields"]["thinking"].is_null());
     }
@@ -237,7 +237,7 @@ mod tests {
     fn test_thinking_adaptive_switch_on_keeps_field() {
         // 开关开启 + 请求体已含 thinking → 保留（converter 注入，provider 不重复注入）
         let body = r#"{"conversationState":{"currentMessage":{"userInputMessage":{"modelId":"claude-sonnet-4-6"}}},"additionalModelRequestFields":{"thinking":{"type":"adaptive"}}}"#;
-        let result = KiroProvider::rewrite_request_body(body, &adaptive_cred(), true);
+        let result = KiroProvider::rewrite_request_body(body, &adaptive_cred(), true, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(
             v["additionalModelRequestFields"]["thinking"]["type"],
@@ -266,7 +266,7 @@ mod tests {
         // 开关开启 + 客户端未请求 thinking（体内无 thinking）+ 支持原生字段的模型 → 强制注入，
         // 同时保留已有字段
         let body = body_for_model("claude-opus-5.5", Some("SYSTEM RULES"));
-        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false);
+        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(
             v["additionalModelRequestFields"]["thinking"]["type"],
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn test_thinking_switch_on_force_creates_fields_object_when_missing() {
         let body = r#"{"conversationState":{"currentMessage":{"userInputMessage":{"modelId":"claude-sonnet-4.6"}}}}"#;
-        let result = KiroProvider::rewrite_request_body(body, &adaptive_cred(), false);
+        let result = KiroProvider::rewrite_request_body(body, &adaptive_cred(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(
             v["additionalModelRequestFields"]["thinking"]["type"],
@@ -293,7 +293,7 @@ mod tests {
     fn test_thinking_switch_on_does_not_stack_on_enabled_text_tag() {
         // enabled 请求已由 history[0] 文本标签控制 thinking，不得再叠加原生字段
         let body = body_for_model("claude-opus-5.5", Some(&format!("{TAG}\nSYSTEM RULES")));
-        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false);
+        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert!(v["additionalModelRequestFields"]["thinking"].is_null());
     }
@@ -311,7 +311,7 @@ mod tests {
             "auto",
         ] {
             let body = body_for_model(model, None);
-            let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false);
+            let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false, false);
             let v: serde_json::Value = serde_json::from_str(&result).unwrap();
             assert!(
                 v["additionalModelRequestFields"]["thinking"].is_null(),
@@ -327,7 +327,7 @@ mod tests {
             "claude-opus-5.5",
             Some("请解释字符串 <thinking_mode> 的含义"),
         );
-        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false);
+        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(
             v["additionalModelRequestFields"]["thinking"]["type"],
@@ -345,7 +345,7 @@ mod tests {
             }
         })
         .to_string();
-        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false);
+        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(
             v["additionalModelRequestFields"]["thinking"]["type"],
@@ -357,7 +357,7 @@ mod tests {
     fn test_thinking_switch_on_without_model_id_is_noop() {
         // MCP 等无 modelId 的请求体不触发注入
         let body = r#"{"conversationState":{}}"#;
-        let result = KiroProvider::rewrite_request_body(body, &adaptive_cred(), false);
+        let result = KiroProvider::rewrite_request_body(body, &adaptive_cred(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert!(v.get("additionalModelRequestFields").is_none());
     }
@@ -365,7 +365,8 @@ mod tests {
     #[test]
     fn test_thinking_switch_off_never_injects() {
         let body = body_for_model("claude-opus-5.5", None);
-        let result = KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), true);
+        let result =
+            KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), true, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert!(v["additionalModelRequestFields"]["thinking"].is_null());
     }
@@ -390,7 +391,8 @@ mod tests {
             {"userInputMessage": {"content": format!("{TAG}\nSYSTEM RULES")}},
             {"assistantResponseMessage": {"content": "I will follow these instructions."}}
         ]));
-        let result = KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), false);
+        let result =
+            KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         let h = v["conversationState"]["history"].as_array().unwrap();
         assert_eq!(h.len(), 2);
@@ -406,7 +408,8 @@ mod tests {
             {"userInputMessage": {"content": "earlier question"}},
             {"assistantResponseMessage": {"content": "earlier answer"}}
         ]));
-        let result = KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), false);
+        let result =
+            KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         let h = v["conversationState"]["history"].as_array().unwrap();
         assert_eq!(h.len(), 2);
@@ -425,7 +428,8 @@ mod tests {
             }}
         ]);
         let body = body_with_history(history.clone());
-        let result = KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), false);
+        let result =
+            KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(v["conversationState"]["history"], history);
     }
@@ -449,8 +453,12 @@ mod tests {
                 {"assistantResponseMessage": assistant}
             ]);
             let body = body_with_history(history.clone());
-            let result =
-                KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), false);
+            let result = KiroProvider::rewrite_request_body(
+                &body,
+                &KiroCredentials::default(),
+                false,
+                false,
+            );
             let v: serde_json::Value = serde_json::from_str(&result).unwrap();
             assert_eq!(v["conversationState"]["history"], history);
         }
@@ -463,7 +471,7 @@ mod tests {
             {"userInputMessage": {"content": content}},
             {"assistantResponseMessage": {"content": "I will follow these instructions."}}
         ]));
-        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false);
+        let result = KiroProvider::rewrite_request_body(&body, &adaptive_cred(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(
             v["conversationState"]["history"][0]["userInputMessage"]["content"],
@@ -481,15 +489,23 @@ mod tests {
             serde_json::json!([]),
         ] {
             let body = body_with_history(history.clone());
-            let result =
-                KiroProvider::rewrite_request_body(&body, &KiroCredentials::default(), false);
+            let result = KiroProvider::rewrite_request_body(
+                &body,
+                &KiroCredentials::default(),
+                false,
+                false,
+            );
             let v: serde_json::Value = serde_json::from_str(&result).unwrap();
             assert_eq!(v["conversationState"]["history"], history);
         }
         let no_history =
             r#"{"conversationState":{"currentMessage":{"userInputMessage":{"modelId":"m"}}}}"#;
-        let result =
-            KiroProvider::rewrite_request_body(no_history, &KiroCredentials::default(), false);
+        let result = KiroProvider::rewrite_request_body(
+            no_history,
+            &KiroCredentials::default(),
+            false,
+            false,
+        );
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert!(v["conversationState"].get("history").is_none());
     }
@@ -498,7 +514,7 @@ mod tests {
     fn test_rewrite_request_body_invalid_json_passthrough() {
         // JSON 解析失败 → 原样返回（不阻断请求）
         let body = "not-json";
-        let result = KiroProvider::rewrite_request_body(body, &adaptive_cred(), true);
+        let result = KiroProvider::rewrite_request_body(body, &adaptive_cred(), true, false);
         assert_eq!(result, "not-json");
     }
 
@@ -677,7 +693,7 @@ mod tests {
         };
         let endpoint = Endpoint::by_name(EndpointName::Codewhisperer, "us-east-1");
         let headers = provider
-            .build_headers(&ctx, "{}", 0, &endpoint, None)
+            .build_headers(&ctx, "{}", 0, &endpoint, None, false)
             .unwrap();
 
         assert_eq!(
@@ -706,7 +722,7 @@ mod tests {
         };
         let endpoint = Endpoint::by_name(EndpointName::Ide, "us-east-1");
         let headers = provider
-            .build_headers(&ctx, "{}", 0, &endpoint, None)
+            .build_headers(&ctx, "{}", 0, &endpoint, None, false)
             .unwrap();
 
         assert!(headers.get("x-amz-target").is_none());
@@ -733,7 +749,7 @@ mod tests {
         };
         let endpoint = Endpoint::by_name(EndpointName::Ide, "us-east-1");
         provider
-            .build_headers(&ctx, "{}", attempt, &endpoint, invocation_id)
+            .build_headers(&ctx, "{}", attempt, &endpoint, invocation_id, false)
             .unwrap()
     }
 
@@ -964,9 +980,8 @@ mod tests {
         }
     }
 
-    fn cli_cred() -> KiroCredentials {
+    fn token_cred() -> KiroCredentials {
         let mut cred = KiroCredentials::default();
-        cred.cli_protocol = true;
         cred.refresh_token = Some("a".repeat(150));
         cred
     }
@@ -975,7 +990,7 @@ mod tests {
 
     #[test]
     fn test_cli_protocol_rewrites_body() {
-        let result = KiroProvider::rewrite_request_body(CLI_BODY, &cli_cred(), false);
+        let result = KiroProvider::rewrite_request_body(CLI_BODY, &token_cred(), false, true);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         let state = &v["conversationState"];
         assert_eq!(state["agentContinuationId"], "c-1");
@@ -999,7 +1014,7 @@ mod tests {
     #[test]
     fn test_cli_protocol_off_keeps_body_form() {
         let result =
-            KiroProvider::rewrite_request_body(CLI_BODY, &KiroCredentials::default(), false);
+            KiroProvider::rewrite_request_body(CLI_BODY, &KiroCredentials::default(), false, false);
         let v: serde_json::Value = serde_json::from_str(&result).unwrap();
         let state = &v["conversationState"];
         assert_eq!(state["agentContinuationId"], "c-1");
@@ -1018,11 +1033,11 @@ mod tests {
         let provider = create_test_provider(Config::default(), KiroCredentials::default());
         let endpoint = Endpoint::by_name(EndpointName::Runtime, "us-east-1");
         assert_eq!(
-            provider.base_url_for(&KiroCredentials::default(), &endpoint),
+            provider.base_url_for(&endpoint, false),
             "https://runtime.us-east-1.kiro.dev/generateAssistantResponse"
         );
         assert_eq!(
-            provider.base_url_for(&cli_cred(), &endpoint),
+            provider.base_url_for(&endpoint, true),
             "https://runtime.us-east-1.kiro.dev/"
         );
     }
@@ -1032,7 +1047,7 @@ mod tests {
         let mut config = Config::default();
         config.region = "us-east-1".to_string();
         config.kiro_version = "0.8.0".to_string();
-        let creds = cli_cred();
+        let creds = token_cred();
         let provider = create_test_provider(config, creds.clone());
         let ctx = CallContext {
             id: 1,
@@ -1042,7 +1057,7 @@ mod tests {
         // amazonq 端点自带 SendMessage target，cli 形态必须覆盖
         let endpoint = Endpoint::by_name(EndpointName::Amazonq, "us-east-1");
         let headers = provider
-            .build_headers(&ctx, "{}", 0, &endpoint, None)
+            .build_headers(&ctx, "{}", 0, &endpoint, None, true)
             .unwrap();
 
         assert_eq!(
@@ -1076,7 +1091,7 @@ mod tests {
 
         // 账号内第 8 次尝试也不超过 max=3（与 aws-sdk-rust 一致）
         let headers = provider
-            .build_headers(&ctx, "{}", 7, &endpoint, None)
+            .build_headers(&ctx, "{}", 7, &endpoint, None, true)
             .unwrap();
         assert_eq!(headers.get("amz-sdk-request").unwrap(), "attempt=3; max=3");
     }

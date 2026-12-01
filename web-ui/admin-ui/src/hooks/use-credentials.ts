@@ -26,6 +26,8 @@ import {
   setThinkingCollapse,
   getShowSessionCredits,
   setShowSessionCredits,
+  getCliProtocol,
+  setCliProtocol,
   getDumpKiroBody,
   setDumpKiroBody,
   getDumpFiles,
@@ -311,6 +313,25 @@ export function useSetShowSessionCredits() {
     mutationFn: setShowSessionCredits,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['showSessionCredits'] })
+    },
+  })
+}
+
+// 获取全局 kiro-cli 请求形态开关
+export function useCliProtocol() {
+  return useQuery({
+    queryKey: ['cliProtocol'],
+    queryFn: getCliProtocol,
+  })
+}
+
+// 设置全局 kiro-cli 请求形态开关
+export function useSetCliProtocol() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: setCliProtocol,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cliProtocol'] })
     },
   })
 }

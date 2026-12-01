@@ -25,11 +25,11 @@ use super::{
     },
     dump_handler::{download_dump_archive, download_dump_file, list_dump_files_handler},
     handlers::{
-        add_credential, delete_credential, get_all_credentials, get_auth_keys,
+        add_credential, delete_credential, get_all_credentials, get_auth_keys, get_cli_protocol,
         get_client_token_passthrough, get_credential_balance, get_debug_logs, get_dump_kiro_body,
         get_geo_batch, get_load_balancing_mode, get_runtime_config, get_show_session_credits,
         get_suggestion_mode, get_thinking_as_text, get_thinking_collapse, reset_failure_count,
-        set_auth_keys, set_client_token_passthrough, set_credential_disabled,
+        set_auth_keys, set_cli_protocol, set_client_token_passthrough, set_credential_disabled,
         set_credential_priority, set_debug_logs, set_dump_kiro_body, set_load_balancing_mode,
         set_runtime_config, set_show_session_credits, set_suggestion_mode, set_thinking_as_text,
         set_thinking_collapse, update_credential,
@@ -109,6 +109,10 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route(
             "/config/show-session-credits",
             get(get_show_session_credits).put(set_show_session_credits),
+        )
+        .route(
+            "/config/cli-protocol",
+            get(get_cli_protocol).put(set_cli_protocol),
         )
         .route(
             "/config/dump-kiro-body",

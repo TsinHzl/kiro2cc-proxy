@@ -239,7 +239,7 @@ impl KiroProvider {
     ///   上游数据面对所有账号都要求该字段存在，缺失会 400 "profileArn is required"
     /// - JSON 解析失败 → 原样返回，不阻断请求
     pub(crate) fn rewrite_profile_arn(body: &str, credentials: &KiroCredentials) -> String {
-        Self::rewrite_request_body(body, credentials, false)
+        Self::rewrite_request_body(body, credentials, false, false)
     }
 
     /// 单次解析管线：profileArn 改写 + 账号级 thinking 开关判定合并处理，
@@ -249,14 +249,18 @@ impl KiroProvider {
     /// - `thinking_adaptive_requested`：客户端请求了 adaptive thinking（与 converter
     ///   注入层判定一致，enabled 不计入），当前未被本函数消费（thinking 是否生效仅由
     ///   账号开关决定），保留参数以避免 retry.rs 透传链联动改动
-    /// - MCP 路径复用（`rewrite_profile_arn`）传 false；MCP 请求体无 `modelId`，
-    ///   不会触发 thinking 注入
+    /// - MCP 路径复用（`rewrite_profile_arn`）对 `thinking_adaptive_requested` 与 `cli`
+    ///   均传 false；MCP 请求体无 `modelId` 与 `conversationState`，不会触发 thinking 注入
+    ///   或 cli 改写
+    /// - `cli` 为 true 时按 kiro-cli 形态改写 origin 并去掉 history 的 `modelId`
+    ///   （见 `apply_cli_body`）
     /// - 账号开关 `thinkingAdaptive` 是 thinking 的最终裁决：关闭 = 剥离（即使客户端
     ///   请求了）；开启 = 对支持的模型强制注入（即使客户端未请求）
     pub(crate) fn rewrite_request_body(
         body: &str,
         credentials: &KiroCredentials,
         _thinking_adaptive_requested: bool,
+        cli: bool,
     ) -> String {
         let Ok(mut value) = serde_json::from_str::<serde_json::Value>(body) else {
             return body.to_string();
@@ -305,14 +309,14 @@ impl KiroProvider {
             Self::inject_native_thinking(&mut value);
         }
 
-        if credentials.cli_protocol {
+        if cli {
             Self::apply_cli_body(&mut value);
         }
 
         serde_json::to_string(&value).unwrap_or_else(|_| body.to_string())
     }
 
-    /// kiro-cli 请求形态的请求体改写（账号开关 `cliProtocol`，对齐 kiro.rs / codex2api）：
+    /// kiro-cli 请求形态的请求体改写（由配置开关 `cliProtocol` 控制，对齐 kiro.rs / codex2api）：
     /// - currentMessage 与 history 中 `userInputMessage.origin` 的 `AI_EDITOR` → `KIRO_CLI`
     ///   （只改消息自身字段，不碰工具结果等正文）
     /// - 删除 history 中的 `userInputMessage.modelId`（currentMessage 保留）

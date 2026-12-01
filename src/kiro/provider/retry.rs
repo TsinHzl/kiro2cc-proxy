@@ -188,20 +188,23 @@ impl KiroProvider {
                 endpoint.host
             );
 
-            let url = self.base_url_for(&ctx.credentials, &endpoint);
+            // 每次尝试只读一次开关，URL / 请求体 / 请求头保持同一形态
+            let cli = self.token_manager.cli_protocol();
+            let url = self.base_url_for(&endpoint, cli);
             let effective_body = Self::rewrite_request_body(
                 request_body,
                 &ctx.credentials,
                 thinking_adaptive_requested,
+                cli,
             );
             let cred_attempt = next_cred_attempt(&mut cred_attempts, ctx.id);
-            let sdk_semantics = ctx.credentials.cli_protocol;
             let headers = match self.build_headers(
                 &ctx,
                 &effective_body,
-                if sdk_semantics { cred_attempt } else { attempt },
+                if cli { cred_attempt } else { attempt },
                 &endpoint,
-                sdk_semantics.then_some(invocation_id.as_str()),
+                cli.then_some(invocation_id.as_str()),
+                cli,
             ) {
                 Ok(h) => h,
                 Err(e) => {

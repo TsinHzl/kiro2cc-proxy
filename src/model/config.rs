@@ -259,6 +259,15 @@ pub struct Config {
     #[serde(default)]
     pub dump_kiro_body: bool,
 
+    /// 全局 kiro-cli 请求形态开关（issue #74）
+    ///
+    /// true（默认）时所有账号的对话请求改用 kiro-cli 形态：`POST /` + `x-amz-target`、
+    /// `application/x-amz-json-1.0`、aws-sdk-rust UA；请求体 origin 改为 `KIRO_CLI`，
+    /// 并去掉 history 中的 `modelId`（保留 `agentContinuationId`，维持缓存稳定）。MCP 请求不受影响。
+    /// 设置页可运行时热切换。
+    #[serde(default = "default_true")]
+    pub cli_protocol: bool,
+
     /// 日志文件路径（可选）
     ///
     /// 配置后日志除控制台外同步以 append 模式写入该文件，便于持久化排查。
@@ -370,6 +379,7 @@ impl Default for Config {
             credential_keep_alive_hours: default_credential_keep_alive_hours(),
             write_chunking_max_lines: default_write_chunking_max_lines(),
             dump_kiro_body: false,
+            cli_protocol: default_true(),
             log_file: None,
             debug_logs: false,
             config_path: None,
@@ -676,6 +686,18 @@ mod tests {
     fn test_forward_suggestion_mode_deserialize_explicit() {
         let config: Config = serde_json::from_str(r#"{"forwardSuggestionMode": true}"#).unwrap();
         assert!(config.forward_suggestion_mode);
+    }
+
+    #[test]
+    fn test_cli_protocol_default_true() {
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert!(config.cli_protocol);
+    }
+
+    #[test]
+    fn test_cli_protocol_deserialize_explicit_false() {
+        let config: Config = serde_json::from_str(r#"{"cliProtocol": false}"#).unwrap();
+        assert!(!config.cli_protocol);
     }
 
     #[test]

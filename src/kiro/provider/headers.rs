@@ -30,6 +30,7 @@ impl KiroProvider {
         attempt: usize,
         endpoint: &Endpoint,
         invocation_id: Option<&str>,
+        cli: bool,
     ) -> anyhow::Result<HeaderMap> {
         let config = self.token_manager.config();
 
@@ -39,7 +40,6 @@ impl KiroProvider {
         let os_name = &config.system_version;
         let node_version = &config.node_version;
 
-        let cli = ctx.credentials.cli_protocol;
         let (x_amz_user_agent, user_agent) = if cli {
             (
                 format!("{} m/F {}", CLI_SDK_UA, CLI_APP_SUFFIX),

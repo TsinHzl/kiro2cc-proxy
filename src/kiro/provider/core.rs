@@ -192,13 +192,9 @@ impl KiroProvider {
         .host
     }
 
-    /// 获取账号级 API 基础 URL（按指定 endpoint；`cliProtocol` 账号走 kiro-cli 的根路径 + x-amz-target 形态）
-    pub(crate) fn base_url_for(
-        &self,
-        credentials: &KiroCredentials,
-        endpoint: &Endpoint,
-    ) -> String {
-        if credentials.cli_protocol {
+    /// 获取 API 基础 URL（按指定 endpoint；`cli` 为 true 则使用 kiro-cli 的根路径 + x-amz-target 形态）
+    pub(crate) fn base_url_for(&self, endpoint: &Endpoint, cli: bool) -> String {
+        if cli {
             format!("https://{}/", endpoint.host)
         } else {
             format!("https://{}/generateAssistantResponse", endpoint.host)

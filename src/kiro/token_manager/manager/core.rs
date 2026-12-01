@@ -154,6 +154,7 @@ impl MultiTokenManager {
 
         let load_balancing_mode = config.load_balancing_mode.clone();
         let max_rpm = config.max_rpm_per_credential;
+        let cli_protocol = config.cli_protocol;
         let manager = Self {
             config,
             proxy,
@@ -174,6 +175,7 @@ impl MultiTokenManager {
             persist_lock: Mutex::new(()),
             next_id_counter: AtomicU64::new(final_max_id),
             max_rpm_per_credential: AtomicU32::new(max_rpm),
+            cli_protocol: AtomicBool::new(cli_protocol),
             model_support: Mutex::new(HashMap::new()),
             model_support_refresh_lock: TokioMutex::new(()),
         };
@@ -208,7 +210,17 @@ impl MultiTokenManager {
         &self.config
     }
 
-    /// 获取每账号 RPM 上限（运行时热切换后的当前值；0 = 不限）
+    /// 全局 kiro-cli 请求形态开关的当前值（运行时热切换后的值）
+    pub fn cli_protocol(&self) -> bool {
+        self.cli_protocol.load(Ordering::Relaxed)
+    }
+
+    /// 热切换全局 kiro-cli 请求形态开关
+    pub fn set_cli_protocol(&self, value: bool) {
+        self.cli_protocol.store(value, Ordering::Relaxed);
+    }
+
+    /// 获取每账号 RPM 上限（热切换后的当前值；0 = 不限）
     pub fn max_rpm_per_credential(&self) -> u32 {
         self.max_rpm_per_credential.load(Ordering::Relaxed)
     }

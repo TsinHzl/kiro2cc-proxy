@@ -1,0 +1,44 @@
+.github/ISSUE_TEMPLATE/04_idea_en.yml
+  5d833758ee35a6ee 39
+.github/ISSUE_TEMPLATE/02_bug_en.yml
+  5d833758ee35a6ee 10
+.github/ISSUE_TEMPLATE/03_idea_zh.yml
+  5d833758ee35a6ee 39
+.github/ISSUE_TEMPLATE/05_question_zh.yml
+  5d833758ee35a6ee 29,40,42-50
+.github/ISSUE_TEMPLATE/06_question_en.yml
+  5d833758ee35a6ee 9,29,40,42-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "339f469d6b86ae6b253298695a7dc01b62257a26",
+  "prompts": {
+    "387d29f6b9915649": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ff1d1e6d-db95-44c2-9e50-a83277cb1106",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 159,
+      "total_deletions": 0,
+      "accepted_lines": 159,
+      "overriden_lines": 0
+    },
+    "5d833758ee35a6ee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ef3fde80-9066-4fef-8d66-64275a529066",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 26,
+      "total_deletions": 8,
+      "accepted_lines": 26,
+      "overriden_lines": 0
+    }
+  }
+}

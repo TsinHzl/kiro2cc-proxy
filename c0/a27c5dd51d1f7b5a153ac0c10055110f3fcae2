@@ -1,0 +1,27 @@
+src/kiro/provider/retry.rs
+  7b87e56b4978e3e7 90-92
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  7b87e56b4978e3e7 333-334
+web-ui/admin-ui/src/components/settings-panel.tsx
+  7b87e56b4978e3e7 376-379,383
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "c0a27c5dd51d1f7b5a153ac0c10055110f3fcae2",
+  "prompts": {
+    "7b87e56b4978e3e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85fcfd2e-44af-4180-bdf8-5167048a31a5",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 10,
+      "total_deletions": 8,
+      "accepted_lines": 10,
+      "overriden_lines": 0
+    }
+  }
+}

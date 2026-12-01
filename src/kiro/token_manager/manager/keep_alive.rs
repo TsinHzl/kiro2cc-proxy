@@ -19,7 +19,7 @@ use std::time::{Duration as StdDuration, Instant};
 use chrono::{DateTime, Duration, Utc};
 
 use super::super::entry::DisabledReason;
-use super::super::refresh::{RefreshTokenInvalidError, refresh_token};
+use super::super::refresh::{RefreshTokenInvalidError, refresh_token_with_client};
 use super::super::types::MultiTokenManager;
 use crate::kiro::model::credentials::KiroCredentials;
 
@@ -116,7 +116,8 @@ impl MultiTokenManager {
         };
 
         let proxy = current.effective_proxy(self.proxy.as_ref());
-        let refreshed = refresh_token(&current, &self.config, proxy.as_ref()).await?;
+        let client = self.http_client_for(proxy.as_ref())?;
+        let refreshed = refresh_token_with_client(&current, &self.config, &client).await?;
         self.commit_refreshed_credentials_if_identity_matches(id, &current, &refreshed)?;
         self.persist_credentials()?;
         Ok(())

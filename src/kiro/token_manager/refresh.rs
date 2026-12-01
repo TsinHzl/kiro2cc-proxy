@@ -1,5 +1,6 @@
 //! OAuth token 刷新：social / IDC 两种凭据的刷新流程、region 解析与过期判定辅助。
 use super::is_token_expiring_within;
+#[cfg(test)]
 use crate::http_client::{ProxyConfig, build_client};
 use crate::kiro::machine_id;
 use crate::kiro::model::available_models::AvailableModelsResponse;
@@ -18,7 +19,7 @@ const TOKEN_EXPIRY_LEAD_MINS: i64 = 5;
 const TOKEN_EXPIRING_SOON_MINS: i64 = 10;
 const REFRESH_TOKEN_MIN_LENGTH: usize = 100;
 /// auth/IdC/external_idp token 刷新及 getUsageLimits 请求的 HTTP 超时（秒）
-const KIRO_HTTP_SHORT_TIMEOUT_SECS: u64 = 60;
+pub(crate) const KIRO_HTTP_SHORT_TIMEOUT_SECS: u64 = 60;
 const DEFAULT_TOKEN_EXPIRES_IN_SECS: i64 = 3600;
 const AMZ_SDK_REQUEST_SINGLE_ATTEMPT: &str = "attempt=1; max=1";
 const LIST_MODELS_TIMEOUT_SECS: u64 = 15;
@@ -160,11 +161,11 @@ pub(crate) fn is_invalid_grant_response(status: u16, body: &str) -> bool {
         && body.contains("Invalid refresh token provided")
 }
 
-/// 刷新 Token
-pub(crate) async fn refresh_token(
+/// 刷新 Token（复用调用方提供的 HTTP Client 以保持连接池复用）
+pub(crate) async fn refresh_token_with_client(
     credentials: &KiroCredentials,
     config: &Config,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
 ) -> anyhow::Result<KiroCredentials> {
     validate_refresh_token(credentials)?;
 
@@ -182,19 +183,30 @@ pub(crate) async fn refresh_token(
         || auth_method.eq_ignore_ascii_case("builder-id")
         || auth_method.eq_ignore_ascii_case("iam")
     {
-        refresh_idc_token(credentials, config, proxy).await
+        refresh_idc_token(credentials, config, client).await
     } else if auth_method.eq_ignore_ascii_case("external_idp") {
-        refresh_external_idp_token(credentials, config, proxy).await
+        refresh_external_idp_token(credentials, client).await
     } else {
-        refresh_social_token(credentials, config, proxy).await
+        refresh_social_token(credentials, config, client).await
     }
+}
+
+/// 刷新 Token（仅测试用便捷封装）
+#[cfg(test)]
+pub(crate) async fn refresh_token(
+    credentials: &KiroCredentials,
+    config: &Config,
+    proxy: Option<&ProxyConfig>,
+) -> anyhow::Result<KiroCredentials> {
+    let client = build_client(proxy, KIRO_HTTP_SHORT_TIMEOUT_SECS, config.tls_backend)?;
+    refresh_token_with_client(credentials, config, &client).await
 }
 
 /// 刷新 Social Token
 async fn refresh_social_token(
     credentials: &KiroCredentials,
     config: &Config,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
 ) -> anyhow::Result<KiroCredentials> {
     tracing::info!("正在刷新 Social Token...");
 
@@ -207,13 +219,13 @@ async fn refresh_social_token(
     let machine_id = machine_id::generate_from_credentials(credentials, config);
     let kiro_version = &config.kiro_version;
 
-    let client = build_client(proxy, KIRO_HTTP_SHORT_TIMEOUT_SECS, config.tls_backend)?;
     let body = RefreshRequest {
         refresh_token: refresh_token.to_string(),
     };
 
     let response = client
         .post(&refresh_url)
+        .timeout(std::time::Duration::from_secs(KIRO_HTTP_SHORT_TIMEOUT_SECS))
         .header("Accept", "application/json, text/plain, */*")
         .header("Content-Type", "application/json")
         .header(
@@ -290,7 +302,7 @@ fn read_region_from_kiro_auth_token() -> Option<String> {
 async fn refresh_idc_token(
     credentials: &KiroCredentials,
     config: &Config,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
 ) -> anyhow::Result<KiroCredentials> {
     tracing::info!("正在刷新 IdC Token...");
 
@@ -324,7 +336,6 @@ async fn refresh_idc_token(
     };
     let refresh_url = format!("https://oidc.{}.amazonaws.com/token", region);
 
-    let client = build_client(proxy, KIRO_HTTP_SHORT_TIMEOUT_SECS, config.tls_backend)?;
     let body = IdcRefreshRequest {
         client_id: client_id.to_string(),
         client_secret: client_secret.to_string(),
@@ -334,6 +345,7 @@ async fn refresh_idc_token(
 
     let response = client
         .post(&refresh_url)
+        .timeout(std::time::Duration::from_secs(KIRO_HTTP_SHORT_TIMEOUT_SECS))
         .header("Content-Type", "application/json")
         .header("Host", format!("oidc.{}.amazonaws.com", region))
         .header("Connection", "keep-alive")
@@ -401,8 +413,7 @@ pub(crate) fn apply_idc_refresh_response(
 /// 向凭据中指定的 token_endpoint 发送 application/x-www-form-urlencoded 请求。
 async fn refresh_external_idp_token(
     credentials: &KiroCredentials,
-    config: &Config,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
 ) -> anyhow::Result<KiroCredentials> {
     tracing::info!("正在刷新 external_idp Token...");
 
@@ -429,9 +440,9 @@ async fn refresh_external_idp_token(
         params.push(("scope", scopes_owned.as_str()));
     }
 
-    let client = build_client(proxy, KIRO_HTTP_SHORT_TIMEOUT_SECS, config.tls_backend)?;
     let response = client
         .post(token_endpoint)
+        .timeout(std::time::Duration::from_secs(KIRO_HTTP_SHORT_TIMEOUT_SECS))
         .header("Content-Type", "application/x-www-form-urlencoded")
         .header("Accept", "application/json")
         .form(&params)
@@ -514,7 +525,7 @@ pub(crate) async fn get_usage_limits(
     credentials: &KiroCredentials,
     config: &Config,
     token: &str,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
 ) -> anyhow::Result<UsageLimitsResponse> {
     tracing::debug!("正在获取使用额度信息...");
 
@@ -552,7 +563,7 @@ pub(crate) async fn get_usage_limits(
         url.push_str(&format!("&profileArn={}", urlencoding::encode(profile_arn)));
     }
 
-    send_usage_limits_request(credentials, config, token, proxy, &host, &url).await
+    send_usage_limits_request(credentials, config, token, client, &host, &url).await
 }
 
 /// Kiro IDE 风格的 UA 指纹（控制面请求共用，避免多处重复维护）。
@@ -599,13 +610,11 @@ async fn send_usage_limits_request(
     credentials: &KiroCredentials,
     config: &Config,
     token: &str,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
     host: &str,
     url: &str,
 ) -> anyhow::Result<UsageLimitsResponse> {
     let agents = kiro_ide_user_agents(credentials, config);
-
-    let client = build_client(proxy, KIRO_HTTP_SHORT_TIMEOUT_SECS, config.tls_backend)?;
 
     // getUsageLimits 是 Q 控制面接口，鉴权需要 SSO portal 的 accessToken；
     // 而传入的 `token` 参数在 IdC 场景下是 credentials.access_token（存放的是 idToken，
@@ -614,6 +623,7 @@ async fn send_usage_limits_request(
     let effective_token = select_usage_limits_token(credentials, token);
 
     let response = with_kiro_ide_headers(client.get(url), &agents)
+        .timeout(std::time::Duration::from_secs(KIRO_HTTP_SHORT_TIMEOUT_SECS))
         .header("host", host)
         .header("Authorization", format!("Bearer {}", effective_token))
         .header("Connection", "close")
@@ -644,7 +654,7 @@ pub(crate) async fn get_usage_limits_without_profile_arn(
     credentials: &KiroCredentials,
     config: &Config,
     token: &str,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
 ) -> anyhow::Result<UsageLimitsResponse> {
     let primary = kam_style_region(credentials.effective_api_region(config));
     let secondary = if primary == "eu-central-1" {
@@ -660,7 +670,7 @@ pub(crate) async fn get_usage_limits_without_profile_arn(
             "https://{}/getUsageLimits?origin=AI_EDITOR&resourceType=AGENTIC_REQUEST&isEmailRequired=true",
             host
         );
-        match send_usage_limits_request(credentials, config, token, proxy, &host, &url).await {
+        match send_usage_limits_request(credentials, config, token, client, &host, &url).await {
             Ok(data) => return Ok(data),
             Err(e) => {
                 // 仅 403 才换区域端点（与 KAM 一致）；其他错误直接返回
@@ -691,7 +701,7 @@ pub(crate) async fn list_available_models(
     credentials: &KiroCredentials,
     config: &Config,
     token: &str,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
 ) -> anyhow::Result<AvailableModelsResponse> {
     tracing::debug!("正在获取支持模型列表...");
 
@@ -705,10 +715,9 @@ pub(crate) async fn list_available_models(
         body["profileArn"] = serde_json::Value::String(profile_arn.clone());
     }
 
-    let client = build_client(proxy, LIST_MODELS_TIMEOUT_SECS, config.tls_backend)?;
-
     let response = client
         .post(&url)
+        .timeout(std::time::Duration::from_secs(LIST_MODELS_TIMEOUT_SECS))
         .header("content-type", "application/x-amz-json-1.0")
         .header(
             "x-amz-target",
@@ -770,18 +779,18 @@ pub(crate) async fn list_available_profiles(
     credentials: &KiroCredentials,
     config: &Config,
     token: &str,
-    proxy: Option<&ProxyConfig>,
+    client: &reqwest::Client,
 ) -> anyhow::Result<Vec<String>> {
     let region = kam_style_region(credentials.effective_api_region(config));
     let host = format!("codewhisperer.{}.amazonaws.com", region);
     let agents = kiro_ide_user_agents(credentials, config);
-    let client = build_client(proxy, LIST_MODELS_TIMEOUT_SECS, config.tls_backend)?;
 
     // 形态 A：REST 路径（KAM）
     let rest = with_kiro_ide_headers(
         client.post(format!("https://{}/ListAvailableProfiles", host)),
         &agents,
     )
+    .timeout(std::time::Duration::from_secs(LIST_MODELS_TIMEOUT_SECS))
     .header("content-type", "application/json")
     .header("Authorization", format!("Bearer {}", token))
     .json(&serde_json::json!({}));
@@ -794,6 +803,7 @@ pub(crate) async fn list_available_profiles(
 
     // 形态 B：AWS JSON 1.0（x-amz-target）；请求头与形态 A 保持一致，便于对比排查
     let rpc = with_kiro_ide_headers(client.post(format!("https://{}/", host)), &agents)
+        .timeout(std::time::Duration::from_secs(LIST_MODELS_TIMEOUT_SECS))
         .header("content-type", "application/x-amz-json-1.0")
         .header(
             "x-amz-target",

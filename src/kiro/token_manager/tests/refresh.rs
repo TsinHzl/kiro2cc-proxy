@@ -843,4 +843,31 @@ pub(crate) mod tests {
             });
         assert_eq!(names, vec!["clientSecret", "nickname"]);
     }
+
+    #[test]
+    fn test_http_client_for_reuses_cached_client_per_proxy() {
+        let manager = MultiTokenManager::new(
+            crate::model::config::Config::default(),
+            vec![],
+            None,
+            None,
+            true,
+        )
+        .unwrap();
+
+        let _c1 = manager.http_client_for(None).unwrap();
+        assert_eq!(manager.http_client_cache.lock().len(), 1);
+
+        // 相同代理（无代理）命中缓存，不新增条目
+        let _c2 = manager.http_client_for(None).unwrap();
+        assert_eq!(manager.http_client_cache.lock().len(), 1);
+
+        // 不同代理各自缓存，互不干扰
+        let proxy_a = crate::http_client::ProxyConfig::new("http://127.0.0.1:10089");
+        let _c3 = manager.http_client_for(Some(&proxy_a)).unwrap();
+        assert_eq!(manager.http_client_cache.lock().len(), 2);
+
+        let _c4 = manager.http_client_for(Some(&proxy_a)).unwrap();
+        assert_eq!(manager.http_client_cache.lock().len(), 2);
+    }
 }

@@ -149,7 +149,15 @@ pub struct MultiTokenManager {
     pub(crate) model_support: Mutex<HashMap<u64, ModelSupport>>,
     /// 串行化模型可用性探测，避免并发请求对同一批账号重复探测
     pub(crate) model_support_refresh_lock: TokioMutex<()>,
+    /// 控制面 HTTP Client 缓存：key = effective proxy config，value = reqwest::Client
+    ///
+    /// 供 token 刷新 / getUsageLimits / ListAvailableModels / ListAvailableProfiles 复用连接池，
+    /// 避免每次调用新建并立即 drop Client 导致 HTTP/2 立即发送 GoAway(NO_ERROR) 拆链及反复 TLS 握手。
+    pub(crate) http_client_cache: Mutex<HashMap<Option<ProxyConfig>, reqwest::Client>>,
 }
+
+/// 控制面 HTTP Client 缓存条目上限（防止动态修改账号代理后无限增长）
+pub(crate) const HTTP_CLIENT_CACHE_MAX_ENTRIES: usize = 64;
 
 /// 单个账号的模型可用性探测结果
 pub(crate) struct ModelSupport {

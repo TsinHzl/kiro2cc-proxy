@@ -14,11 +14,18 @@ static HANDLE: OnceLock<FilterHandle> = OnceLock::new();
 /// 当前 DEBUG 开关状态（GET 接口与状态查询用，避免从过滤器反解）
 static DEBUG_ENABLED: AtomicBool = AtomicBool::new(false);
 
-/// 构建过滤器：优先 RUST_LOG，缺省 info；debug=true 时追加全局 debug 指令
+/// 本项目自身的 tracing target 前缀（Cargo crate 名，编译期确定为 `kiro2cc_proxy`）
+const APP_TARGET: &str = env!("CARGO_CRATE_NAME");
+
+/// 构建过滤器：优先 RUST_LOG，缺省 info；debug=true 时仅为本 crate 追加 `kiro2cc_proxy=debug`
 ///
-/// 追加的 `debug` 是全局默认档，EnvFilter 中更具体的 target 定向指令
-/// （如 `kiro2cc_proxy::kiro=debug`）仍优先于它。同 target 指令是替换语义，
-/// 故 RUST_LOG 已含裸 trace 指令时跳过追加，保证开关只升不降。
+/// 将开关作用域限定在 `kiro2cc_proxy` 而非全局裸 `debug`，避免开启 `debugLogs` 时
+/// `h2` / `hyper_util` / `reqwest` / `rustls` 等第三方底层传输库输出大量帧级 DEBUG 日志
+/// （包括连接关闭时的 `h2::proto::connection: Connection::poll; connection error error=GoAway(..., NO_ERROR)`）
+/// 刷屏控制台、日志文件与 Admin 日志页。若确实需要排查第三方库，仍可通过 `RUST_LOG=h2=debug` 显式开启。
+///
+/// 同 target 指令是替换语义，故当 `RUST_LOG` 对本 crate 的有效级别已是 `trace`
+///（显式 `kiro2cc_proxy=trace` 或无本 crate 覆盖时的裸 `trace`）时跳过追加，保证开关只升不降。
 pub fn build_filter(debug: bool) -> EnvFilter {
     let rust_log = std::env::var("RUST_LOG").ok();
     build_filter_from(rust_log.as_deref(), debug)
@@ -31,12 +38,34 @@ fn build_filter_from(rust_log: Option<&str>, debug: bool) -> EnvFilter {
         .with_default_directive(tracing_subscriber::filter::LevelFilter::INFO.into())
         .parse_lossy(rust_log.unwrap_or(""));
     if debug
-        && !has_bare_trace_directive(rust_log)
-        && let Ok(directive) = "debug".parse()
+        && !app_target_is_trace(rust_log)
+        && let Ok(directive) = format!("{APP_TARGET}=debug").parse()
     {
         filter = filter.add_directive(directive);
     }
     filter
+}
+
+/// 判断 `RUST_LOG` 对本 crate（`APP_TARGET`）的有效级别是否已是 `trace`
+///
+/// 规则对齐 `EnvFilter` 优先级：
+/// 1. 若存在精确匹配 `APP_TARGET=<level>` 的指令，取最后一条判定（target 指令优先于裸全局指令）；
+/// 2. 否则回退看有效裸全局指令是否为 `trace`。
+fn app_target_is_trace(rust_log: Option<&str>) -> bool {
+    const LEVELS: [&str; 6] = ["trace", "debug", "info", "warn", "error", "off"];
+    if let Some(level) = rust_log.and_then(|v| {
+        v.split(',').map(str::trim).rfind(|part| {
+            part.split_once('=').is_some_and(|(target, lvl)| {
+                target.trim() == APP_TARGET
+                    && LEVELS.iter().any(|l| lvl.trim().eq_ignore_ascii_case(l))
+            })
+        })
+    }) {
+        return level
+            .split_once('=')
+            .is_some_and(|(_, lvl)| lvl.trim().eq_ignore_ascii_case("trace"));
+    }
+    has_bare_trace_directive(rust_log)
 }
 
 /// RUST_LOG 的有效全局档是否已是 trace（无 target 的裸级别指令里，最后一条生效）
@@ -102,26 +131,81 @@ mod tests {
     }
 
     #[test]
-    fn test_build_filter_appends_debug() {
+    fn test_build_filter_appends_crate_scoped_debug() {
         let filter = build_filter_from(None, true);
         let text = filter.to_string();
-        assert!(text.contains("debug"), "filter = {}", text);
+        assert!(
+            text.contains(&format!("{APP_TARGET}=debug")),
+            "filter = {}",
+            text
+        );
+        // 全局默认档保持 info，避免 h2 / hyper_util / reqwest 底层帧级 DEBUG 刷屏
+        assert!(
+            text.split(',').any(|p| p.trim() == "info"),
+            "filter = {}",
+            text
+        );
+        assert!(
+            !text.split(',').any(|p| p.trim() == "debug"),
+            "filter = {}",
+            text
+        );
     }
 
     #[test]
     fn test_build_filter_keeps_bare_trace_when_debug() {
-        // RUST_LOG=trace 时开启开关不得把全局档降为 debug（同 target 替换语义）
+        // RUST_LOG=trace 时开启开关不得把本 crate 从 trace 降为 debug
         let text = build_filter_from(Some("trace"), true).to_string();
         assert!(text.contains("trace"), "filter = {}", text);
         assert!(!text.contains("debug"), "filter = {}", text);
     }
 
     #[test]
+    fn test_build_filter_keeps_app_target_trace_when_debug() {
+        // RUST_LOG=kiro2cc_proxy=trace 时开启开关不得降为 debug
+        let text = build_filter_from(Some(&format!("{APP_TARGET}=trace")), true).to_string();
+        assert!(
+            text.contains(&format!("{APP_TARGET}=trace")),
+            "filter = {}",
+            text
+        );
+        assert!(
+            !text.contains(&format!("{APP_TARGET}=debug")),
+            "filter = {}",
+            text
+        );
+    }
+
+    #[test]
+    fn test_build_filter_upgrades_app_target_when_trace_overridden_to_info() {
+        // 显式 kiro2cc_proxy=trace,kiro2cc_proxy=info 有效级别是 info，开启开关应升级为 debug
+        let rust_log = format!("{APP_TARGET}=trace,{APP_TARGET}=info");
+        let text = build_filter_from(Some(&rust_log), true).to_string();
+        assert!(
+            text.contains(&format!("{APP_TARGET}=debug")),
+            "filter = {}",
+            text
+        );
+    }
+
+    #[test]
     fn test_build_filter_appends_debug_with_target_directives() {
-        // target 定向指令与追加的全局 debug 共存，互不替换
+        // 子模块 target 定向指令与追加的 crate 级 debug 共存，互不替换
         let text = build_filter_from(Some("kiro2cc_proxy::kiro=trace"), true).to_string();
         assert!(
-            text.contains("debug") && text.contains("trace"),
+            text.contains(&format!("{APP_TARGET}=debug"))
+                && text.contains("kiro2cc_proxy::kiro=trace"),
+            "filter = {}",
+            text
+        );
+    }
+
+    #[test]
+    fn test_build_filter_preserves_explicit_third_party_debug() {
+        // 用户通过 RUST_LOG 显式指定的第三方 crate 指令仍保留
+        let text = build_filter_from(Some("h2=debug"), true).to_string();
+        assert!(
+            text.contains("h2=debug") && text.contains(&format!("{APP_TARGET}=debug")),
             "filter = {}",
             text
         );

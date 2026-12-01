@@ -5,8 +5,8 @@ use super::super::entry::{CredentialEntry, DisabledReason};
 use super::super::refresh::{
     UsageLimitsUnsupportedError, get_usage_limits, get_usage_limits_without_profile_arn,
     is_token_expired, is_token_expiring_soon, is_transient_usage_limits_error,
-    list_available_models, list_available_profiles, pick_profile_arn, refresh_token, sha256_hex,
-    validate_refresh_token,
+    list_available_models, list_available_profiles, pick_profile_arn, refresh_token_with_client,
+    sha256_hex, validate_refresh_token,
 };
 use super::super::types::{
     CredentialEntrySnapshot, ManagerSnapshot, MultiTokenManager, TOKEN_REFRESH_COOLDOWN,
@@ -49,13 +49,8 @@ impl MultiTokenManager {
     pub async fn list_available_models(&self) -> anyhow::Result<AvailableModelsResponse> {
         let ctx = self.acquire_context(None).await?;
         let effective_proxy = ctx.credentials.effective_proxy(self.proxy.as_ref());
-        list_available_models(
-            &ctx.credentials,
-            &self.config,
-            &ctx.token,
-            effective_proxy.as_ref(),
-        )
-        .await
+        let client = self.http_client_for(effective_proxy.as_ref())?;
+        list_available_models(&ctx.credentials, &self.config, &ctx.token, &client).await
     }
 
     /// 获取指定账号支持的模型列表（含官方费率倍率）
@@ -68,7 +63,8 @@ impl MultiTokenManager {
     ) -> anyhow::Result<AvailableModelsResponse> {
         let (credentials, token) = self.acquire_token_for_id(id).await?;
         let effective_proxy = credentials.effective_proxy(self.proxy.as_ref());
-        list_available_models(&credentials, &self.config, &token, effective_proxy.as_ref()).await
+        let client = self.http_client_for(effective_proxy.as_ref())?;
+        list_available_models(&credentials, &self.config, &token, &client).await
     }
 
     // ========================================================================
@@ -455,9 +451,9 @@ impl MultiTokenManager {
                         .ok_or_else(|| anyhow::anyhow!("冷却期内无 access_token"))?
                 } else {
                     let effective_proxy = current_creds.effective_proxy(self.proxy.as_ref());
+                    let client = self.http_client_for(effective_proxy.as_ref())?;
                     let refreshed_creds =
-                        refresh_token(&current_creds, &self.config, effective_proxy.as_ref())
-                            .await?;
+                        refresh_token_with_client(&current_creds, &self.config, &client).await?;
                     let committed_creds = self.commit_refreshed_credentials_if_identity_matches(
                         id,
                         &current_creds,
@@ -500,26 +496,25 @@ impl MultiTokenManager {
         let (mut credentials, token) = self.acquire_token_for_id(id).await?;
 
         let effective_proxy = credentials.effective_proxy(self.proxy.as_ref());
-        let usage_limits =
-            match get_usage_limits(&credentials, &self.config, &token, effective_proxy.as_ref())
-                .await
+        let client = self.http_client_for(effective_proxy.as_ref())?;
+        let usage_limits = match get_usage_limits(&credentials, &self.config, &token, &client).await
+        {
+            Ok(usage) => usage,
+            // idc 账号没有真实 profileArn 时的自愈（issue #43）。
+            // BuilderId 个人账号的“不支持额度查询”不是该问题，不触发。
+            // 429 限流 / 5xx / 网络错误与 profileArn 无关，直接返回，避免自愈链路
+            //（ListAvailableProfiles → 重试 → 不带 ARN 重试）在故障期间放大请求。
+            Err(e)
+                if e.downcast_ref::<UsageLimitsUnsupportedError>().is_none()
+                    && credentials.is_idc()
+                    && credentials.has_no_real_profile_arn()
+                    && !is_transient_usage_limits_error(&e) =>
             {
-                Ok(usage) => usage,
-                // idc 账号没有真实 profileArn 时的自愈（issue #43）。
-                // BuilderId 个人账号的“不支持额度查询”不是该问题，不触发。
-                // 429 限流 / 5xx / 网络错误与 profileArn 无关，直接返回，避免自愈链路
-                //（ListAvailableProfiles → 重试 → 不带 ARN 重试）在故障期间放大请求。
-                Err(e)
-                    if e.downcast_ref::<UsageLimitsUnsupportedError>().is_none()
-                        && credentials.is_idc()
-                        && credentials.has_no_real_profile_arn()
-                        && !is_transient_usage_limits_error(&e) =>
-                {
-                    self.heal_and_retry_usage_limits(id, &mut credentials, &token, e)
-                        .await?
-                }
-                Err(e) => return Err(e),
-            };
+                self.heal_and_retry_usage_limits(id, &mut credentials, &token, e)
+                    .await?
+            }
+            Err(e) => return Err(e),
+        };
 
         // 仅允许查询期间身份未变化的结果回写，防止旧凭据恢复过期订阅等级
         let subscription_title = usage_limits.resolved_subscription_title();
@@ -564,7 +559,8 @@ impl MultiTokenManager {
         credentials.profile_arn = Some(arn);
 
         let proxy = credentials.effective_proxy(self.proxy.as_ref());
-        match get_usage_limits(credentials, &self.config, token, proxy.as_ref()).await {
+        let client = self.http_client_for(proxy.as_ref())?;
+        match get_usage_limits(credentials, &self.config, token, &client).await {
             Ok(usage) => Ok(usage),
             Err(e) => {
                 tracing::warn!("带真实 profileArn 的额度查询仍失败: {}", e);
@@ -610,8 +606,8 @@ impl MultiTokenManager {
         original: anyhow::Error,
     ) -> anyhow::Result<UsageLimitsResponse> {
         let proxy = credentials.effective_proxy(self.proxy.as_ref());
-        match get_usage_limits_without_profile_arn(credentials, &self.config, token, proxy.as_ref())
-            .await
+        let client = self.http_client_for(proxy.as_ref())?;
+        match get_usage_limits_without_profile_arn(credentials, &self.config, token, &client).await
         {
             Ok(usage) => {
                 tracing::info!("不带 profileArn 的额度查询成功");
@@ -647,8 +643,11 @@ impl MultiTokenManager {
 
         let region = credentials.effective_api_region(&self.config);
         let proxy = credentials.effective_proxy(self.proxy.as_ref());
+        let Ok(client) = self.http_client_for(proxy.as_ref()) else {
+            return None;
+        };
         for t in tokens {
-            match list_available_profiles(credentials, &self.config, t, proxy.as_ref()).await {
+            match list_available_profiles(credentials, &self.config, t, &client).await {
                 Ok(arns) => {
                     if let Some(arn) = pick_profile_arn(&arns, region) {
                         tracing::info!("已通过 ListAvailableProfiles 发现 profileArn");
@@ -727,8 +726,9 @@ impl MultiTokenManager {
 
         // 3. 尝试刷新 Token 验证账号有效性
         let effective_proxy = new_cred.effective_proxy(self.proxy.as_ref());
+        let client = self.http_client_for(effective_proxy.as_ref())?;
         let mut validated_cred =
-            refresh_token(&new_cred, &self.config, effective_proxy.as_ref()).await?;
+            refresh_token_with_client(&new_cred, &self.config, &client).await?;
 
         // 4. 分配新 ID
         //
@@ -863,8 +863,8 @@ impl MultiTokenManager {
 
         if needs_revalidation {
             let effective_proxy = temp_cred.effective_proxy(self.proxy.as_ref());
-            let validated =
-                refresh_token(&temp_cred, &self.config, effective_proxy.as_ref()).await?;
+            let client = self.http_client_for(effective_proxy.as_ref())?;
+            let validated = refresh_token_with_client(&temp_cred, &self.config, &client).await?;
 
             // 更新账号（保留验证后的 access_token 和 expires_at）
             let mut entries = self.entries.lock();

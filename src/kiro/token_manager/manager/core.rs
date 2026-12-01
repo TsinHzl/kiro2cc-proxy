@@ -1,14 +1,15 @@
 //! MultiTokenManager 核心：构造初始化、配置读取、每凭据 RPM 上限等基础能力。
 use super::super::entry::{CredentialEntry, DisabledReason, HealthStatus};
 use super::super::refresh::{
-    RefreshTokenInvalidError, is_token_expired, is_token_expiring_soon, refresh_token,
+    KIRO_HTTP_SHORT_TIMEOUT_SECS, RefreshTokenInvalidError, is_token_expired,
+    is_token_expiring_soon, refresh_token_with_client,
 };
 use super::super::types::{
-    CallContext, MultiTokenManager, STICKY_CACHE_TTL, STICKY_THROTTLE_EVICT_THRESHOLD,
-    StickyCacheEntry, TOKEN_REFRESH_COOLDOWN,
+    CallContext, HTTP_CLIENT_CACHE_MAX_ENTRIES, MultiTokenManager, STICKY_CACHE_TTL,
+    STICKY_THROTTLE_EVICT_THRESHOLD, StickyCacheEntry, TOKEN_REFRESH_COOLDOWN,
 };
 
-use crate::http_client::ProxyConfig;
+use crate::http_client::{ProxyConfig, build_client};
 use crate::kiro::machine_id;
 use crate::kiro::model::credentials::KiroCredentials;
 use crate::model::config::Config;
@@ -178,6 +179,7 @@ impl MultiTokenManager {
             cli_protocol: AtomicBool::new(cli_protocol),
             model_support: Mutex::new(HashMap::new()),
             model_support_refresh_lock: TokioMutex::new(()),
+            http_client_cache: Mutex::new(HashMap::new()),
         };
 
         // 持久化历史最大 ID 计数器（即使本次没有新增账号，也要确保计数器文件与内存一致，
@@ -208,6 +210,27 @@ impl MultiTokenManager {
     /// 获取配置的引用
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    /// 获取（或懒创建并缓存）控制面共用的 `reqwest::Client`（按有效代理隔离连接池）。
+    ///
+    /// 复用 Client 可保持 HTTP/2 连接池与长连接复用，避免每次控制面请求新建并立即
+    /// drop Client 导致 `h2` 发送 `GoAway(NO_ERROR)` 拆链以及反复进行代理/TLS 握手。
+    pub(crate) fn http_client_for(
+        &self,
+        proxy: Option<&ProxyConfig>,
+    ) -> anyhow::Result<reqwest::Client> {
+        let key = proxy.cloned();
+        let mut cache = self.http_client_cache.lock();
+        if let Some(client) = cache.get(&key) {
+            return Ok(client.clone());
+        }
+        if cache.len() >= HTTP_CLIENT_CACHE_MAX_ENTRIES {
+            cache.clear();
+        }
+        let client = build_client(proxy, KIRO_HTTP_SHORT_TIMEOUT_SECS, self.config.tls_backend)?;
+        cache.insert(key, client.clone());
+        Ok(client)
     }
 
     /// 全局 kiro-cli 请求形态开关的当前值（运行时热切换后的值）
@@ -856,13 +879,13 @@ impl MultiTokenManager {
                     // 确实需要刷新
                     let effective_proxy = current_creds.effective_proxy(self.proxy.as_ref());
                     let refresh_started = Instant::now();
-                    let refreshed_creds = match refresh_token(
-                        &current_creds,
-                        &self.config,
-                        effective_proxy.as_ref(),
-                    )
-                    .await
-                    {
+                    let refresh_result = match self.http_client_for(effective_proxy.as_ref()) {
+                        Ok(client) => {
+                            refresh_token_with_client(&current_creds, &self.config, &client).await
+                        }
+                        Err(e) => Err(e),
+                    };
+                    let refreshed_creds = match refresh_result {
                         Ok(creds) => {
                             tracing::info!(
                                 "[TOKEN-REFRESH] credential={} ok elapsed_ms={} auth_method={} expires_at={}",

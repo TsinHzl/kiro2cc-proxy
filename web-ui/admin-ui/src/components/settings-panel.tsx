@@ -373,13 +373,14 @@ export function SettingsPanel({
             <Sw
               label={t('settings.cliProtocol')}
               on={!!cliProtocolData?.enabled}
-              disabled={cliProtocolError || isLoadingCliProtocol || isSettingCliProtocol}
-              onToggle={() =>
-                setCliProtocolMut(!cliProtocolData?.enabled, {
+              disabled={cliProtocolError || isLoadingCliProtocol || cliProtocolData === undefined || isSettingCliProtocol}
+              onToggle={() => {
+                if (cliProtocolData === undefined) return
+                setCliProtocolMut(!cliProtocolData.enabled, {
                   onSuccess: (d) => toast.success(d.message),
                   onError: (e) => toast.error(extractErrorMessage(e)),
                 })
-              }
+              }}
             />
           </Row>
           <Row label={t('settings.clientTokenPassthrough')} desc={tokenPassthroughError ? t('common.loadFailed') : t('settings.clientTokenPassthroughDesc')}>

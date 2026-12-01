@@ -330,7 +330,8 @@ export function useSetCliProtocol() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: setCliProtocol,
-    onSuccess: () => {
+    // 持久化失败（500）时运行时已生效，失败路径也要刷新以与后端状态对齐
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['cliProtocol'] })
     },
   })

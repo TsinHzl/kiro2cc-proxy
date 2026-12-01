@@ -184,7 +184,7 @@
     "toggleThinkingAdaptive": "深度思考开关（开启 = 无论客户端是否开启 thinking 都强制深度思考，耗时和消耗会增加；关闭 = 即使客户端开启 thinking 也不思考。仅对支持原生 thinking 的 Claude 模型可强制开启）",
     "toggleThinkingAdaptiveOn": "已开启深度思考（强制）",
     "toggleThinkingAdaptiveOff": "已关闭深度思考（禁止）",
-    "toggleCliProtocol": "kiro-cli 请求形态（实验性）。开启后该账号的对话请求按 kiro-cli 协议形态发送，用于排查同一账号 kiro-cli 正常、经代理持续 429 的问题",
+    "toggleCliProtocol": "kiro-cli 请求形态（实验性）。开启后该账号的对话请求按 kiro-cli 协议形态发送",
     "toggleCliProtocolOn": "已切换为 kiro-cli 请求形态",
     "toggleCliProtocolOff": "已恢复默认（IDE）请求形态",
     "refetchBalance": "重新查询余额",

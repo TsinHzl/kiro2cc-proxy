@@ -184,7 +184,7 @@
     "toggleThinkingAdaptive": "Deep thinking switch (on = always think regardless of the client's thinking setting, at the cost of latency and credits; off = never think even if the client enables thinking. Forcing on only works for Claude models with native thinking support)",
     "toggleThinkingAdaptiveOn": "Deep thinking forced on",
     "toggleThinkingAdaptiveOff": "Deep thinking disabled",
-    "toggleCliProtocol": "kiro-cli request form (experimental): when on, this account's chat requests are sent in kiro-cli's protocol form. Use it to diagnose accounts that work in kiro-cli but keep getting 429 through the proxy",
+    "toggleCliProtocol": "kiro-cli request form (experimental): when on, this account's chat requests are sent in kiro-cli's protocol form",
     "toggleCliProtocolOn": "Switched to kiro-cli request form",
     "toggleCliProtocolOff": "Restored default (IDE) request form",
     "refetchBalance": "Refresh balance",

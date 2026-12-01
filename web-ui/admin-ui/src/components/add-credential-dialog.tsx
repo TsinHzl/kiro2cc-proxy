@@ -133,7 +133,7 @@ export function AddCredentialDialog({ open, onOpenChange }: AddCredentialDialogP
               >
                 <Input
                   id="refreshToken"
-                  type="password"
+                  type="text"
                   prefix={<KeyRound className="size-[13px]" />}
                   placeholder={t('credentials.refreshTokenPlaceholder')}
                   value={refreshToken}

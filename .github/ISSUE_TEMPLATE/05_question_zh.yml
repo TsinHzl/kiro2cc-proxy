@@ -26,7 +26,7 @@ body:
       placeholder: |
         例如：怎么把代理接到 Cline / Roo Code？
         priority 和 balanced 两种负载均衡怎么选？
-        admin_psw 留空后如何重新开启管理后台？
+        adminPsw 留空后如何重新开启管理后台？
     validations:
       required: true
 
@@ -37,7 +37,15 @@ body:
       description: 试过的配置、命令、看过的文档，避免重复建议。
 
   - type: textarea
-    id: context
+    id: config
     attributes:
-      label: 相关配置 / 日志（可选，注意脱敏）
+      label: 相关配置片段（可选，注意脱敏）
+      description: config.json 中相关字段，删除 tokens / adminPsw / 代理凭据等敏感值
+      render: json
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志（可选，注意脱敏）
+      description: 开启 debugLogs 或设置 RUST_LOG=debug 后复现一次，附上关键段落
       render: shell

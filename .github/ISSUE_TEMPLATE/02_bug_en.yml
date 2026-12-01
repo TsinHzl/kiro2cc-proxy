@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for reporting. Please redact **API keys, refresh tokens, access tokens and cookies** before pasting logs or config.
-        Check the [README](https://github.com/TsinHzl/kiro2cc-proxy) and `docs/troubleshooting/` first.
+        Check the [README](https://github.com/TsinHzl/kiro2cc-proxy/blob/master/README.en.md) and `docs/troubleshooting/` first.
 
   - type: checkboxes
     id: prechecks

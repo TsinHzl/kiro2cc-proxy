@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check the [README](https://github.com/TsinHzl/kiro2cc-proxy) and `docs/` first — many common questions are answered there.
+        Check the [README](https://github.com/TsinHzl/kiro2cc-proxy/blob/master/README.en.md) and `docs/` first — many common questions are answered there.
         For deployment issues, also see `docs/troubleshooting/`.
 
   - type: checkboxes
@@ -26,7 +26,7 @@ body:
       placeholder: |
         e.g. How do I use this proxy with Cline / Roo Code?
         priority vs balanced load balancing — which should I pick?
-        How do I re-enable the admin panel after leaving admin_psw empty?
+        How do I re-enable the admin panel after leaving adminPsw empty?
     validations:
       required: true
 
@@ -37,7 +37,15 @@ body:
       description: Configs, commands, docs you looked at — helps avoid duplicate suggestions.
 
   - type: textarea
-    id: context
+    id: config
     attributes:
-      label: Relevant config / logs (optional, redact secrets)
+      label: Relevant config snippet (optional, redact secrets)
+      description: Fields from config.json; remove tokens / adminPsw / proxy credentials
+      render: json
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (optional, redact secrets)
+      description: Enable debugLogs or set RUST_LOG=debug, reproduce once, then paste the key section
       render: shell

@@ -45,6 +45,10 @@ jobs:
             exit 1
           fi
 
+      - name: 校验 release notes 可生成
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 scripts/extract_release_notes.py --version "${GITHUB_REF_NAME#v}" > /dev/null
+
   build:
     needs: pre-check
     if: needs.pre-check.outputs.should_build == 'true'
@@ -138,6 +142,11 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -164,6 +173,18 @@ jobs:
           rm -rf */
           sha256sum * > checksums-sha256.txt
 
+      - name: Generate release notes
+        run: |
+          {
+            python3 scripts/extract_release_notes.py --version "${GITHUB_REF_NAME#v}"
+            echo
+            echo "## 安装"
+            echo
+            echo '- macOS（Apple Silicon / Intel）与 Windows 下载对应平台压缩包，解压后运行（macOS 如提示无执行权限，先 `chmod +x kiro2cc-proxy`），配置见 [README](${{ github.server_url }}/${{ github.repository }}#readme)'
+            echo '- Linux 推荐 Docker 部署（见 README 章节或 GHCR 镜像）'
+            echo '- 完整性校验：`sha256sum -c checksums-sha256.txt`'
+          } > release-notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -172,9 +193,4 @@ jobs:
             dist/*.zip
             dist/checksums-sha256.txt
           generate_release_notes: true
-          body: |
-            ## 安装
-
-            - macOS（Apple Silicon / Intel）与 Windows 下载对应平台压缩包，解压后运行（macOS 如提示无执行权限，先 `chmod +x kiro2cc-proxy`），配置见 [README](${{ github.server_url }}/${{ github.repository }}#readme)
-            - Linux 推荐 Docker 部署（见 README 章节或 GHCR 镜像）
-            - 完整性校验：`sha256sum -c checksums-sha256.txt`
+          body_path: release-notes.md

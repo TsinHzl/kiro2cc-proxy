@@ -1,0 +1,115 @@
+name: Bug report
+description: Request errors, stream interruptions, wrong model routing, stats mismatch, UI hang, deployment failures — report here
+title: "[Bug] "
+labels: ["type/bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please redact **API keys, refresh tokens, access tokens and cookies** before pasting logs or config.
+        Check the [README](https://github.com/TsinHzl/kiro2cc-proxy) and `docs/troubleshooting/` first.
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched [existing issues](https://github.com/TsinHzl/kiro2cc-proxy/issues?q=is%3Aissue) and found nothing similar
+          required: true
+        - label: I redacted all secrets from logs and config
+          required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and which endpoint/client triggered it.
+      placeholder: |
+        e.g. /v1/messages stream aborts halfway with a stream error;
+        usage numbers on the Admin UI don't add up...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Use Claude Code with model claude-sonnet-4-5
+        2. Send POST /v1/messages
+        3. Observe...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs actual behavior
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: Deployment
+      options:
+        - Docker
+        - Release binary
+        - Built from source (build-mac.sh / build-windows.ps1)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Proxy version
+      description: Shown in the Admin UI / changelog, or in the release file name
+      placeholder: e.g. v1.2.3
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options:
+        - Claude Code
+        - Codex CLI
+        - OpenAI SDK / other OpenAI client
+        - curl / Postman
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Requested model ID
+      placeholder: e.g. claude-sonnet-4-5 / gpt-5-codex / claude-opus-4-6-thinking
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Enable debugLogs or set RUST_LOG=debug, reproduce once, then paste the key section (redacted)
+      render: shell
+      placeholder: |
+        [usage] ...
+        [exp2] history[0] first ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant config snippet (optional)
+      description: Fields from config.json; remove tokens / adminPsw / proxy credentials
+      render: json
+    validations:
+      required: false

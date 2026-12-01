@@ -1,0 +1,115 @@
+name: Bug 报告 / 报错
+description: 请求报错、流式中断、模型映射异常、用量统计不对、UI 卡死、部署起不来……都从这里提
+title: "[Bug] "
+labels: ["type/bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。贴日志或配置时，请把 **API Key / Refresh Token / Access Token / Cookie** 打码再发。
+        排障前建议先看 [README](https://github.com/TsinHzl/kiro2cc-proxy) 与 `docs/troubleshooting/`。
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: 提交前我已确认
+      options:
+        - label: 我搜过 [已有 issues](https://github.com/TsinHzl/kiro2cc-proxy/issues?q=is%3Aissue)，没找到一样的问题
+          required: true
+        - label: 我已把日志 / 配置里的 API Key、Token、密码等敏感信息打码
+          required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 发生了什么？在哪个入口遇到的？
+      placeholder: |
+        例如：/v1/messages 流式请求进行到一半中断，客户端报 stream error；
+        Admin UI 的用量页数字对不上……
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 用 Claude Code 选择模型 claude-sonnet-4-5 发送一条请求
+        2. 请求 POST /v1/messages
+        3. 观察……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: 期望行为 vs 实际行为
+      placeholder: |
+        期望：……
+        实际：……
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: 部署方式
+      options:
+        - Docker
+        - Release 二进制
+        - 源码编译（build-mac.sh / build-windows.ps1）
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 代理版本
+      description: Admin 页面 / changelog 可见，或 release 文件名中的版本号
+      placeholder: 例如 v1.2.3
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: 客户端
+      options:
+        - Claude Code
+        - Codex CLI
+        - OpenAI SDK / 其他 OpenAI 客户端
+        - 直接 curl / Postman
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: 请求的模型 ID
+      placeholder: 例如 claude-sonnet-4-5 / gpt-5-codex / claude-opus-4-6-thinking
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志
+      description: 开启 debugLogs 或设置 RUST_LOG=debug 后复现一次，附上关键段落（注意脱敏）
+      render: shell
+      placeholder: |
+        [usage] 入库 ...
+        [exp2] history[0] first ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: config
+    attributes:
+      label: 相关配置片段（可选）
+      description: config.json 中相关字段，删除 tokens / adminPsw / 代理凭据等敏感值
+      render: json
+    validations:
+      required: false

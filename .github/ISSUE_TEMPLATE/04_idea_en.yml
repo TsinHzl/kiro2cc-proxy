@@ -1,0 +1,59 @@
+name: Idea / enhancement
+description: New features, optimizations, "it would be great if..."
+title: "[Idea] "
+labels: ["type/enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A one-liner is fine — feel free to drop the idea even if it's not fully thought through.
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched [existing issues](https://github.com/TsinHzl/kiro2cc-proxy/issues?q=is%3Aissue) and found nothing similar
+          required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      placeholder: |
+        e.g. filter /v1/models by API key;
+        show per-account balance trends in the Admin UI...
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Problem it solves / use case (optional)
+      placeholder: How you work today, what feels awkward, what would change with this feature.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area does this roughly touch? (pick one; "Not sure" is fine)
+      options:
+        - Protocol conversion (Anthropic / OpenAI)
+        - Model mapping / thinking config
+        - Account pool / scheduling / rate limiting
+        - Prompt cache / usage stats
+        - Admin UI / User UI
+        - Deployment / build / CI
+        - Not sure
+    validations:
+      required: false
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: How important is this to you?
+      options:
+        - Nice to have
+        - Needed, affects daily use
+        - Really want it, current pain point
+    validations:
+      required: false

@@ -1,0 +1,43 @@
+name: 使用问题 / 提问
+description: 配置疑问、对接客户端的方法、部署问题、文档没看明白……
+title: "[Question] "
+labels: ["type/question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提问前可以先翻一下 [README](https://github.com/TsinHzl/kiro2cc-proxy) 和 `docs/`，很多常见问题已有答案。
+        部署类问题也可以看看 `docs/troubleshooting/` 与 `docs/部署指南_*.md`。
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: 提交前我已确认
+      options:
+        - label: 我看过 README 和 `docs/` 相关章节，没找到答案
+          required: true
+        - label: 我搜过 [已有 issues](https://github.com/TsinHzl/kiro2cc-proxy/issues?q=is%3Aissue)，没找到相关讨论
+          required: true
+
+  - type: textarea
+    id: question
+    attributes:
+      label: 我想问什么？
+      placeholder: |
+        例如：怎么把代理接到 Cline / Roo Code？
+        priority 和 balanced 两种负载均衡怎么选？
+        admin_psw 留空后如何重新开启管理后台？
+    validations:
+      required: true
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: 已经尝试过什么？（可选）
+      description: 试过的配置、命令、看过的文档，避免重复建议。
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 相关配置 / 日志（可选，注意脱敏）
+      render: shell

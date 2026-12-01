@@ -1,0 +1,59 @@
+name: 想法 / 增强建议
+description: 新功能、优化建议、"如果能这样就更好了"
+title: "[Idea] "
+labels: ["type/enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        随手记下来就行，哪怕只是一句话的方向，也欢迎提。
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: 提交前我已确认
+      options:
+        - label: 我搜过 [已有 issues](https://github.com/TsinHzl/kiro2cc-proxy/issues?q=is%3Aissue)，没看到类似的想法
+          required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: 我的想法
+      placeholder: |
+        例如：希望 /v1/models 支持按 API Key 过滤；
+        希望 Admin UI 能按账号看余额变化曲线……
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: 想解决什么问题 / 用在什么场景？（可选）
+      placeholder: 现在是怎么用的，哪里别扭，加上这个之后会变成什么样。
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 大概涉及哪一块？（随手选，不确定就选"不确定"）
+      options:
+        - 协议转换（Anthropic / OpenAI）
+        - 模型映射 / thinking 配置
+        - 账号池 / 调度 / 限流
+        - Prompt Cache / 用量统计
+        - Admin UI / User UI
+        - 部署 / 构建 / CI
+        - 不确定
+    validations:
+      required: false
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 对你的重要程度
+      options:
+        - 顺手提一下，有就更好
+        - 挺需要的，影响日常使用
+        - 强烈想要，目前是明显痛点
+    validations:
+      required: false

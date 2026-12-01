@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 先翻一下 README 与 docs
+    url: https://github.com/TsinHzl/kiro2cc-proxy
+    about: 部署、配置、模型映射、API 用法在 README 与 docs/ 里大多能找到答案。
+  - name: 安全漏洞私密披露
+    url: https://github.com/TsinHzl/kiro2cc-proxy/security/advisories/new
+    about: 发现安全问题请走 GitHub Security Advisory，不要在公开 issue 中提交。

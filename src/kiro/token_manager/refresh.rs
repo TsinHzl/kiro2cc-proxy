@@ -234,7 +234,6 @@ async fn refresh_social_token(
         )
         .header("Accept-Encoding", "gzip, compress, deflate, br")
         .header("host", &refresh_domain)
-        .header("Connection", "close")
         .json(&body)
         .send()
         .await?;
@@ -626,7 +625,6 @@ async fn send_usage_limits_request(
         .timeout(std::time::Duration::from_secs(KIRO_HTTP_SHORT_TIMEOUT_SECS))
         .header("host", host)
         .header("Authorization", format!("Bearer {}", effective_token))
-        .header("Connection", "close")
         .send()
         .await?;
 

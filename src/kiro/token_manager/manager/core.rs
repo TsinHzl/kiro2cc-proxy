@@ -225,12 +225,24 @@ impl MultiTokenManager {
         if let Some(client) = cache.get(&key) {
             return Ok(client.clone());
         }
-        if cache.len() >= HTTP_CLIENT_CACHE_MAX_ENTRIES {
-            cache.clear();
-        }
         let client = build_client(proxy, KIRO_HTTP_SHORT_TIMEOUT_SECS, self.config.tls_backend)?;
+        if cache.len() >= HTTP_CLIENT_CACHE_MAX_ENTRIES
+            && let Some(evict) = cache.keys().next().cloned()
+        {
+            cache.remove(&evict);
+        }
         cache.insert(key, client.clone());
         Ok(client)
+    }
+
+    /// 使用按有效代理复用的控制面 HTTP Client 刷新指定账号的 Token。
+    pub(crate) async fn refresh_with_cached_client(
+        &self,
+        credentials: &KiroCredentials,
+    ) -> anyhow::Result<KiroCredentials> {
+        let proxy = credentials.effective_proxy(self.proxy.as_ref());
+        let client = self.http_client_for(proxy.as_ref())?;
+        refresh_token_with_client(credentials, &self.config, &client).await
     }
 
     /// 全局 kiro-cli 请求形态开关的当前值（运行时热切换后的值）
@@ -877,14 +889,8 @@ impl MultiTokenManager {
                     current_creds
                 } else {
                     // 确实需要刷新
-                    let effective_proxy = current_creds.effective_proxy(self.proxy.as_ref());
                     let refresh_started = Instant::now();
-                    let refresh_result = match self.http_client_for(effective_proxy.as_ref()) {
-                        Ok(client) => {
-                            refresh_token_with_client(&current_creds, &self.config, &client).await
-                        }
-                        Err(e) => Err(e),
-                    };
+                    let refresh_result = self.refresh_with_cached_client(&current_creds).await;
                     let refreshed_creds = match refresh_result {
                         Ok(creds) => {
                             tracing::info!(

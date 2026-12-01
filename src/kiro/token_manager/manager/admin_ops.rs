@@ -5,8 +5,8 @@ use super::super::entry::{CredentialEntry, DisabledReason};
 use super::super::refresh::{
     UsageLimitsUnsupportedError, get_usage_limits, get_usage_limits_without_profile_arn,
     is_token_expired, is_token_expiring_soon, is_transient_usage_limits_error,
-    list_available_models, list_available_profiles, pick_profile_arn, refresh_token_with_client,
-    sha256_hex, validate_refresh_token,
+    list_available_models, list_available_profiles, pick_profile_arn, sha256_hex,
+    validate_refresh_token,
 };
 use super::super::types::{
     CredentialEntrySnapshot, ManagerSnapshot, MultiTokenManager, TOKEN_REFRESH_COOLDOWN,
@@ -450,10 +450,7 @@ impl MultiTokenManager {
                         .clone()
                         .ok_or_else(|| anyhow::anyhow!("冷却期内无 access_token"))?
                 } else {
-                    let effective_proxy = current_creds.effective_proxy(self.proxy.as_ref());
-                    let client = self.http_client_for(effective_proxy.as_ref())?;
-                    let refreshed_creds =
-                        refresh_token_with_client(&current_creds, &self.config, &client).await?;
+                    let refreshed_creds = self.refresh_with_cached_client(&current_creds).await?;
                     let committed_creds = self.commit_refreshed_credentials_if_identity_matches(
                         id,
                         &current_creds,
@@ -643,8 +640,12 @@ impl MultiTokenManager {
 
         let region = credentials.effective_api_region(&self.config);
         let proxy = credentials.effective_proxy(self.proxy.as_ref());
-        let Ok(client) = self.http_client_for(proxy.as_ref()) else {
-            return None;
+        let client = match self.http_client_for(proxy.as_ref()) {
+            Ok(client) => client,
+            Err(e) => {
+                tracing::warn!("构建控制面 HTTP Client 失败，跳过 profileArn 发现: {}", e);
+                return None;
+            }
         };
         for t in tokens {
             match list_available_profiles(credentials, &self.config, t, &client).await {
@@ -725,10 +726,7 @@ impl MultiTokenManager {
         }
 
         // 3. 尝试刷新 Token 验证账号有效性
-        let effective_proxy = new_cred.effective_proxy(self.proxy.as_ref());
-        let client = self.http_client_for(effective_proxy.as_ref())?;
-        let mut validated_cred =
-            refresh_token_with_client(&new_cred, &self.config, &client).await?;
+        let mut validated_cred = self.refresh_with_cached_client(&new_cred).await?;
 
         // 4. 分配新 ID
         //
@@ -862,9 +860,7 @@ impl MultiTokenManager {
         let needs_revalidation = Self::update_requires_revalidation(&update, &temp_cred);
 
         if needs_revalidation {
-            let effective_proxy = temp_cred.effective_proxy(self.proxy.as_ref());
-            let client = self.http_client_for(effective_proxy.as_ref())?;
-            let validated = refresh_token_with_client(&temp_cred, &self.config, &client).await?;
+            let validated = self.refresh_with_cached_client(&temp_cred).await?;
 
             // 更新账号（保留验证后的 access_token 和 expires_at）
             let mut entries = self.entries.lock();

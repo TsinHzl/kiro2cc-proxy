@@ -713,15 +713,13 @@ mod tests {
         assert_eq!(headers.get("host").unwrap(), "q.us-east-1.amazonaws.com");
     }
 
-    fn ide_identity_headers(
-        ide_identity: bool,
+    fn build_test_headers(
         auth_method: Option<&str>,
         attempt: usize,
         invocation_id: Option<&str>,
     ) -> reqwest::header::HeaderMap {
         let mut config = Config::default();
         config.region = "us-east-1".to_string();
-        config.ide_identity = ide_identity;
         let mut creds = KiroCredentials::default();
         creds.id = Some(7);
         creds.refresh_token = Some("a".repeat(150));
@@ -740,8 +738,8 @@ mod tests {
     }
 
     #[test]
-    fn test_ide_identity_off_keeps_legacy_headers() {
-        let headers = ide_identity_headers(false, Some("idc"), 0, None);
+    fn test_default_headers_keep_legacy_format() {
+        let headers = build_test_headers(Some("idc"), 0, None);
         let ua = headers.get("user-agent").unwrap().to_str().unwrap();
         assert!(ua.contains("api/codewhispererstreaming#1.0.27 m/E"));
         assert!(!ua.contains("kiroruntime"));
@@ -751,56 +749,24 @@ mod tests {
     }
 
     #[test]
-    fn test_ide_identity_on_sets_ide_headers() {
-        let headers = ide_identity_headers(true, Some("social"), 0, None);
-        let ua = headers.get("user-agent").unwrap().to_str().unwrap();
-        assert!(ua.contains("api/kiroruntime#1.0.0 m/N"));
-        assert!(ua.contains("KAS/0.66.89 acp-client/kiro-ide"));
-        let amz_ua = headers.get("x-amz-user-agent").unwrap().to_str().unwrap();
-        assert!(amz_ua.starts_with("aws-sdk-js/1.0.0 KiroIDE-"));
-        assert_eq!(
-            headers.get("x-amzn-kiro-client-attribution").unwrap(),
-            "kiro-ide"
-        );
-        assert_eq!(headers.get("x-amzn-kiro-attempt").unwrap(), "1;max=3");
-        assert_eq!(headers.get("amz-sdk-request").unwrap(), "attempt=1; max=3");
-        assert!(headers.get("TokenType").is_none());
-    }
-
-    #[test]
-    fn test_ide_identity_on_clamps_attempt_to_max() {
-        let headers = ide_identity_headers(true, Some("social"), 7, None);
-        assert_eq!(headers.get("x-amzn-kiro-attempt").unwrap(), "3;max=3");
-        assert_eq!(headers.get("amz-sdk-request").unwrap(), "attempt=3; max=3");
-    }
-
-    #[test]
-    fn test_ide_identity_on_sets_sso_oidc_for_idc() {
-        let headers = ide_identity_headers(true, Some("idc"), 0, None);
-        assert_eq!(headers.get("TokenType").unwrap(), "SSO_OIDC");
-        let headers = ide_identity_headers(true, Some("builder-id"), 0, None);
-        assert_eq!(headers.get("TokenType").unwrap(), "SSO_OIDC");
-    }
-
-    #[test]
-    fn test_ide_identity_keeps_external_idp_token_type() {
-        let headers = ide_identity_headers(true, Some("external_idp"), 0, None);
+    fn test_external_idp_token_type() {
+        let headers = build_test_headers(Some("external_idp"), 0, None);
         assert_eq!(headers.get("TokenType").unwrap(), "EXTERNAL_IDP");
     }
 
     #[test]
     fn test_invocation_id_reused_when_provided() {
         let id = "11111111-2222-4333-8444-555555555555";
-        let a = ide_identity_headers(true, Some("idc"), 0, Some(id));
-        let b = ide_identity_headers(true, Some("idc"), 1, Some(id));
+        let a = build_test_headers(Some("idc"), 0, Some(id));
+        let b = build_test_headers(Some("idc"), 1, Some(id));
         assert_eq!(a.get("amz-sdk-invocation-id").unwrap(), id);
         assert_eq!(b.get("amz-sdk-invocation-id").unwrap(), id);
     }
 
     #[test]
     fn test_invocation_id_random_when_absent() {
-        let a = ide_identity_headers(false, None, 0, None);
-        let b = ide_identity_headers(false, None, 0, None);
+        let a = build_test_headers(None, 0, None);
+        let b = build_test_headers(None, 0, None);
         assert_ne!(
             a.get("amz-sdk-invocation-id").unwrap(),
             b.get("amz-sdk-invocation-id").unwrap()
@@ -865,8 +831,8 @@ mod tests {
     }
 
     #[test]
-    fn test_ide_identity_off_does_not_clamp_attempt() {
-        let headers = ide_identity_headers(false, None, 7, None);
+    fn test_non_cli_does_not_clamp_attempt() {
+        let headers = build_test_headers(None, 7, None);
         assert_eq!(headers.get("amz-sdk-request").unwrap(), "attempt=8; max=3");
         assert!(headers.get("x-amzn-kiro-attempt").is_none());
     }
@@ -1070,7 +1036,6 @@ mod tests {
         let mut config = Config::default();
         config.region = "us-east-1".to_string();
         config.kiro_version = "0.8.0".to_string();
-        config.ide_identity = true; // cli 优先：IDE 专属头不应出现
         let creds = cli_cred();
         let provider = create_test_provider(config, creds.clone());
         let ctx = CallContext {

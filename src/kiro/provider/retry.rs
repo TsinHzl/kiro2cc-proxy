@@ -87,8 +87,7 @@ impl KiroProvider {
         let continuation_id = Self::extract_continuation_id_from_request(request_body);
         // 本次请求内已限流的账号：重试时避开，但不销毁 sticky 绑定
         let mut throttled_in_request: Vec<u64> = Vec::new();
-        // ideIdentity / cliProtocol：同一请求的所有尝试共用一个 invocation-id，尝试序号按账号分别计数
-        let ide_identity = self.token_manager.config().ide_identity;
+        // cliProtocol：同一请求的所有尝试共用一个 invocation-id，尝试序号按账号分别计数
         let invocation_id = Uuid::new_v4().to_string();
         let mut cred_attempts: HashMap<u64, usize> = HashMap::new();
 
@@ -196,7 +195,7 @@ impl KiroProvider {
                 thinking_adaptive_requested,
             );
             let cred_attempt = next_cred_attempt(&mut cred_attempts, ctx.id);
-            let sdk_semantics = ide_identity || ctx.credentials.cli_protocol;
+            let sdk_semantics = ctx.credentials.cli_protocol;
             let headers = match self.build_headers(
                 &ctx,
                 &effective_body,

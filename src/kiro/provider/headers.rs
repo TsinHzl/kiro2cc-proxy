@@ -11,9 +11,6 @@ use super::core::{KiroProvider, MAX_RETRIES_PER_CREDENTIAL};
 const KIRO_AWS_SDK_JS_VERSION: &str = "1.0.27";
 const AWS_SDK_UA_PROTOCOL_VERSION: &str = "2.1";
 const CODEWHISPERER_STREAMING_API_VERSION: &str = "1.0.27";
-const IDE_AWS_SDK_JS_VERSION: &str = "1.0.0";
-const IDE_RUNTIME_API_VERSION: &str = "1.0.0";
-const IDE_AGENT_SUFFIX: &str = "KAS/0.66.89 acp-client/kiro-ide";
 /// kiro-cli 形态 UA 公共前缀。api 版本取自 kiro-cli 2.37.1 二进制；aws-sdk-rust / rustc 版本未核对
 const CLI_SDK_UA: &str =
     "aws-sdk-rust/1.3.15 ua/2.1 api/codewhispererstreaming/0.1.19636 os/macos lang/rust/1.92.0";
@@ -42,32 +39,13 @@ impl KiroProvider {
         let os_name = &config.system_version;
         let node_version = &config.node_version;
 
-        // 账号级 cli 形态优先于全局 ideIdentity：两者身份互斥，不混发 IDE 专属头
         let cli = ctx.credentials.cli_protocol;
-        let ide_identity = config.ide_identity && !cli;
         let (x_amz_user_agent, user_agent) = if cli {
             (
                 format!("{} m/F {}", CLI_SDK_UA, CLI_APP_SUFFIX),
                 format!(
                     "{} md/appVersion-{} {}",
                     CLI_SDK_UA, CLI_APP_VERSION, CLI_APP_SUFFIX
-                ),
-            )
-        } else if ide_identity {
-            let tail = format!(
-                "KiroIDE-{}-{}-{}",
-                kiro_version, machine_id, IDE_AGENT_SUFFIX
-            );
-            (
-                format!("aws-sdk-js/{} {}", IDE_AWS_SDK_JS_VERSION, tail),
-                format!(
-                    "aws-sdk-js/{} ua/{} os/{} lang/js md/nodejs#{} api/kiroruntime#{} m/N {}",
-                    IDE_AWS_SDK_JS_VERSION,
-                    AWS_SDK_UA_PROTOCOL_VERSION,
-                    os_name,
-                    node_version,
-                    IDE_RUNTIME_API_VERSION,
-                    tail
                 ),
             )
         } else {
@@ -88,8 +66,8 @@ impl KiroProvider {
                 ),
             )
         };
-        // IDE 身份与 kiro-cli 形态都按 SDK 语义：attempt 按账号计数，不超过 max
-        let sdk_attempt = if ide_identity || cli {
+        // kiro-cli 形态按 SDK 语义：attempt 按账号计数，不超过 max
+        let sdk_attempt = if cli {
             attempt.min(MAX_RETRIES_PER_CREDENTIAL - 1)
         } else {
             attempt
@@ -146,21 +124,6 @@ impl KiroProvider {
             ))
             .unwrap(),
         );
-        if ide_identity {
-            headers.insert(
-                "x-amzn-kiro-client-attribution",
-                HeaderValue::from_static("kiro-ide"),
-            );
-            headers.insert(
-                "x-amzn-kiro-attempt",
-                HeaderValue::from_str(&format!(
-                    "{};max={}",
-                    sdk_attempt + 1,
-                    MAX_RETRIES_PER_CREDENTIAL
-                ))
-                .unwrap(),
-            );
-        }
         headers.insert(
             AUTHORIZATION,
             HeaderValue::from_str(&format!("Bearer {}", ctx.token)).unwrap(),
@@ -184,8 +147,6 @@ impl KiroProvider {
             .is_some_and(|m| m.eq_ignore_ascii_case("external_idp"));
         if external_idp {
             headers.insert("TokenType", HeaderValue::from_static("EXTERNAL_IDP"));
-        } else if ide_identity && ctx.credentials.is_idc() {
-            headers.insert("TokenType", HeaderValue::from_static("SSO_OIDC"));
         }
 
         Ok(headers)

@@ -71,16 +71,10 @@ pub fn build_release_notes() -> Vec<ReleaseNote> {
         ReleaseNote {
             version: "3.6.3".to_string(),
             is_latest: false,
-            groups: vec![
-                feat_group(vec![Bilingual::new(
-                    "新增实验性配置 ideIdentity（默认关闭，重启生效）：开启后请求头对齐 Kiro IDE 1.4.121，用于排查 Student 等账号被按客户端身份限流的 429",
-                    "Added the experimental ideIdentity setting (off by default, restart required): when enabled, request headers match Kiro IDE 1.4.121, to help diagnose 429 errors on accounts such as Student plans that are rate limited by client identity",
-                )]),
-                fix_group(vec![Bilingual::new(
-                    "修复重试次数把已禁用账号算进账号池的问题：只启用 1 个账号时不再按 9 次重试",
-                    "Fixed retry budgeting counting disabled accounts in the pool: with a single enabled account, requests no longer retry up to 9 times",
-                )]),
-            ],
+            groups: vec![fix_group(vec![Bilingual::new(
+                "修复重试次数把已禁用账号算进账号池的问题：只启用 1 个账号时不再按 9 次重试",
+                "Fixed retry budgeting counting disabled accounts in the pool: with a single enabled account, requests no longer retry up to 9 times",
+            )])],
         },
         ReleaseNote {
             version: "3.6.2".to_string(),

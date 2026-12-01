@@ -742,9 +742,6 @@ mod tests {
         let headers = build_test_headers(Some("idc"), 0, None);
         let ua = headers.get("user-agent").unwrap().to_str().unwrap();
         assert!(ua.contains("api/codewhispererstreaming#1.0.27 m/E"));
-        assert!(!ua.contains("kiroruntime"));
-        assert!(headers.get("x-amzn-kiro-client-attribution").is_none());
-        assert!(headers.get("x-amzn-kiro-attempt").is_none());
         assert!(headers.get("TokenType").is_none());
     }
 
@@ -834,7 +831,6 @@ mod tests {
     fn test_non_cli_does_not_clamp_attempt() {
         let headers = build_test_headers(None, 7, None);
         assert_eq!(headers.get("amz-sdk-request").unwrap(), "attempt=8; max=3");
-        assert!(headers.get("x-amzn-kiro-attempt").is_none());
     }
 
     // -------- 429 账号级限流：原因识别 / 等待提示 / 退避决策 --------

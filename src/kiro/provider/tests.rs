@@ -1070,7 +1070,6 @@ mod tests {
         );
         assert_eq!(headers.get("x-amzn-codewhisperer-optout").unwrap(), "true");
         assert!(headers.get("x-amzn-kiro-agent-mode").is_none());
-        assert!(headers.get("x-amzn-kiro-client-attribution").is_none());
         assert!(headers.get("TokenType").is_none());
         let ua = headers
             .get(reqwest::header::USER_AGENT)

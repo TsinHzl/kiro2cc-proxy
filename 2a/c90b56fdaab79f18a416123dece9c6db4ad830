@@ -1,0 +1,21 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "2ac90b56fdaab79f18a416123dece9c6db4ad830",
+  "prompts": {
+    "6d77dfa4d75f3f79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b1b47e17-93dd-4290-8486-2dea2eaf17ec",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 165,
+      "total_deletions": 0,
+      "accepted_lines": 165,
+      "overriden_lines": 0
+    }
+  }
+}

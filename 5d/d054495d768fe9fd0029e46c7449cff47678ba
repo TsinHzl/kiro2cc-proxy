@@ -1,0 +1,27 @@
+src/kiro/provider/retry.rs
+  7b87e56b4978e3e7 90,198
+src/kiro/provider/headers.rs
+  7b87e56b4978e3e7 69-70
+src/kiro/provider/tests.rs
+  7b87e56b4978e3e7 716,741-742,752-753,760-761,768-769,834-835
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "5dd054495d768fe9fd0029e46c7449cff47678ba",
+  "prompts": {
+    "7b87e56b4978e3e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85fcfd2e-44af-4180-bdf8-5167048a31a5",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 15,
+      "total_deletions": 114,
+      "accepted_lines": 15,
+      "overriden_lines": 0
+    }
+  }
+}

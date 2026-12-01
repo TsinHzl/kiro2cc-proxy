@@ -1,0 +1,57 @@
+src/kiro/provider/tests.rs
+  7b87e56b4978e3e7 59,160,231,240,269,284,296,314,330,348,360,368-369,394-395,411-412,431-432,456-461,474,492-497,503-508,517,696,725,752,983,993,1017,1036,1040,1050,1060,1094
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  7b87e56b4978e3e7 29-30,320-338
+src/kiro/token_manager/tests/multi.rs
+  7b87e56b4978e3e7 21-26,28-43
+src/kiro/token_manager/manager/core.rs
+  7b87e56b4978e3e7 157,178,213-223
+src/kiro/provider/core.rs
+  7b87e56b4978e3e7 195-197
+src/model/config.rs
+  7b87e56b4978e3e7 262-270,382,692-702
+src/kiro/provider/headers.rs
+  7b87e56b4978e3e7 33
+web-ui/admin-ui/src/api/credentials.ts
+  7b87e56b4978e3e7 217-228
+src/admin/handlers.rs
+  7b87e56b4978e3e7 423-466,829-848
+src/kiro/provider/errors.rs
+  7b87e56b4978e3e7 242,252-256,263,312,319
+web-ui/admin-ui/src/components/account-row.tsx
+  7b87e56b4978e3e7 6
+src/kiro/model/credentials/tests.rs
+  7b87e56b4978e3e7 720,723-726
+src/kiro/token_manager/types.rs
+  7b87e56b4978e3e7 144-145
+src/admin/types.rs
+  7b87e56b4978e3e7 639-654
+src/admin/service.rs
+  7b87e56b4978e3e7 528-537
+src/kiro/provider/retry.rs
+  7b87e56b4978e3e7 191-193,198,204,206-207
+web-ui/admin-ui/src/components/settings-panel.tsx
+  7b87e56b4978e3e7 17,197-198,372-384
+src/admin/router.rs
+  7b87e56b4978e3e7 28,32,114-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4ec9eba1fa89d09907c0ac360771cfbceb5ca55b",
+  "prompts": {
+    "7b87e56b4978e3e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "85fcfd2e-44af-4180-bdf8-5167048a31a5",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 305,
+      "total_deletions": 167,
+      "accepted_lines": 285,
+      "overriden_lines": 1
+    }
+  }
+}

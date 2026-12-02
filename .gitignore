@@ -6,7 +6,6 @@
 /test.json
 /web-ui/admin-ui/node_modules/
 /web-ui/admin-ui/dist/
-/web-ui/admin-ui/pnpm-lock.yaml
 /web-ui/admin-ui/package-lock.json
 /web-ui/admin-ui/tsconfig.tsbuildinfo
 /credentials.*

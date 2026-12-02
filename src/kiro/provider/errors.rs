@@ -215,6 +215,13 @@ impl KiroProvider {
             .is_some_and(|v| v == "MONTHLY_REQUEST_COUNT")
     }
 
+    /// 额度耗尽响应判定：IDE 形态上游返回 402；kiro-cli 形态（cliProtocol）按 AWS JSON RPC
+    /// 返回 400 + ServiceQuotaExceededException。400 必须先于 profileArn 等 400 分支判定，
+    /// body 校验保证不误伤其他 400。
+    pub(crate) fn is_quota_exhausted_response(status: u16, body: &str) -> bool {
+        matches!(status, 400 | 402) && Self::is_monthly_request_limit(body)
+    }
+
     /// 检测数据面 400 是否为"账号缺少 profileArn"类错误。
     ///
     /// 企业 IdC 账号必须携带 profileArn，缺失时上游返回

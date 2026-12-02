@@ -26,7 +26,7 @@ impl KiroProvider {
     /// 支持多账号故障转移：
     /// - 400 Bad Request: 直接返回错误，不计入账号失败
     /// - 401/403: 视为账号/权限问题，计入失败次数并允许故障转移
-    /// - 402 MONTHLY_REQUEST_COUNT: 视为额度用尽，禁用账号并切换
+    /// - 402/400 MONTHLY_REQUEST_COUNT: 视为额度用尽，禁用账号并切换
     /// - 429/5xx/网络等瞬态错误: 重试但不禁用或切换账号（避免误把所有账号锁死）
     ///
     /// # Arguments
@@ -187,8 +187,8 @@ impl KiroProvider {
             // 失败响应
             let body = response.text().await.unwrap_or_default();
 
-            // 402 额度用尽
-            if status.as_u16() == 402 && Self::is_monthly_request_limit(&body) {
+            // 402（IDE 形态）/ 400（cliProtocol 形态）额度用尽
+            if Self::is_quota_exhausted_response(status.as_u16(), &body) {
                 let has_available = self.token_manager.report_quota_exhausted(ctx.id);
                 if !has_available {
                     // 全局无可用账号：必须走 describe_unavailable 产出带

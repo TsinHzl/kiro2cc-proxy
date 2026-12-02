@@ -271,7 +271,7 @@ impl MultiTokenManager {
 
     /// 报告指定账号额度已用尽
     ///
-    /// 用于处理 402 Payment Required 且 reason 为 `MONTHLY_REQUEST_COUNT` 的场景：
+    /// 用于处理 402（IDE 形态）/ 400（cliProtocol 形态）且 reason 为 `MONTHLY_REQUEST_COUNT` 的场景：
     /// - 立即禁用该账号（不等待连续失败阈值）
     /// - 切换到下一个可用账号继续重试
     /// - 返回是否还有可用账号

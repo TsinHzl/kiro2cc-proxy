@@ -107,6 +107,25 @@ mod tests {
     }
 
     #[test]
+    fn test_is_quota_exhausted_response_400_nested_reason() {
+        let body = r#"{"error":{"reason":"MONTHLY_REQUEST_COUNT"}}"#;
+        assert!(KiroProvider::is_quota_exhausted_response(400, body));
+    }
+
+    #[test]
+    fn test_is_quota_exhausted_response_400_rejects_bare_substring() {
+        // 400 不接受裸子串（如上游回显请求片段），避免误禁账号
+        assert!(!KiroProvider::is_quota_exhausted_response(
+            400,
+            r#"{"message":"bad field MONTHLY_REQUEST_COUNT in request"}"#
+        ));
+        assert!(!KiroProvider::is_quota_exhausted_response(
+            400,
+            "plain text MONTHLY_REQUEST_COUNT"
+        ));
+    }
+
+    #[test]
     fn test_is_quota_exhausted_response_rejects_other_400() {
         assert!(!KiroProvider::is_quota_exhausted_response(
             400,

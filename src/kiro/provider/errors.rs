@@ -193,10 +193,11 @@ impl KiroProvider {
     }
 
     pub(crate) fn is_monthly_request_limit(body: &str) -> bool {
-        if body.contains("MONTHLY_REQUEST_COUNT") {
-            return true;
-        }
+        body.contains("MONTHLY_REQUEST_COUNT") || Self::has_monthly_request_reason(body)
+    }
 
+    /// body 为 JSON 且 `reason` / `error.reason` 等于 MONTHLY_REQUEST_COUNT（不接受裸子串）
+    fn has_monthly_request_reason(body: &str) -> bool {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
             return false;
         };
@@ -217,9 +218,13 @@ impl KiroProvider {
 
     /// 额度耗尽响应判定：IDE 形态上游返回 402；kiro-cli 形态（cliProtocol）按 AWS JSON RPC
     /// 返回 400 + ServiceQuotaExceededException。400 必须先于 profileArn 等 400 分支判定，
-    /// body 校验保证不误伤其他 400。
+    /// 且只认结构化 reason：裸子串可能来自上游回显的请求片段，误判会禁用账号至下个自然月。
     pub(crate) fn is_quota_exhausted_response(status: u16, body: &str) -> bool {
-        matches!(status, 400 | 402) && Self::is_monthly_request_limit(body)
+        match status {
+            402 => Self::is_monthly_request_limit(body),
+            400 => Self::has_monthly_request_reason(body),
+            _ => false,
+        }
     }
 
     /// 检测数据面 400 是否为"账号缺少 profileArn"类错误。

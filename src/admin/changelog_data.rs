@@ -69,6 +69,30 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.4".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![Bilingual::new(
+                    "cliProtocol 改为设置页全局开关，默认开启",
+                    "cliProtocol is now a global switch on the settings page, enabled by default",
+                )]),
+                improve_group(vec![Bilingual::new(
+                    "复用控制面 HTTP Client，消除 h2 GoAway 断链；收敛 DEBUG 日志范围并拆分前端 chunk",
+                    "Reused the control-plane HTTP client to eliminate h2 GoAway disconnects, narrowed DEBUG logging, and split frontend chunks",
+                )]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "注册根路径 /，消除 HEAD / 探活 404",
+                        "Registered the root path / to remove 404 on HEAD / health probes",
+                    ),
+                    Bilingual::new(
+                        "Release 从 changelog_data 生成版本改动点，并加固解析器与发布校验",
+                        "Release notes are now generated from changelog_data, with a hardened parser and publish checks",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.3".to_string(),
             is_latest: false,
             groups: vec![fix_group(vec![Bilingual::new(

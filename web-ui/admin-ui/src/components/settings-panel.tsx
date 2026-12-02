@@ -206,13 +206,12 @@ export function SettingsPanel({
   const [editingAdminPsw, setEditingAdminPsw] = useState(false)
   const { data: runtimeConfigData, isError: isRuntimeConfigError, isLoading: isLoadingRuntimeConfig } = useRuntimeConfig()
   const { mutate: setRuntimeConfigMut, isPending: isSettingRuntimeConfig } = useSetRuntimeConfig()
-  const [runtimeDraft, setRuntimeDraft] = useState<{ maxRpm: string; chunkLines: string; port: string; proxyUrl: string }>({
-    maxRpm: '',
+  const [runtimeDraft, setRuntimeDraft] = useState<{ chunkLines: string; port: string; proxyUrl: string }>({
     chunkLines: '',
     port: '',
     proxyUrl: '',
   })
-  const [editingRuntime, setEditingRuntime] = useState<'maxRpm' | 'chunkLines' | 'port' | 'proxyUrl' | null>(null)
+  const [editingRuntime, setEditingRuntime] = useState<'chunkLines' | 'port' | 'proxyUrl' | null>(null)
   // dump 文件浏览弹窗开关；弹窗关闭时列表查询不下发请求
   const [dumpFilesOpen, setDumpFilesOpen] = useState(false)
 
@@ -249,15 +248,13 @@ export function SettingsPanel({
     )
   }
 
-  const saveRuntimeField = (field: 'maxRpm' | 'chunkLines' | 'port' | 'proxyUrl') => {
+  const saveRuntimeField = (field: 'chunkLines' | 'port' | 'proxyUrl') => {
     const payload: {
-      maxRpmPerCredential?: number
       writeChunkingMaxLines?: number
       port?: number
       proxyUrl?: string
     } = {}
-    if (field === 'maxRpm') payload.maxRpmPerCredential = Number(runtimeDraft.maxRpm)
-    else if (field === 'chunkLines') payload.writeChunkingMaxLines = Number(runtimeDraft.chunkLines)
+    if (field === 'chunkLines') payload.writeChunkingMaxLines = Number(runtimeDraft.chunkLines)
     else if (field === 'port') payload.port = Number(runtimeDraft.port)
     else payload.proxyUrl = runtimeDraft.proxyUrl.trim()
 
@@ -270,9 +267,8 @@ export function SettingsPanel({
     })
   }
 
-  const startEditRuntime = (field: 'maxRpm' | 'chunkLines' | 'port' | 'proxyUrl') => {
-    if (field === 'maxRpm') setRuntimeDraft((d) => ({ ...d, maxRpm: String(runtimeConfigData?.maxRpmPerCredential ?? '') }))
-    else if (field === 'chunkLines') setRuntimeDraft((d) => ({ ...d, chunkLines: String(runtimeConfigData?.writeChunkingMaxLines ?? '') }))
+  const startEditRuntime = (field: 'chunkLines' | 'port' | 'proxyUrl') => {
+    if (field === 'chunkLines') setRuntimeDraft((d) => ({ ...d, chunkLines: String(runtimeConfigData?.writeChunkingMaxLines ?? '') }))
     else if (field === 'port') setRuntimeDraft((d) => ({ ...d, port: String(runtimeConfigData?.port ?? '') }))
     else setRuntimeDraft((d) => ({ ...d, proxyUrl: runtimeConfigData?.proxyUrl ?? '' }))
     setEditingRuntime(field)
@@ -280,14 +276,10 @@ export function SettingsPanel({
 
   const cancelEditRuntime = () => {
     setEditingRuntime(null)
-    setRuntimeDraft({ maxRpm: '', chunkLines: '', port: '', proxyUrl: '' })
+    setRuntimeDraft({ chunkLines: '', port: '', proxyUrl: '' })
   }
 
-  const runtimeCanSave = (field: 'maxRpm' | 'chunkLines' | 'port' | 'proxyUrl') => {
-    if (field === 'maxRpm') {
-      // 与后端 Option<u32> 对齐：非负整数且 ≤ 4294967295
-      return /^\d+$/.test(runtimeDraft.maxRpm) && Number(runtimeDraft.maxRpm) <= 4294967295
-    }
+  const runtimeCanSave = (field: 'chunkLines' | 'port' | 'proxyUrl') => {
     if (field === 'chunkLines') {
       // 与后端 Option<u32> 对齐：非负整数且 ≤ 4294967295（0 = 不追加约束）
       return /^\d+$/.test(runtimeDraft.chunkLines) && Number(runtimeDraft.chunkLines) <= 4294967295
@@ -300,7 +292,7 @@ export function SettingsPanel({
 
   /** 运行时配置行共用的编辑态控件（Input + 保存/取消按钮） */
   const runtimeEditor = (
-    field: 'maxRpm' | 'chunkLines' | 'port' | 'proxyUrl',
+    field: 'chunkLines' | 'port' | 'proxyUrl',
     value: string,
     onChange: (v: string) => void,
     inputType: 'text' | 'number',
@@ -310,19 +302,17 @@ export function SettingsPanel({
       <Input
         type={inputType}
         aria-label={t(
-          field === 'maxRpm'
-            ? 'settings.maxRpmPerCredential'
-            : field === 'chunkLines'
-              ? 'settings.writeChunkingMaxLines'
-              : field === 'port'
-                ? 'settings.port'
-                : 'settings.proxyUrl'
+          field === 'chunkLines'
+            ? 'settings.writeChunkingMaxLines'
+            : field === 'port'
+              ? 'settings.port'
+              : 'settings.proxyUrl'
         )}
         autoFocus
         disabled={isSettingRuntimeConfig}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        // 数值类（maxRpm/chunkLines/port）用短输入框，URL 类（proxyUrl）保留宽输入框
+        // 数值类（chunkLines/port）用短输入框，URL 类（proxyUrl）保留宽输入框
         className={field === 'proxyUrl' ? 'w-[290px]' : 'w-[110px]'}
       />
       <Button size="sm" disabled={!canSave || isSettingRuntimeConfig} onClick={() => saveRuntimeField(field)}>
@@ -444,25 +434,6 @@ export function SettingsPanel({
                 })
               }
             />
-          </Row>
-          <Row label={t('settings.maxRpmPerCredential')} desc={t('settings.maxRpmPerCredentialDesc')}>
-            {editingRuntime === 'maxRpm' ? (
-              runtimeEditor(
-                'maxRpm',
-                runtimeDraft.maxRpm,
-                (v) => setRuntimeDraft((d) => ({ ...d, maxRpm: v })),
-                'number',
-                runtimeCanSave('maxRpm')
-              )
-            ) : (
-              <>
-                <div className={FIELD_S}>{isLoadingRuntimeConfig ? t('common.loading') : (runtimeConfigData?.maxRpmPerCredential ?? '—')}</div>
-                <Button variant="ghost" size="sm" disabled={isLoadingRuntimeConfig || isRuntimeConfigError || isSettingRuntimeConfig} onClick={() => startEditRuntime('maxRpm')}>
-                  <Pencil />
-                  {t('common.edit')}
-                </Button>
-              </>
-            )}
           </Row>
           <Row label={t('settings.writeChunkingMaxLines')} desc={t('settings.writeChunkingMaxLinesDesc')}>
             {editingRuntime === 'chunkLines' ? (

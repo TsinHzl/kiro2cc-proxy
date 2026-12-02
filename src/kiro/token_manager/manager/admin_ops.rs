@@ -110,6 +110,7 @@ impl MultiTokenManager {
                     throttle_count: e.throttle_count,
                     disabled_reason: e.disabled_reason,
                     thinking_adaptive: e.credentials.thinking_adaptive,
+                    max_rpm: e.credentials.max_rpm,
                     created_at: e.credentials.created_at.clone(),
                 })
                 .collect(),
@@ -183,6 +184,7 @@ impl MultiTokenManager {
             proxy_password,
             provider,
             thinking_adaptive,
+            max_rpm,
         } = update;
         [
             ("refreshToken", refresh_token.is_some()),
@@ -200,6 +202,7 @@ impl MultiTokenManager {
             ("proxyPassword", proxy_password.is_some()),
             ("provider", provider.is_some()),
             ("thinkingAdaptive", thinking_adaptive.is_some()),
+            ("maxRpm", max_rpm.is_some()),
         ]
         .into_iter()
         .filter_map(|(name, present)| present.then_some(name))
@@ -1001,6 +1004,9 @@ impl MultiTokenManager {
         }
         if let Some(ta) = update.thinking_adaptive {
             cred.thinking_adaptive = ta;
+        }
+        if let Some(mr) = update.max_rpm {
+            cred.max_rpm = mr;
         }
         if identity_updated {
             cred.subscription_title = None;

@@ -344,6 +344,7 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            max_rpm: 0,
             created_at: None,
         };
 
@@ -470,6 +471,7 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            max_rpm: 0,
             created_at: None,
         };
 
@@ -508,6 +510,7 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            max_rpm: 0,
             created_at: None,
         };
 
@@ -628,6 +631,7 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            max_rpm: 0,
             created_at: None,
         };
 
@@ -1112,5 +1116,23 @@ mod tests {
         };
         let json = creds.to_pretty_json().unwrap();
         assert!(!json.contains("endpoint"));
+    }
+
+    #[test]
+    fn test_max_rpm_serialization() {
+        let mut creds = KiroCredentials::default();
+        assert!(
+            !creds.to_pretty_json().unwrap().contains("maxRpm"),
+            "0 不落盘"
+        );
+
+        creds.max_rpm = 12;
+        let json = creds.to_pretty_json().unwrap();
+        assert!(json.contains("\"maxRpm\": 12"));
+        let parsed: KiroCredentials = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.max_rpm, 12);
+
+        let legacy: KiroCredentials = serde_json::from_str(r#"{"refreshToken":"x"}"#).unwrap();
+        assert_eq!(legacy.max_rpm, 0, "旧 JSON 缺字段按 0 处理");
     }
 }

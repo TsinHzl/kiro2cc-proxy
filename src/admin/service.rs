@@ -165,6 +165,7 @@ impl AdminService {
                 has_proxy: entry.has_proxy,
                 proxy_url: entry.proxy_url,
                 thinking_adaptive: entry.thinking_adaptive,
+                max_rpm: entry.max_rpm,
                 health_status: entry.health_status,
                 throttle_count: self
                     .throttle_log_store
@@ -389,7 +390,8 @@ impl AdminService {
             disabled: initially_disabled,
             endpoint: None,
             thinking_adaptive: true, // 新添加的账号默认注入 thinking 字段（默认开启）
-            created_at: None,        // 由 token_manager::add_credential 统一写入添加时间
+            max_rpm: 0,
+            created_at: None, // 由 token_manager::add_credential 统一写入添加时间
         };
 
         // 调用 token_manager 添加账号
@@ -516,16 +518,6 @@ impl AdminService {
             .map_err(|e| AdminServiceError::InternalError(e.to_string()))?;
 
         Ok(LoadBalancingModeResponse { mode: req.mode })
-    }
-
-    /// 热切换每账号 RPM 上限（0 = 不限），仅影响运行时，持久化由 handler 负责
-    pub fn set_max_rpm_per_credential(&self, value: u32) {
-        self.token_manager.set_max_rpm_per_credential(value);
-    }
-
-    /// 获取每账号 RPM 上限运行时当前值（含热切换后的值；0 = 不限）
-    pub fn max_rpm_per_credential(&self) -> u32 {
-        self.token_manager.max_rpm_per_credential()
     }
 
     /// 获取全局 kiro-cli 请求形态开关的当前值

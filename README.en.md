@@ -647,6 +647,8 @@ See the format reference below. Restart the service after saving.
 
 Lower `priority` value = higher priority. Up to 3 retries per account, 9 per request, with automatic failover.
 
+`maxRpm` is the per-account requests-per-minute limit (`0` or omitted means unlimited); requests beyond it wait in a queue for that account. Set it in "Accounts → Edit account"; it applies immediately and is saved to `credentials.json`.
+
 ---
 
 ## ⚙️ Configuration Reference
@@ -666,7 +668,7 @@ Lower `priority` value = higher priority. Up to 3 retries per account, 9 per req
 | `proxyPassword` | No | — | Proxy password |
 | `tlsBackend` | No | `rustls` | TLS backend: `rustls` or `native-tls` |
 | `loadBalancingMode` | No | `priority` | `priority` (by priority) or `balanced` (round-robin) |
-| `maxRpmPerCredential` | No | `0` | Maximum requests per minute for each account; `0` means unlimited. Saving from the settings page applies it immediately and persists it to `config.json` |
+| `maxRpmPerCredential` | No | `0` | **Deprecated**: legacy global per-account RPM limit. On the first start after upgrading, a value greater than `0` is written once to every account that has no `maxRpm` yet, then removed from `config.json`. Set it per account in "Accounts → Edit account" instead |
 | `forwardSuggestionMode` | No | `false` | Suggestion Mode input-prediction switch. With the default `false`, the proxy intercepts Claude Code's automatic full-context prediction request after each turn and returns an empty response without Token usage. `true` forwards it upstream to show input suggestions, but each turn incurs one additional full-context billed request. Override with `FORWARD_SUGGESTION_MODE` |
 | `clientTokenPassthrough` | No | `true` | Client token passthrough: `true` (default) reports returned `usage` fields 1:1 with real values; `false` displays values scaled by `0.6657`. It supports third-party clients that calculate context usage from returned usage values. Note: with `true`, Claude Code's auto-compact triggers at about 164K real context (about 246K with `false`); set `false` to keep the legacy trigger timing. Override with `CLIENT_TOKEN_PASSTHROUGH` |
 | `promptCacheAccounting` | No | `false` | Simulate prompt-cache accounting with Anthropic `cache_control` breakpoint rules. With `true`, `cache_read` / `cache_creation` (including the 5m/1h split) are derived from the request's breakpoints, the 20-block lookback window and TTLs, replacing the prefix estimate that counts everything before the last message as cache reads with zero writes. Requests without `cache_control` count as plain input (OpenAI-compatible endpoints use automatic prefix caching). The cache is isolated per API key (similar to Anthropic's workspace-level isolation) and keyed by the mapped Kiro model ID; the table is persisted to `prompt_cache.json` in the config directory and restored on restart. **This is a local simulation: it only brings the downstream billing split closer to Anthropic's accounting and does not reflect Kiro's actual cache hits or real cost (credits remain the source of truth).** Intended for downstream gateways that bill by usage. Override with `PROMPT_CACHE_ACCOUNTING` |
@@ -693,7 +695,6 @@ Full example:
   "proxyUrl": "http://127.0.0.1:7890",
   "tlsBackend": "rustls",
   "loadBalancingMode": "priority",
-  "maxRpmPerCredential": 0,
   "forwardSuggestionMode": false,
   "clientTokenPassthrough": true,
   "thinkingAsText": true,
@@ -713,7 +714,6 @@ After configuring `adminPsw`, the Admin settings page manages the following opti
 | Collapse thinking when done | `thinkingCollapse` | Applies immediately to subsequent requests only |
 | Session credits summary line | `showSessionCredits` | Applies immediately to subsequent requests only |
 | DEBUG logs | `debugLogs` | Applies immediately; console / log file / Log Viewer stay in sync |
-| Per-account RPM limit | `maxRpmPerCredential` | Applies immediately; `0` means unlimited |
 | Chunked-write line limit | `writeChunkingMaxLines` | Applies immediately to subsequent requests only; `0` disables the instruction |
 | Listen port | `port` | Takes effect after restart; valid range: `1–65535` |
 | Upstream proxy URL | `proxyUrl` | Takes effect after restart; accepts `http`, `https`, and `socks5`; empty disables the proxy |

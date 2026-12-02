@@ -151,7 +151,7 @@ pub struct Config {
     #[serde(default = "default_load_balancing_mode")]
     pub load_balancing_mode: String,
 
-    /// 单账号每分钟最大请求数（超出时排队等待），0 表示不限制
+    /// 已弃用：旧版全局每账号 RPM 上限，仅供启动时一次性迁移到账号级 `maxRpm`，运行时不再读取
     #[serde(default = "default_max_rpm_per_credential")]
     pub max_rpm_per_credential: u32,
 

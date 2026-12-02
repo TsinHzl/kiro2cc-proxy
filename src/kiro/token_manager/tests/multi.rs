@@ -547,5 +547,50 @@ pub(crate) mod tests {
         assert_eq!(manager.available_count(), 1);
     }
 
+    #[test]
+    fn test_max_rpm_of_per_credential() {
+        let cred1 = KiroCredentials {
+            id: Some(1),
+            max_rpm: 20,
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            id: Some(2),
+            ..Default::default()
+        };
+        let manager =
+            MultiTokenManager::new(Config::default(), vec![cred1, cred2], None, None, false)
+                .unwrap();
+        assert_eq!(manager.max_rpm_of(1), Some(20));
+        assert_eq!(manager.max_rpm_of(2), Some(0));
+        assert_eq!(manager.max_rpm_of(999), None);
+    }
+
+    #[test]
+    fn test_migrate_legacy_max_rpm_only_fills_unset_and_is_idempotent() {
+        let cred1 = KiroCredentials {
+            id: Some(1),
+            max_rpm: 5,
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            id: Some(2),
+            ..Default::default()
+        };
+        let manager =
+            MultiTokenManager::new(Config::default(), vec![cred1, cred2], None, None, false)
+                .unwrap();
+
+        assert_eq!(manager.migrate_legacy_max_rpm(0).unwrap(), 0);
+        assert_eq!(manager.migrate_legacy_max_rpm(16).unwrap(), 1);
+        assert_eq!(manager.max_rpm_of(1), Some(5), "已设置的账号不被覆盖");
+        assert_eq!(manager.max_rpm_of(2), Some(16));
+        assert_eq!(
+            manager.migrate_legacy_max_rpm(16).unwrap(),
+            0,
+            "重复迁移无副作用"
+        );
+    }
+
     // ============ 账号级 Region 优先级测试 ============
 }

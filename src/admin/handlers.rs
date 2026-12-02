@@ -568,10 +568,8 @@ fn persist_debug_logs(config_path: &std::path::Path, enabled: bool) -> anyhow::R
 }
 
 /// GET /api/admin/config/runtime
-/// 获取运行时配置（maxRpm / port / proxyUrl / writeChunkingMaxLines）
+/// 获取运行时配置（port / proxyUrl / writeChunkingMaxLines）
 pub async fn get_runtime_config(State(state): State<AdminState>) -> impl IntoResponse {
-    let max_rpm = state.service.max_rpm_per_credential();
-
     // port / proxyUrl 无运行时热值概念，读取 config.json 持久化值；
     // 文件缺失或字段缺失时回退默认值（与 Config serde default 一致）
     let (mut port, mut proxy_url) = (0u16, None);
@@ -587,7 +585,6 @@ pub async fn get_runtime_config(State(state): State<AdminState>) -> impl IntoRes
     }
 
     Json(super::types::RuntimeConfigResponse {
-        max_rpm_per_credential: max_rpm,
         port,
         proxy_url,
         write_chunking_max_lines: crate::anthropic::write_chunking_max_lines(),
@@ -609,7 +606,7 @@ fn validate_proxy_url(url: &str) -> Result<(), String> {
 }
 
 /// PUT /api/admin/config/runtime
-/// 设置运行时配置：maxRpm / writeChunkingMaxLines 热切换 + 各字段写回 config.json（port/proxyUrl 重启后生效）
+/// 设置运行时配置：writeChunkingMaxLines 热切换 + 各字段写回 config.json（port/proxyUrl 重启后生效）
 pub async fn set_runtime_config(
     State(state): State<AdminState>,
     Json(payload): Json<super::types::SetRuntimeConfigRequest>,
@@ -629,20 +626,13 @@ pub async fn set_runtime_config(
     }
 
     // 持久化写回 config.json（重启后保持；persist_lock 防止与其他 PUT 并发覆盖）。
-    // maxRpm 热切换同样在锁内执行，保证内存与磁盘写入顺序一致
-    // （wait_for_rpm_gate 每次请求读取，即时生效）。
+    // writeChunkingMaxLines 热切换同样在锁内执行，保证内存与磁盘写入顺序一致。
     let _guard = state.persist_lock.lock();
-    if let Some(max_rpm) = payload.max_rpm_per_credential {
-        state.service.set_max_rpm_per_credential(max_rpm);
-    }
     if let Some(lines) = payload.write_chunking_max_lines {
         crate::anthropic::set_write_chunking_max_lines(lines);
     }
     if let Some(ref config_path) = state.config_path {
         let result = persist_config_field(config_path, |json| {
-            if let Some(max_rpm) = payload.max_rpm_per_credential {
-                json["maxRpmPerCredential"] = serde_json::json!(max_rpm);
-            }
             if let Some(lines) = payload.write_chunking_max_lines {
                 json["writeChunkingMaxLines"] = serde_json::json!(lines);
             }
@@ -669,9 +659,6 @@ pub async fn set_runtime_config(
 
     // 响应消息按字段区分生效方式
     let mut parts = Vec::new();
-    if payload.max_rpm_per_credential.is_some() {
-        parts.push("maxRpmPerCredential 已热生效");
-    }
     if payload.write_chunking_max_lines.is_some() {
         parts.push("writeChunkingMaxLines 已热生效（仅影响之后的新请求）");
     }
@@ -682,6 +669,15 @@ pub async fn set_runtime_config(
         parts.push("proxyUrl 已保存（重启后生效）");
     }
     Json(SuccessResponse::new(parts.join("，"))).into_response()
+}
+
+/// 启动迁移完成后移除 config.json 中已弃用的全局 maxRpmPerCredential
+pub fn remove_legacy_max_rpm_key(config_path: &std::path::Path) -> anyhow::Result<()> {
+    persist_config_field(config_path, |json| {
+        if let Some(map) = json.as_object_mut() {
+            map.remove("maxRpmPerCredential");
+        }
+    })
 }
 
 /// 将客户端 token 直通开关写回 config.json
@@ -1021,15 +1017,15 @@ mod tests {
         )
         .unwrap();
 
-        // 修改 maxRpm + port
+        // 修改 writeChunkingMaxLines + port
         persist_config_field(&path, |json| {
-            json["maxRpmPerCredential"] = serde_json::json!(16);
+            json["writeChunkingMaxLines"] = serde_json::json!(16);
             json["port"] = serde_json::json!(9090);
         })
         .unwrap();
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(json["maxRpmPerCredential"], serde_json::json!(16));
+        assert_eq!(json["writeChunkingMaxLines"], serde_json::json!(16));
         assert_eq!(json["port"], serde_json::json!(9090));
         // 未触及的 proxyUrl 保持不变
         assert_eq!(json["proxyUrl"], "http://127.0.0.1:10089");

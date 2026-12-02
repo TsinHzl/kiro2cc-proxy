@@ -40,6 +40,8 @@ export interface CredentialStatusItem {
   proxyUrl?: string
   /** 账号级 thinking adaptive 注入开关（客户端请求 thinking: adaptive 时按此开关注入 Kiro） */
   thinkingAdaptive: boolean
+  /** 账号级每分钟请求上限（0 = 不限） */
+  maxRpm: number
   healthStatus: 'healthy' | 'warning' | 'degraded' | 'unhealthy' | 'disabled'
   throttleCount: number
   /**
@@ -162,6 +164,8 @@ export interface UpdateCredentialRequest {
   provider?: string
   /** 账号级 thinking adaptive 注入开关（可选，不传则不更新该字段） */
   thinkingAdaptive?: boolean
+  /** 账号级每分钟请求上限（可选，0 = 不限，热生效） */
+  maxRpm?: number
 }
 
 // 添加凭据响应

@@ -651,6 +651,8 @@ bash start_server.sh restart   # 重启
 
 `priority` 数值越小优先级越高，单账号最多重试 3 次，单请求最多重试 9 次，自动故障转移。
 
+`maxRpm` 是账号级每分钟请求上限（`0` 或缺省表示不限），超出时该账号的请求排队等待。在「账号管理 → 编辑账号」中设置，保存后立即生效，并写入 `credentials.json`。
+
 ### 多端点负载均衡（v2.8.7+）
 
 Kiro 上游的 4 个接入端点（`ide` / `runtime` / `codewhisperer` / `amazonq`）走独立的限流桶。本代理在单账号内自动轮询这些端点：429 时只封禁命中桶（30s 后自动恢复），不影响其它端点、不切换账号。
@@ -699,7 +701,7 @@ Kiro 上游的 4 个接入端点（`ide` / `runtime` / `codewhisperer` / `amazon
 | `proxyPassword` | 否 | — | 代理密码 |
 | `tlsBackend` | 否 | `rustls` | TLS 后端：`rustls` 或 `native-tls` |
 | `loadBalancingMode` | 否 | `priority` | `priority`（按优先级）或 `balanced`（轮询） |
-| `maxRpmPerCredential` | 否 | `0` | 单个账号每分钟最大请求数；`0` 表示不限。设置页保存后立即热生效并写入 `config.json` |
+| `maxRpmPerCredential` | 否 | `0` | **已弃用**：旧版全局每账号 RPM 上限。升级后首次启动时，若该值大于 `0`，会一次性写入所有尚未设置 `maxRpm` 的账号，并从 `config.json` 移除；之后请在「账号管理 → 编辑账号」里按账号设置 |
 | `forwardSuggestionMode` | 否 | `false` | Suggestion Mode 输入建议请求放行开关。`false`（默认）时服务端拦截 Claude Code 每轮对话后自动发起的全量上下文预测请求并返回空响应，不产生 Token 消耗；`true` 时正常转发上游，以展示输入建议，但每轮会额外产生一次全量上下文计费请求。可用环境变量 `FORWARD_SUGGESTION_MODE` 覆盖 |
 | `cliProtocol` | 否 | `true` | 全局 kiro-cli 请求形态开关。`true`（默认）时所有账号的对话请求按 kiro-cli 形态发送（`POST /` + `x-amz-target`、aws-sdk-rust UA、`origin` 为 `KIRO_CLI`、history 去掉 `modelId`）；`false` 恢复 IDE 请求形态。MCP（WebSearch）请求不受影响。设置页可热切换 |
 | `clientTokenPassthrough` | 否 | `true` | 客户端 token 直通：`true`（默认）时返回给客户端的 `usage` 字段 1:1 上报真实值；`false` 时按 `0.6657` 系数缩放展示。适用于按返回用量统计上下文占用的第三方客户端。注意：`true` 时 Claude Code 的 auto-compact 在真实上下文约 164K 时触发（`false` 时约 246K），需维持既有触发时机的用户请显式设为 `false`。可用环境变量 `CLIENT_TOKEN_PASSTHROUGH` 覆盖 |
@@ -727,7 +729,6 @@ Kiro 上游的 4 个接入端点（`ide` / `runtime` / `codewhisperer` / `amazon
   "proxyUrl": "http://127.0.0.1:7890",
   "tlsBackend": "rustls",
   "loadBalancingMode": "priority",
-  "maxRpmPerCredential": 0,
   "forwardSuggestionMode": false,
   "clientTokenPassthrough": true,
   "thinkingAsText": true,
@@ -748,7 +749,6 @@ Kiro 上游的 4 个接入端点（`ide` / `runtime` / `codewhisperer` / `amazon
 | 思考结束后折叠 | `thinkingCollapse` | 立即热生效，仅影响之后的新请求 |
 | 会话 Credits 汇总行 | `showSessionCredits` | 立即热生效，仅影响之后的新请求 |
 | DEBUG 日志 | `debugLogs` | 立即热生效，控制台 / 日志文件 / 日志页三处一致 |
-| 每账号 RPM 上限 | `maxRpmPerCredential` | 立即热生效，`0` 表示不限 |
 | 分块写入行数上限 | `writeChunkingMaxLines` | 立即热生效，仅影响之后的新请求，`0` 表示不追加约束 |
 | 监听端口 | `port` | 重启服务后生效，范围为 `1–65535` |
 | 上游代理地址 | `proxyUrl` | 重启服务后生效；支持 `http`、`https`、`socks5`，留空表示不使用代理 |

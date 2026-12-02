@@ -73,6 +73,8 @@ pub struct CredentialStatusItem {
     pub proxy_url: Option<String>,
     /// 账号级 thinking adaptive 注入开关（前端按钮显示当前状态）
     pub thinking_adaptive: bool,
+    /// 账号级每分钟请求上限（0 = 不限）
+    pub max_rpm: u32,
     /// 健康状态
     pub health_status: crate::kiro::token_manager::HealthStatus,
     /// 最近 7 天限流次数（429 响应，滚动 7×24 小时窗口）
@@ -208,6 +210,7 @@ mod tests {
             has_proxy: false,
             proxy_url: None,
             thinking_adaptive: true,
+            max_rpm: 0,
             health_status: crate::kiro::token_manager::HealthStatus::Healthy,
             throttle_count: 0,
             disabled_reason: None,
@@ -413,6 +416,9 @@ pub struct UpdateCredentialRequest {
 
     /// 账号级 thinking adaptive 注入开关（可选，None 表示不更新该字段）
     pub thinking_adaptive: Option<bool>,
+
+    /// 账号级每分钟请求上限（可选，0 = 不限，热生效）
+    pub max_rpm: Option<u32>,
 }
 
 // ============ 余额查询 ============
@@ -693,12 +699,10 @@ pub struct SetDebugLogsRequest {
     pub enabled: bool,
 }
 
-/// 运行时配置（maxRpm / port / proxyUrl / writeChunkingMaxLines）查询响应
+/// 运行时配置（port / proxyUrl / writeChunkingMaxLines）查询响应
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeConfigResponse {
-    /// 每账号 RPM 上限（运行时当前值，0 = 不限，热生效）
-    pub max_rpm_per_credential: u32,
     /// 监听端口（config.json 持久化值，重启后生效）
     pub port: u16,
     /// 上游代理地址（config.json 持久化值，重启后生效；空表示未配置）
@@ -711,8 +715,6 @@ pub struct RuntimeConfigResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetRuntimeConfigRequest {
-    /// 每账号 RPM 上限（0 = 不限，热生效）
-    pub max_rpm_per_credential: Option<u32>,
     /// 监听端口（1–65535，重启后生效）
     pub port: Option<u16>,
     /// 上游代理地址（空串/None = 清除；支持 http/https/socks5，重启后生效）

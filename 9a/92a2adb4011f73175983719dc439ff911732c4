@@ -1,0 +1,21 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "9a92a2adb4011f73175983719dc439ff911732c4",
+  "prompts": {
+    "21521972bd452534": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c94bafd8-cfd7-4f42-9522-57ee1fb6a6e4",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 138,
+      "total_deletions": 0,
+      "accepted_lines": 138,
+      "overriden_lines": 0
+    }
+  }
+}

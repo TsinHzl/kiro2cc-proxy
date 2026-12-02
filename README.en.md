@@ -741,6 +741,25 @@ Override the global proxy for individual accounts:
 
 `proxyUrl: "direct"` forces direct connection for that account, ignoring any global proxy.
 
+### Per-Account Quota Reserve
+
+Configure a reserve floor per account (also editable in Admin UI under **Edit Account → Quota Protection**). When remaining credits reach the floor, the account is automatically paused and traffic fails over to the next available account, recovering automatically on the next reset cycle:
+
+```json
+[
+  {
+    "refreshToken": "token-a",
+    "authMethod": "social",
+    "reservePercent": 20,
+    "reserveCredits": 1000
+  }
+]
+```
+
+- `reservePercent` (optional, `(0, 100)`): percentage of the current plan total to reserve.
+- `reserveCredits` (optional, `> 0`): fixed credits amount to reserve.
+- When both are configured, the higher floor applies (`max(usageLimit * reservePercent / 100, reserveCredits)`).
+
 ### Region Priority
 
 **Auth Region** (token refresh): `account.authRegion` > `account.region` > `config.authRegion` > `config.region`

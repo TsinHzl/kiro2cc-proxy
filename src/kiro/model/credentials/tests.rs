@@ -345,6 +345,8 @@ mod tests {
             endpoint: None,
             thinking_adaptive: false,
             max_rpm: 0,
+            reserve_percent: None,
+            reserve_credits: None,
             created_at: None,
         };
 
@@ -472,6 +474,8 @@ mod tests {
             endpoint: None,
             thinking_adaptive: false,
             max_rpm: 0,
+            reserve_percent: None,
+            reserve_credits: None,
             created_at: None,
         };
 
@@ -511,6 +515,8 @@ mod tests {
             endpoint: None,
             thinking_adaptive: false,
             max_rpm: 0,
+            reserve_percent: None,
+            reserve_credits: None,
             created_at: None,
         };
 
@@ -632,6 +638,8 @@ mod tests {
             endpoint: None,
             thinking_adaptive: false,
             max_rpm: 0,
+            reserve_percent: None,
+            reserve_credits: None,
             created_at: None,
         };
 

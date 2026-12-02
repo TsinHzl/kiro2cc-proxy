@@ -75,6 +75,12 @@ pub struct CredentialStatusItem {
     pub thinking_adaptive: bool,
     /// 账号级每分钟请求上限（0 = 不限）
     pub max_rpm: u32,
+    /// 账号级按套餐百分比保留底线（可选，范围 (0, 100)）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reserve_percent: Option<f64>,
+    /// 账号级按固定 credits 保留底线（可选，范围 > 0）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reserve_credits: Option<f64>,
     /// 健康状态
     pub health_status: crate::kiro::token_manager::HealthStatus,
     /// 最近 7 天限流次数（429 响应，滚动 7×24 小时窗口）
@@ -171,6 +177,12 @@ pub struct AddCredentialRequest {
 
     /// 账号级代理认证密码（可选）
     pub proxy_password: Option<String>,
+
+    /// 账号级按套餐百分比保留底线（可选，范围 (0, 100)）
+    pub reserve_percent: Option<f64>,
+
+    /// 账号级按固定 credits 保留底线（可选，范围 > 0）
+    pub reserve_credits: Option<f64>,
 }
 
 fn default_auth_method() -> String {
@@ -211,6 +223,8 @@ mod tests {
             proxy_url: None,
             thinking_adaptive: true,
             max_rpm: 0,
+            reserve_percent: None,
+            reserve_credits: None,
             health_status: crate::kiro::token_manager::HealthStatus::Healthy,
             throttle_count: 0,
             disabled_reason: None,
@@ -419,6 +433,22 @@ pub struct UpdateCredentialRequest {
 
     /// 账号级每分钟请求上限（可选，0 = 不限，热生效）
     pub max_rpm: Option<u32>,
+
+    /// 账号级按套餐百分比保留底线（缺省 = 不修改；`null` = 清除；正数 `(0, 100)` = 设置）
+    #[serde(default, deserialize_with = "deserialize_double_option_f64")]
+    pub reserve_percent: Option<Option<f64>>,
+
+    /// 账号级按固定 credits 保留底线（缺省 = 不修改；`null` = 清除；正数 `> 0` = 设置）
+    #[serde(default, deserialize_with = "deserialize_double_option_f64")]
+    pub reserve_credits: Option<Option<f64>>,
+}
+
+/// 区分 JSON 中字段「未提供（None）」「显式为 null（Some(None)）」「提供数值（Some(Some(v))）」
+fn deserialize_double_option_f64<'de, D>(deserializer: D) -> Result<Option<Option<f64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<f64>::deserialize(deserializer).map(Some)
 }
 
 // ============ 余额查询 ============

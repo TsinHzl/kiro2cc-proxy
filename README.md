@@ -776,6 +776,25 @@ Kiro 上游的 4 个接入端点（`ide` / `runtime` / `codewhisperer` / `amazon
 
 `proxyUrl: "direct"` 表示该账号强制直连，不走任何代理。
 
+### 账号级保留额度保护
+
+可以为每个账号单独配置保留底线（也可在 Admin 面板「编辑账号 → 额度保护」中可视化设置），剩余额度触达底线时自动暂停该账号并切换下一可用账号，下个重置周期自动恢复：
+
+```json
+[
+  {
+    "refreshToken": "token-a",
+    "authMethod": "social",
+    "reservePercent": 20,
+    "reserveCredits": 1000
+  }
+]
+```
+
+- `reservePercent`（可选，范围 `(0, 100)`）：按当前套餐总额百分比保留。
+- `reserveCredits`（可选，范围 `> 0`）：按固定 credits 保留。
+- 两项同时配置时取较高者生效（`max(总限额 × reservePercent / 100, reserveCredits)`）。
+
 ### Region 配置优先级
 
 **Auth Region**（Token 刷新）：`账号.authRegion` > `账号.region` > `config.authRegion` > `config.region`

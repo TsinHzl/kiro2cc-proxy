@@ -111,6 +111,8 @@ impl MultiTokenManager {
                     disabled_reason: e.disabled_reason,
                     thinking_adaptive: e.credentials.thinking_adaptive,
                     max_rpm: e.credentials.max_rpm,
+                    reserve_percent: e.credentials.reserve_percent,
+                    reserve_credits: e.credentials.reserve_credits,
                     created_at: e.credentials.created_at.clone(),
                 })
                 .collect(),
@@ -185,6 +187,8 @@ impl MultiTokenManager {
             provider,
             thinking_adaptive,
             max_rpm,
+            reserve_percent,
+            reserve_credits,
         } = update;
         [
             ("refreshToken", refresh_token.is_some()),
@@ -203,6 +207,8 @@ impl MultiTokenManager {
             ("provider", provider.is_some()),
             ("thinkingAdaptive", thinking_adaptive.is_some()),
             ("maxRpm", max_rpm.is_some()),
+            ("reservePercent", reserve_percent.is_some()),
+            ("reserveCredits", reserve_credits.is_some()),
         ]
         .into_iter()
         .filter_map(|(name, present)| present.then_some(name))
@@ -339,22 +345,36 @@ impl MultiTokenManager {
             self.ensure_subscription_before_enable(id).await?;
         }
 
+        if !disabled {
+            // 手动启用前校验保留底线：若当前已知余额仍处于底线以下，拒绝启用并给出明确原因，
+            // 避免返回成功后再被首次调度静默停用
+            if let Some((remaining, floor)) = self.reserve_block_info(id) {
+                anyhow::bail!(
+                    "账号 #{} 当前剩余额度 ({:.2}) 低于保留底线 ({:.2})，请先调低或清除保留规则后再启用",
+                    id,
+                    remaining,
+                    floor
+                );
+            }
+        }
+
         {
             let mut entries = self.entries.lock();
             let entry = entries
                 .iter_mut()
                 .find(|e| e.id == id)
                 .ok_or_else(|| anyhow::anyhow!("账号不存在: {}", id))?;
-            entry.disabled = disabled;
             if !disabled {
-                // 启用时重置失败计数
+                // 启用时重置失败计数与额度禁用元数据
+                entry.clear_quota_disable();
                 entry.failure_count = 0;
                 entry.refresh_failure_count = 0;
-                entry.disabled_reason = None;
-                entry.quota_exhausted_at = None;
             } else {
+                entry.disabled = true;
                 entry.disabled_reason = Some(DisabledReason::Manual);
                 entry.quota_exhausted_at = None;
+                entry.quota_reset_at = None;
+                entry.quota_reserve_fingerprint = None;
             }
         }
         // 持久化更改（stats 承载自动禁用原因，必须同步落盘避免重启后复活）
@@ -388,6 +408,15 @@ impl MultiTokenManager {
         let _operation_guard = self.credential_admin_lock.lock().await;
         self.ensure_subscription_before_enable(id).await?;
 
+        if let Some((remaining, floor)) = self.reserve_block_info(id) {
+            anyhow::bail!(
+                "账号 #{} 当前剩余额度 ({:.2}) 低于保留底线 ({:.2})，请先调低或清除保留规则后再启用",
+                id,
+                remaining,
+                floor
+            );
+        }
+
         {
             let mut entries = self.entries.lock();
             let entry = entries
@@ -396,9 +425,7 @@ impl MultiTokenManager {
                 .ok_or_else(|| anyhow::anyhow!("账号不存在: {}", id))?;
             entry.failure_count = 0;
             entry.refresh_failure_count = 0;
-            entry.disabled = false;
-            entry.disabled_reason = None;
-            entry.quota_exhausted_at = None;
+            entry.clear_quota_disable();
         }
         // 持久化更改（stats 承载自动禁用原因，必须同步落盘避免重启后复活）
         self.persist_credentials()?;
@@ -491,8 +518,36 @@ impl MultiTokenManager {
         Ok((credentials, token))
     }
 
-    /// 获取指定账号的使用额度（Admin API）
+    /// 获取指定账号的使用额度（Admin API 与调度共享按账号粒度的 singleflight 串行锁）
     pub async fn get_usage_limits_for(&self, id: u64) -> anyhow::Result<UsageLimitsResponse> {
+        let lock = self.balance_refresh_lock_for(id);
+        let _refresh_guard = lock.lock().await;
+        self.get_usage_limits_for_locked(id).await
+    }
+
+    /// 已持有 `balance_refresh_lock_for(id)` 时执行的实际余额查询与快照回写
+    pub(crate) async fn get_usage_limits_for_locked(
+        &self,
+        id: u64,
+    ) -> anyhow::Result<UsageLimitsResponse> {
+        // 发起上游查询前记录当前身份版本、本地累计扣减基线与快照序号，
+        // 用于响应返回时防旧身份污染、防乱序覆盖、并保留查询在途期间的并发扣减
+        let (started_identity_ver, started_delta, started_seq) = {
+            let entries = self.entries.lock();
+            let ver = entries
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| e.identity_version)
+                .ok_or_else(|| anyhow::anyhow!("账号不存在: {}", id))?;
+            let snapshots = self.balance_snapshots.lock();
+            let (delta, seq) = snapshots
+                .get(&id)
+                .filter(|s| s.identity_version == ver)
+                .map(|s| (s.local_delta_credits, s.snapshot_seq))
+                .unwrap_or((0.0, 0));
+            (ver, delta, seq)
+        };
+
         let (mut credentials, token) = self.acquire_token_for_id(id).await?;
 
         let effective_proxy = credentials.effective_proxy(self.proxy.as_ref());
@@ -513,7 +568,16 @@ impl MultiTokenManager {
                 self.heal_and_retry_usage_limits(id, &mut credentials, &token, e)
                     .await?
             }
-            Err(e) => return Err(e),
+            Err(e) => {
+                if e.downcast_ref::<UsageLimitsUnsupportedError>().is_some() {
+                    self.mark_balance_unsupported_for_identity(
+                        id,
+                        started_identity_ver,
+                        started_seq,
+                    );
+                }
+                return Err(e);
+            }
         };
 
         // 仅允许查询期间身份未变化的结果回写，防止旧凭据恢复过期订阅等级
@@ -527,6 +591,15 @@ impl MultiTokenManager {
         if changed && let Err(e) = self.persist_credentials() {
             tracing::warn!("订阅等级更新后持久化失败（不影响本次请求）: {}", e);
         }
+
+        // 在身份校验之后，带版本号与并发对账基线更新余额快照并评估保留保护
+        self.update_balance_snapshot_for_identity(
+            id,
+            started_identity_ver,
+            started_delta,
+            started_seq,
+            &usage_limits,
+        );
 
         Ok(usage_limits)
     }
@@ -759,6 +832,8 @@ impl MultiTokenManager {
         validated_cred.proxy_url = new_cred.proxy_url;
         validated_cred.proxy_username = new_cred.proxy_username;
         validated_cred.proxy_password = new_cred.proxy_password;
+        validated_cred.reserve_percent = new_cred.reserve_percent;
+        validated_cred.reserve_credits = new_cred.reserve_credits;
         // 添加时间：本函数是账号入库的唯一入口，在此统一写入
         validated_cred.created_at = Some(chrono::Utc::now().to_rfc3339());
 
@@ -800,6 +875,9 @@ impl MultiTokenManager {
                 last_refreshed_at: None,
                 rotation_bias: 0,
                 quota_exhausted_at: None,
+                quota_reset_at: None,
+                quota_reserve_fingerprint: None,
+                identity_version: 0,
             });
         }
 
@@ -861,11 +939,13 @@ impl MultiTokenManager {
         };
         // refreshToken / clientId / IdC 的 clientSecret 变更，需要先试刷新验证，失败则不写入
         let needs_revalidation = Self::update_requires_revalidation(&update, &temp_cred);
+        let identity_changed = Self::update_changes_subscription_identity(&update);
+        let mut need_save_stats_for_identity = false;
 
         if needs_revalidation {
             let validated = self.refresh_with_cached_client(&temp_cred).await?;
 
-            // 更新账号（保留验证后的 access_token 和 expires_at）
+            // 更新账号（在同一临界区内原子提交凭据变更、身份版本递增与旧快照清理）
             let mut entries = self.entries.lock();
             if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
                 entry.credentials.access_token = validated.access_token;
@@ -880,19 +960,40 @@ impl MultiTokenManager {
                 Self::apply_update_fields(&mut entry.credentials, &update);
                 // 重置失败计数
                 entry.failure_count = 0;
+                if identity_changed {
+                    need_save_stats_for_identity = Self::bump_identity_version_in_lock(
+                        entry,
+                        &mut self.balance_snapshots.lock(),
+                    );
+                }
             }
         } else {
-            // 不涉及需验证的凭据字段，直接更新配置字段
+            // 不涉及需验证的凭据字段，直接在同一临界区内原子提交配置字段与身份版本变更
             let mut entries = self.entries.lock();
             if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
                 Self::apply_update_fields(&mut entry.credentials, &update);
+                if identity_changed {
+                    need_save_stats_for_identity = Self::bump_identity_version_in_lock(
+                        entry,
+                        &mut self.balance_snapshots.lock(),
+                    );
+                }
             }
+        }
+
+        if need_save_stats_for_identity {
+            self.save_stats();
         }
 
         // 账号配置（如 profileArn、refreshToken）可能改变其模型权限，旧探测结果作废
         self.invalidate_model_support(id);
 
         self.persist_credentials()?;
+
+        // 若本次修改了保留底线字段，立即基于缓存快照重新评估（调低/清除可立即恢复，收紧可立即停用）
+        if update.reserve_percent.is_some() || update.reserve_credits.is_some() {
+            self.evaluate_reserve_for(id);
+        }
         // 只记录字段名不记录值：clientSecret / refreshToken / proxyPassword 等是敏感信息，
         // 事后排查「是否有人改过这些字段」时靠这行日志
         tracing::info!(
@@ -1008,6 +1109,12 @@ impl MultiTokenManager {
         if let Some(mr) = update.max_rpm {
             cred.max_rpm = mr;
         }
+        if let Some(rp) = update.reserve_percent {
+            cred.reserve_percent = rp;
+        }
+        if let Some(rc) = update.reserve_credits {
+            cred.reserve_credits = rc;
+        }
         if identity_updated {
             cred.subscription_title = None;
         }
@@ -1049,6 +1156,8 @@ impl MultiTokenManager {
         }
 
         self.invalidate_model_support(id);
+        self.balance_snapshots.lock().remove(&id);
+        self.balance_refresh_locks.lock().remove(&id);
 
         // 持久化更改
         self.persist_credentials()?;

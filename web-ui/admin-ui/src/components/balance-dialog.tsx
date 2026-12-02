@@ -620,14 +620,24 @@ export function BalanceDialog({ credentialId, credential, open, onOpenChange }: 
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${
                   credential.disabled
-                    ? 'border-transparent bg-danger-soft text-danger'
+                    ? credential.disabledReason === 'quota_limit_reached'
+                      ? 'border-transparent bg-warn-soft text-warn'
+                      : 'border-transparent bg-danger-soft text-danger'
                     : 'border-transparent bg-ok-soft text-ok'
                 }`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${credential.disabled ? 'bg-danger' : 'bg-ok'}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${
+                    credential.disabled
+                      ? credential.disabledReason === 'quota_limit_reached'
+                        ? 'bg-warn'
+                        : 'bg-danger'
+                      : 'bg-ok'
+                  }`} />
                   {credential.disabled
                     ? (credential.disabledReason === 'quota_exceeded'
                         ? t('credentials.stateQuotaExceeded')
-                        : t('credentials.stateDisabled'))
+                        : credential.disabledReason === 'quota_limit_reached'
+                          ? t('credentials.stateQuotaLimitReached')
+                          : t('credentials.stateDisabled'))
                     : t('credentials.stateEnabled')}
                 </span>
 

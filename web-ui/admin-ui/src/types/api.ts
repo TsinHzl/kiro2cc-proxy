@@ -42,17 +42,23 @@ export interface CredentialStatusItem {
   thinkingAdaptive: boolean
   /** 账号级每分钟请求上限（0 = 不限） */
   maxRpm: number
+  /** 账号级按套餐百分比保留底线（可选，范围 (0, 100)） */
+  reservePercent?: number
+  /** 账号级按固定 credits 保留底线（可选，范围 > 0） */
+  reserveCredits?: number
   healthStatus: 'healthy' | 'warning' | 'degraded' | 'unhealthy' | 'disabled'
   throttleCount: number
   /**
    * 禁用原因；与 `disabled` 配套使用。
    * - quota_exceeded：上游 402 MONTHLY_REQUEST_COUNT 触发，跨自然月自动恢复
+   * - quota_limit_reached：触达账号自定义保留底线（reservePercent / reserveCredits），跨周期自动恢复
    * - 其他：手动 / 连续失败 / refreshToken 撤销 等需人工介入
    */
   disabledReason?:
     | 'manual'
     | 'too_many_failures'
     | 'quota_exceeded'
+    | 'quota_limit_reached'
     | 'invalid_refresh_token'
     | 'too_many_refresh_failures'
 }
@@ -166,6 +172,10 @@ export interface UpdateCredentialRequest {
   thinkingAdaptive?: boolean
   /** 账号级每分钟请求上限（可选，0 = 不限，热生效） */
   maxRpm?: number
+  /** 账号级按套餐百分比保留底线（不传不改；null 清除；(0, 100) 设置） */
+  reservePercent?: number | null
+  /** 账号级按固定 credits 保留底线（不传不改；null 清除；> 0 设置） */
+  reserveCredits?: number | null
 }
 
 // 添加凭据响应

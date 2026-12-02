@@ -69,6 +69,14 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.5".to_string(),
+            is_latest: false,
+            groups: vec![fix_group(vec![Bilingual::new(
+                "修复 cliProtocol 形态下上游以 400 返回额度耗尽时账号不被禁用、不故障转移的问题（#76）",
+                "Fixed accounts not being disabled or failed over when the upstream reports quota exhaustion as HTTP 400 in cliProtocol mode (#76)",
+            )])],
+        },
+        ReleaseNote {
             version: "3.6.4".to_string(),
             is_latest: false,
             groups: vec![

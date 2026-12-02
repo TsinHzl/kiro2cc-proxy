@@ -1,11 +1,40 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { copyToClipboard } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
 import { MathView } from './math'
 import { readMathBlock } from './math-syntax'
+
+type Highlighter = (lang: string, body: string) => string | null
+type Escape = (text: string) => string
+
+// highlight.js 体积较大，仅在首次出现代码块时加载；加载失败后允许下次重试
+let highlighter: Highlighter | null = null
+let escape: Escape | null = null
+let loading: Promise<boolean> | null = null
+
+function loadHighlighter(): Promise<boolean> {
+  loading ??= import('./highlight').then(
+    (m) => {
+      highlighter = m.highlightCode
+      escape = m.escapeHtml
+      return true
+    },
+    () => {
+      loading = null
+      return false
+    },
+  )
+  return loading
+}
+
+/** 纯文本回退：未加载完成或语言未知时，转义后按原样显示 */
+function plainHtml(body: string): string {
+  if (escape) return escape(body)
+  return body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
 
 /**
  * 轻量 Markdown 渲染：只覆盖对话里常见的语法（标题 / 列表 / 引用 / 表格 / 代码块 /
@@ -195,6 +224,23 @@ function renderInline(text: string): ReactNode[] {
 function CodeBlock({ lang, body }: { lang: string; body: string }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const [ready, setReady] = useState(() => highlighter !== null)
+
+  useEffect(() => {
+    if (ready) return
+    let live = true
+    void loadHighlighter().then((ok) => {
+      if (live && ok) setReady(true)
+    })
+    return () => {
+      live = false
+    }
+  }, [ready])
+
+  const html = useMemo(
+    () => (ready && highlighter ? highlighter(lang, body) : null),
+    [ready, lang, body],
+  )
 
   const handleCopy = async () => {
     try {
@@ -220,7 +266,11 @@ function CodeBlock({ lang, body }: { lang: string; body: string }) {
         </button>
       </div>
       <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.65] text-ink">
-        <code>{body}</code>
+        <code
+          className="hljs"
+          // 高亮结果与回退路径都经过 hljs / escapeHtml 转义，此处不承载原始模型输出
+          dangerouslySetInnerHTML={{ __html: html ?? plainHtml(body) }}
+        />
       </pre>
     </div>
   )

@@ -806,4 +806,94 @@ mod tests {
             collect_text(&out)
         );
     }
+
+    #[test]
+    fn stream_context_per_round_settlement_and_drop_flush() {
+        use crate::kiro::model::credentials::KiroCredentials;
+        use crate::kiro::model::usage_limits::{UsageBreakdown, UsageLimitsResponse};
+        use crate::kiro::token_manager::MultiTokenManager;
+        use crate::model::config::Config;
+        use std::sync::Arc;
+
+        let mock_usage = |limit: f64, used: f64| UsageLimitsResponse {
+            next_date_reset: None,
+            subscription_info: None,
+            user_info: None,
+            overage_configuration: None,
+            usage_breakdown_list: vec![UsageBreakdown {
+                resource_type: Some("CREDIT".to_string()),
+                display_name: None,
+                currency: None,
+                unit: None,
+                overage_rate: None,
+                overage_cap: None,
+                current_usage: used as i64,
+                current_usage_with_precision: used,
+                bonuses: Vec::new(),
+                free_trial_info: None,
+                next_date_reset: None,
+                usage_limit: limit as i64,
+                usage_limit_with_precision: limit,
+            }],
+        };
+
+        let mut c1 = KiroCredentials::default();
+        c1.id = Some(1);
+        c1.reserve_credits = Some(1_000.0);
+        let mut c2 = KiroCredentials::default();
+        c2.id = Some(2);
+        c2.reserve_credits = Some(1_000.0);
+
+        let manager = Arc::new(
+            MultiTokenManager::new(Config::default(), vec![c1, c2], None, None, true).unwrap(),
+        );
+        manager.update_balance_snapshot_for_identity(1, 0, 0.0, 0, &mock_usage(5_000.0, 3_950.0));
+        manager.update_balance_snapshot_for_identity(2, 0, 0.0, 0, &mock_usage(5_000.0, 3_950.0));
+
+        {
+            let mut ctx = StreamContext::new_with_thinking("claude-sonnet-4", 100, false)
+                .with_token_manager(Arc::clone(&manager))
+                .with_round_identity(1, 0)
+                .with_usage_tracking(None, None, Some(1), None, None);
+
+            // 第一轮在账号 #1 上重复收到 metering（30 -> 60，以最新值 60 为准）
+            ctx.process_kiro_event(&metering_event(30.0));
+            ctx.process_kiro_event(&metering_event(60.0));
+
+            // 续轮切换至账号 #2：先将 #1 的 60 结算给 #1（触线停用），不影响 #2
+            ctx.set_round_credential(2, 0);
+            let snap_mid = manager.snapshot();
+            assert!(
+                snap_mid
+                    .entries
+                    .iter()
+                    .find(|e| e.id == 1)
+                    .unwrap()
+                    .disabled
+            );
+            assert!(
+                !snap_mid
+                    .entries
+                    .iter()
+                    .find(|e| e.id == 2)
+                    .unwrap()
+                    .disabled
+            );
+
+            // 第二轮在账号 #2 上收到 70，模拟客户端断开不调 generate_final_events 直接 Drop
+            ctx.process_kiro_event(&metering_event(70.0));
+            assert_eq!(ctx.metering_usage, Some(130.0));
+        }
+
+        // Drop 后 #2 的 70 应恰好结算一次（剩余 980 <= 1000 -> #2 停用）
+        let snap_end = manager.snapshot();
+        assert!(
+            snap_end
+                .entries
+                .iter()
+                .find(|e| e.id == 2)
+                .unwrap()
+                .disabled
+        );
+    }
 }

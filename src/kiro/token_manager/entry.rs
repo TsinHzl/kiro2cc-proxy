@@ -35,8 +35,26 @@ pub(crate) struct CredentialEntry {
     pub(crate) last_refreshed_at: Option<Instant>,
     /// 轮转偏移量：429 时 +1，成功时清零；选择账号时优先选 bias 最小的
     pub(crate) rotation_bias: u32,
-    /// 被判定额度用尽的时间（UTC，持久化），用于跨自然月后自动恢复
+    /// 被判定额度用尽或触达保留底线的时间（UTC，持久化），用于跨自然月后自动恢复
     pub(crate) quota_exhausted_at: Option<DateTime<Utc>>,
+    /// 上游返回的下次额度重置时间（UTC，持久化），优先于自然月判定用于自动恢复
+    pub(crate) quota_reset_at: Option<DateTime<Utc>>,
+    /// 触发 `QuotaLimitReached` 时绑定的保留规则指纹（持久化，用于重启后检测规则变更）
+    pub(crate) quota_reserve_fingerprint: Option<String>,
+    /// 凭据身份版本号（仅内存中）：每次更新认证身份字段时递增，
+    /// 用于拦截旧身份在途的余额查询、unsupported 缓存与 metering 扣减误作用于新身份
+    pub(crate) identity_version: u64,
+}
+
+impl CredentialEntry {
+    /// 清除账号的禁用态及关联的额度耗尽/保留底线元数据
+    pub(crate) fn clear_quota_disable(&mut self) {
+        self.disabled = false;
+        self.disabled_reason = None;
+        self.quota_exhausted_at = None;
+        self.quota_reset_at = None;
+        self.quota_reserve_fingerprint = None;
+    }
 }
 
 /// 禁用原因
@@ -49,6 +67,8 @@ pub enum DisabledReason {
     TooManyFailures,
     /// 额度已用尽（如 MONTHLY_REQUEST_COUNT）
     QuotaExceeded,
+    /// 触达账号自定义保留额度底线（reservePercent / reserveCredits）
+    QuotaLimitReached,
     /// refreshToken 已被服务端永久撤销（invalid_grant），需人工更换凭证
     InvalidRefreshToken,
     /// 企业 IdC 账号缺少 profileArn，上游数据面接口强制要求该字段，需人工补充凭证
@@ -64,6 +84,7 @@ impl DisabledReason {
             DisabledReason::Manual => "已被手动禁用",
             DisabledReason::TooManyFailures => "因连续认证失败被自动禁用",
             DisabledReason::QuotaExceeded => "本月请求额度已用尽",
+            DisabledReason::QuotaLimitReached => "已达到账号自定义保留额度底线",
             DisabledReason::InvalidRefreshToken => "refreshToken 已被服务端撤销，需人工更换凭证",
             DisabledReason::ProfileArnMissing => {
                 "缺少 profileArn，无法发起对话请求，需在账号配置中补充"
@@ -101,7 +122,13 @@ pub(crate) struct StatsEntry {
     /// 自动禁用原因（仅持久化自动判定的原因；Manual 由 credentials.json 承载）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) disabled_reason: Option<DisabledReason>,
-    /// 额度用尽时间（UTC RFC3339），用于跨自然月自动恢复
+    /// 额度用尽或触达保留底线的时间（UTC RFC3339），用于跨自然月自动恢复
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) quota_exhausted_at: Option<String>,
+    /// 上游返回的下次额度重置时间（UTC RFC3339），用于精确跨周期自动恢复
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) quota_reset_at: Option<String>,
+    /// 触发 `QuotaLimitReached` 时的保留规则指纹（重启后规则变化时触发重新校准）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) quota_reserve_fingerprint: Option<String>,
 }

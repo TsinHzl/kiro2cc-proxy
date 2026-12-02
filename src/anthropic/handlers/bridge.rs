@@ -423,6 +423,8 @@ pub(crate) enum BridgeRoundOutcome {
         reqwest::Response,
         EventStreamDecoder,
         Option<websearch::WebSearchResults>,
+        u64,
+        u64,
     ),
     Failed(Option<websearch::WebSearchResults>),
 }
@@ -506,10 +508,16 @@ pub(crate) async fn bridge_execute_round(
         )
         .await
     {
-        Ok((response, _credential_id)) => {
+        Ok((response, next_credential_id, next_identity_version)) => {
             // 演进基底更新为本轮续请求所用的状态（下一轮 clone 它）
             bridge.evolution_base = Some(kiro_request.conversation_state);
-            BridgeRoundOutcome::Continued(response, EventStreamDecoder::new(), search_results)
+            BridgeRoundOutcome::Continued(
+                response,
+                EventStreamDecoder::new(),
+                search_results,
+                next_credential_id,
+                next_identity_version,
+            )
         }
         Err(e) => {
             tracing::error!("web_search 续请求发起失败: {}", e);
@@ -558,8 +566,15 @@ pub(crate) fn harvest_bridge_round(
     ctx: &mut StreamContext,
 ) -> BridgeRoundHarvest {
     match outcome {
-        BridgeRoundOutcome::Continued(response, new_decoder, search_results) => {
+        BridgeRoundOutcome::Continued(
+            response,
+            new_decoder,
+            search_results,
+            next_credential_id,
+            next_identity_version,
+        ) => {
             ctx.mark_continuation();
+            ctx.set_round_credential(next_credential_id, next_identity_version);
             let events = build_web_search_result_events(ctx, result_tool_use_id, &search_results);
             // 续流的首个事件前先补发本轮配对结果块，保持块序：
             // server_tool_use → web_search_tool_result → 续流内容

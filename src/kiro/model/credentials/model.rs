@@ -150,6 +150,13 @@ pub struct KiroCredentials {
     #[serde(default = "default_true")]
     pub thinking_adaptive: bool,
 
+    /// 账号级按套餐总额百分比保留底线（可选，范围 `(0, 100)`，例如 `20.0` 表示至少保留 20% 额度）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve_percent: Option<f64>,
+
+    /// 账号级按固定 credits 保留底线（可选，范围 `> 0`，例如 `1000.0` 表示至少保留 1000 credits）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve_credits: Option<f64>,
     /// 账号添加时间（RFC3339 格式，前端展示「添加日期」）
     ///
     /// 新增账号时写入；旧版 credentials.json 不含此字段，加载时补写当前时间
@@ -157,6 +164,36 @@ pub struct KiroCredentials {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub created_at: Option<String>,
+}
+
+impl KiroCredentials {
+    /// 是否配置了有效的账号级保留额度保护（按百分比或固定 credits 任一有效即可）
+    pub fn has_reserve_limit(&self) -> bool {
+        self.reserve_percent
+            .is_some_and(|p| p.is_finite() && p > 0.0 && p < 100.0)
+            || self
+                .reserve_credits
+                .is_some_and(|c| c.is_finite() && c > 0.0)
+    }
+
+    /// 保留规则的确定性指纹（用于持久化 `QuotaLimitReached` 时绑定规则版本；
+    /// 重启后若 `credentials.json` 中的规则已调低、调高或清空，启动校验可识别并重新校准）
+    pub fn reserve_rule_fingerprint(&self) -> Option<String> {
+        if !self.has_reserve_limit() {
+            return None;
+        }
+        let p = self
+            .reserve_percent
+            .filter(|v| v.is_finite() && *v > 0.0 && *v < 100.0)
+            .map(|v| format!("{:.6}", v))
+            .unwrap_or_default();
+        let c = self
+            .reserve_credits
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| format!("{:.6}", v))
+            .unwrap_or_default();
+        Some(format!("{}|{}", p, c))
+    }
 }
 
 /// 对邮箱做部分掩码（保留首字符与域名，如 u***@example.com）
@@ -197,6 +234,8 @@ impl std::fmt::Debug for KiroCredentials {
             .field("proxy_password", &redact(&self.proxy_password))
             .field("disabled", &self.disabled)
             .field("thinking_adaptive", &self.thinking_adaptive)
+            .field("reserve_percent", &self.reserve_percent)
+            .field("reserve_credits", &self.reserve_credits)
             .field("created_at", &self.created_at)
             .finish()
     }

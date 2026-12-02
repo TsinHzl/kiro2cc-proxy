@@ -9,6 +9,7 @@ export type AccountStatusFilter =
   | 'abnormal'
   | 'disabled'
   | 'quota_exceeded'
+  | 'quota_limit_reached'
   | 'pending'
 
 const SEGMENTS: { key: AccountStatusFilter; labelKey: string; pipClass?: string }[] = [
@@ -18,6 +19,7 @@ const SEGMENTS: { key: AccountStatusFilter; labelKey: string; pipClass?: string 
   { key: 'disabled', labelKey: 'credentials.filterDisabled', pipClass: 'bg-ink-3' },
   // 额度耗尽桶：与「已禁用」并列展示，避免跨月可恢复的账号被人工永久禁用桶吞掉
   { key: 'quota_exceeded', labelKey: 'credentials.filterQuotaExceeded', pipClass: 'bg-danger' },
+  { key: 'quota_limit_reached', labelKey: 'credentials.filterQuotaLimitReached', pipClass: 'bg-warn' },
   { key: 'pending', labelKey: 'credentials.filterPending', pipClass: 'bg-brand' },
 ]
 

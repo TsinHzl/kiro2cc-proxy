@@ -209,6 +209,11 @@ impl MultiTokenManager {
                         .quota_exhausted_at
                         .as_ref()
                         .and_then(|ts| ts.parse::<DateTime<Utc>>().ok());
+                    entry.quota_reset_at = s
+                        .quota_reset_at
+                        .as_ref()
+                        .and_then(|ts| ts.parse::<DateTime<Utc>>().ok());
+                    entry.quota_reserve_fingerprint = s.quota_reserve_fingerprint.clone();
                 }
             }
         }
@@ -242,6 +247,7 @@ impl MultiTokenManager {
                                 matches!(
                                     r,
                                     DisabledReason::QuotaExceeded
+                                        | DisabledReason::QuotaLimitReached
                                         | DisabledReason::TooManyFailures
                                         | DisabledReason::InvalidRefreshToken
                                         | DisabledReason::TooManyRefreshFailures
@@ -249,6 +255,8 @@ impl MultiTokenManager {
                                 )
                             }),
                             quota_exhausted_at: e.quota_exhausted_at.map(|t| t.to_rfc3339()),
+                            quota_reset_at: e.quota_reset_at.map(|t| t.to_rfc3339()),
+                            quota_reserve_fingerprint: e.quota_reserve_fingerprint.clone(),
                         },
                     )
                 })

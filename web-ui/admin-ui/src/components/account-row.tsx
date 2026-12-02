@@ -118,6 +118,56 @@ export function AccountRow({
       : null
   // 剩余百分比：进度条按”剩余”语义渲染（越消费越短），超额用完时为 0%
   const remainingPct = usedPct === null ? null : Math.max(0, 100 - Math.min(100, usedPct))
+  // 账号级保留底线（与后端口径严格对齐：reservePercent ∈ (0, 100)，reserveCredits > 0）
+  const validReservePercent =
+    credential.reservePercent !== undefined &&
+    Number.isFinite(credential.reservePercent) &&
+    credential.reservePercent > 0 &&
+    credential.reservePercent < 100
+      ? credential.reservePercent
+      : null
+  const validReserveCredits =
+    credential.reserveCredits !== undefined &&
+    Number.isFinite(credential.reserveCredits) &&
+    credential.reserveCredits > 0
+      ? credential.reserveCredits
+      : null
+  const hasReserve = validReservePercent !== null || validReserveCredits !== null
+  const reserveFloor =
+    hasReserve && balance && balance.usageLimit > 0
+      ? Math.max(
+          validReservePercent !== null ? (balance.usageLimit * validReservePercent) / 100 : 0,
+          validReserveCredits ?? 0,
+        )
+      : null
+  // 进度条上停用警戒线位置（已用比例上限 = (1 - floor / limit) * 100%）
+  const reserveStopPct =
+    reserveFloor !== null && balance && balance.usageLimit > 0
+      ? Math.max(0, Math.min(100, (1 - reserveFloor / balance.usageLimit) * 100))
+      : null
+  const reserveParts: string[] = []
+  if (validReservePercent !== null) {
+    reserveParts.push(`${validReservePercent}%`)
+  }
+  if (validReserveCredits !== null) {
+    reserveParts.push(formatCredits(validReserveCredits))
+  }
+  const reserveSummary = reserveParts.length > 0 ? reserveParts.join(' · ') : null
+  const reserveUsable =
+    reserveFloor !== null && balance
+      ? credential.disabled && credential.disabledReason === 'quota_limit_reached'
+        ? 0
+        : Math.max(0, balance.remaining - reserveFloor)
+      : null
+  const reserveTooltip =
+    reserveFloor !== null && reserveUsable !== null
+      ? t('credentials.reserveBarTooltip', {
+          floor: formatCredits(reserveFloor),
+          usable: formatCredits(reserveUsable),
+        })
+      : reserveSummary
+        ? t('credentials.reserveTagTooltip', { rule: reserveSummary })
+        : undefined
   const numFmt = localeTag()
   const nowMs = useNowTick()
   const resetCountdown = balance ? formatQuotaResetCountdown(balance.nextResetAt, t, nowMs) : null
@@ -284,7 +334,8 @@ export function AccountRow({
             )}
           </div>
           <div
-            className={`flex h-[5px] overflow-hidden rounded-full bg-track ${
+            title={reserveTooltip}
+            className={`relative flex h-[5px] overflow-hidden rounded-full bg-track ${
               !balance && loadingBalance ? 'animate-pulse' : ''
             }`}
           >
@@ -294,14 +345,28 @@ export function AccountRow({
                 style={{ width: `${Math.min(100, usedPct ?? 0)}%`, backgroundImage: quotaTone(remainingPct).grad }}
               />
             )}
+            {reserveStopPct !== null && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-warn shadow-[0_0_2px_rgba(0,0,0,0.4)]"
+                style={{ left: `${reserveStopPct}%` }}
+              />
+            )}
           </div>
-          {resetCountdown && (
-            <span
-              title={resetTitle}
-              className="whitespace-nowrap text-[10px] leading-tight tracking-[0.01em] text-ink-3 tabular-nums"
-            >
-              {resetCountdown}
-            </span>
+          {(resetCountdown || reserveSummary) && (
+            <div className="flex items-center justify-between gap-2 text-[10px] leading-tight tracking-[0.01em] text-ink-3 tabular-nums">
+              <span title={resetTitle} className="truncate whitespace-nowrap">
+                {resetCountdown ?? ''}
+              </span>
+              {reserveSummary && (
+                <span
+                  title={reserveTooltip}
+                  className="flex-none whitespace-nowrap rounded bg-warn-soft px-1 py-px font-mono text-[9.5px] font-medium text-warn"
+                >
+                  {t('credentials.reserveBadge', { rule: reserveSummary })}
+                </span>
+              )}
+            </div>
           )}
         </div>
       </td>

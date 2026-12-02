@@ -504,6 +504,8 @@ mod tests {
             response,
             EventStreamDecoder::new(),
             Some(sample_search_results()),
+            1,
+            0,
         );
 
         let harvest = harvest_bridge_round(outcome, "tu-cont-1", &mut ctx);

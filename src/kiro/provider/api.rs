@@ -10,7 +10,7 @@ impl KiroProvider {
         is_compact: bool,
         thinking_adaptive_requested: bool,
         bound_ids: &[u64],
-    ) -> anyhow::Result<(reqwest::Response, u64)> {
+    ) -> anyhow::Result<(reqwest::Response, u64, u64)> {
         self.call_api_with_retry(
             request_body,
             false,
@@ -42,7 +42,7 @@ impl KiroProvider {
         is_compact: bool,
         thinking_adaptive_requested: bool,
         bound_ids: &[u64],
-    ) -> anyhow::Result<(reqwest::Response, u64)> {
+    ) -> anyhow::Result<(reqwest::Response, u64, u64)> {
         self.call_api_with_retry(
             request_body,
             true,

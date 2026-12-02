@@ -523,6 +523,15 @@ pub(crate) fn build_model_list() -> Vec<Model> {
             max_tokens: 32000,
         },
         Model {
+            id: "amazon-ergo".to_string(),
+            object: "model".to_string(),
+            created: 1770314400,
+            owned_by: "amazon".to_string(),
+            display_name: "Amazon Ergo".to_string(),
+            model_type: "chat".to_string(),
+            max_tokens: 32000,
+        },
+        Model {
             id: "gpt-5.6-sol".to_string(),
             object: "model".to_string(),
             created: 1770314400,
@@ -594,6 +603,8 @@ pub(crate) fn guess_owned_by(model_id: &str) -> &'static str {
         "kimi"
     } else if id.contains("grok") {
         "xai"
+    } else if id.contains("amazon") || id.contains("ergo") {
+        "amazon"
     } else {
         "unknown"
     }

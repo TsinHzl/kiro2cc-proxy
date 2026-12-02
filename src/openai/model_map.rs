@@ -120,6 +120,7 @@ mod tests {
         assert_eq!(map_model("deepseek-v3.2"), "deepseek-v3.2");
         assert_eq!(map_model("auto"), "auto");
         assert_eq!(map_model("minimax-m2.5"), "minimax-m2.5");
+        assert_eq!(map_model("amazon-ergo"), "amazon-ergo");
     }
 
     #[test]

@@ -1,0 +1,34 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "dd65d80061d1a9761546171e4fa3d387d209c628",
+  "prompts": {
+    "6aa92e66ad2a9b37": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7350d5f4-ebc8-4b31-afe2-0ea6c348423e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    },
+    "e92bb2d0076322a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b280340a-8bf2-47f5-9fc0-b8466930f34b",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 3,
+      "total_deletions": 5,
+      "accepted_lines": 3,
+      "overriden_lines": 0
+    }
+  }
+}

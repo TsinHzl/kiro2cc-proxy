@@ -269,11 +269,12 @@ impl MultiTokenManager {
         }
         let migrated = {
             let mut entries = self.entries.lock();
-            entries
-                .iter_mut()
-                .filter(|e| e.credentials.max_rpm == 0)
-                .map(|e| e.credentials.max_rpm = legacy)
-                .count()
+            let mut count = 0;
+            for e in entries.iter_mut().filter(|e| e.credentials.max_rpm == 0) {
+                e.credentials.max_rpm = legacy;
+                count += 1;
+            }
+            count
         };
         if migrated > 0 {
             self.persist_credentials()?;

@@ -1046,6 +1046,22 @@ mod tests {
     }
 
     #[test]
+    fn test_remove_legacy_max_rpm_key_keeps_other_fields() {
+        let dir = temp_config_dir("legacy-rpm");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"maxRpmPerCredential":16,"port":9090}"#).unwrap();
+
+        remove_legacy_max_rpm_key(&path).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(json.get("maxRpmPerCredential").is_none());
+        assert_eq!(json["port"], serde_json::json!(9090));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn test_get_runtime_config_fallback_defaults() {
         // config.json 缺失字段时 GET 的兜底逻辑与 serde default 一致：
         // port 缺失 → 8080，proxyUrl 缺失 → None

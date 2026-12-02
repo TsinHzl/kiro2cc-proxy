@@ -224,7 +224,10 @@ async fn main() {
                 );
                 if let Err(e) = admin::remove_legacy_max_rpm_key(std::path::Path::new(&config_path))
                 {
-                    tracing::warn!("从 config.json 移除 maxRpmPerCredential 失败: {}", e);
+                    tracing::error!(
+                        "从 config.json 移除 maxRpmPerCredential 失败: {}；请手动删除该键，否则下次启动会再次覆盖未设置上限的账号",
+                        e
+                    );
                 }
             }
             Err(e) => tracing::error!("迁移 maxRpmPerCredential 失败，下次启动重试: {}", e),

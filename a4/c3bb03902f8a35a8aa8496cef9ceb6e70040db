@@ -1,0 +1,35 @@
+docs/源码全景解析.md
+  0d00cc84ee5acdac 734,914,1120,1122
+src/kiro/provider/api.rs
+  0d00cc84ee5acdac 190-191
+docs/代码速查表.md
+  0d00cc84ee5acdac 207-208
+src/kiro/token_manager/manager/reports.rs
+  0d00cc84ee5acdac 274
+src/kiro/provider/tests.rs
+  0d00cc84ee5acdac 97-127
+src/kiro/provider/errors.rs
+  0d00cc84ee5acdac 218-224
+src/kiro/provider/retry.rs
+  0d00cc84ee5acdac 301-302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a4c3bb03902f8a35a8aa8496cef9ceb6e70040db",
+  "prompts": {
+    "0d00cc84ee5acdac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "554ed8ec-763e-4545-b72f-65bd1a8c9736",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 51,
+      "total_deletions": 11,
+      "accepted_lines": 50,
+      "overriden_lines": 1
+    }
+  }
+}

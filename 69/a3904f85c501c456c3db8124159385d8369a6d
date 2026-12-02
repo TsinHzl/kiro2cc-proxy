@@ -1,0 +1,39 @@
+src/admin/changelog_data.rs
+  99206fb8a1ba4aa1 72-75,78,83-84,87-88,91-94
+  73e813189702e945 76-77,79-82,85-86,89-90
+Cargo.toml
+  99206fb8a1ba4aa1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "69a3904f85c501c456c3db8124159385d8369a6d",
+  "prompts": {
+    "73e813189702e945": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67c89adf-fdc0-496a-9da9-6919d4104691",
+        "model": "deepseek-v4-1-flash-economy-261017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 10,
+      "total_deletions": 16,
+      "accepted_lines": 10,
+      "overriden_lines": 0
+    },
+    "99206fb8a1ba4aa1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e4cb1cd5-bafc-4b89-a1a0-4098bc6e6a5c",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 31,
+      "total_deletions": 1,
+      "accepted_lines": 15,
+      "overriden_lines": 0
+    }
+  }
+}

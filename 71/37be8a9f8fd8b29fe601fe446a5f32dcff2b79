@@ -1,0 +1,74 @@
+src/kiro/token_manager/manager/core.rs
+  0d00cc84ee5acdac 272-277
+docs/源码阅读路线图.md
+  0d00cc84ee5acdac 344,406
+src/admin/handlers.rs
+  0d00cc84ee5acdac 1049-1063
+docs/高并发优化状态报告.md
+  0d00cc84ee5acdac 5
+docs/代码速查表.md
+  0d00cc84ee5acdac 206
+src/kiro/token_manager/tests/refresh.rs
+  0d00cc84ee5acdac 465-491
+src/main.rs
+  0d00cc84ee5acdac 227-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "7137be8a9f8fd8b29fe601fe446a5f32dcff2b79",
+  "prompts": {
+    "0d00cc84ee5acdac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "554ed8ec-763e-4545-b72f-65bd1a8c9736",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 58,
+      "total_deletions": 38,
+      "accepted_lines": 58,
+      "overriden_lines": 0
+    },
+    "1383bb737c3f9146": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6436214-a647-41a9-bc1a-978b2d253168",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 162,
+      "total_deletions": 0,
+      "accepted_lines": 162,
+      "overriden_lines": 0
+    },
+    "4acf39a54fe83cdb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "642c11be-bb21-4bcb-93c0-f83f00f9a717",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 228,
+      "total_deletions": 0,
+      "accepted_lines": 228,
+      "overriden_lines": 0
+    },
+    "ca7cd157fb77231f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3306adc1-b8fb-4c6c-aafa-50107f88e2e6",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 145,
+      "total_deletions": 0,
+      "accepted_lines": 145,
+      "overriden_lines": 0
+    }
+  }
+}

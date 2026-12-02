@@ -1,0 +1,77 @@
+src/kiro/token_manager/tests/reserve.rs
+  e92bb2d0076322a0 1-834
+web-ui/admin-ui/src/components/balance-dialog.tsx
+  e92bb2d0076322a0 623-625,628-634,638-640
+web-ui/admin-ui/src/i18n/locales/zh.json
+  e92bb2d0076322a0 164,195,245-255
+src/kiro/provider/tests.rs
+  e92bb2d0076322a0 54,155,693,723,751,1059
+web-ui/admin-ui/src/components/account-toolbar.tsx
+  e92bb2d0076322a0 12,22
+web-ui/admin-ui/src/lib/account-state.ts
+  e92bb2d0076322a0 7,83,143-147
+src/kiro/token_manager/manager/core.rs
+  e92bb2d0076322a0 121-123,184-186,208-210,363,418,429-433,443,468-472,480,499,544,548,557-558,560-563,613,615,622-629,728,738-739,741-756,903,907,912,917-918,923,940,981,986,989-991,1001
+web-ui/admin-ui/src/i18n/locales/en.json
+  e92bb2d0076322a0 164,195,245-255
+src/anthropic/handlers/tests/websearch.rs
+  e92bb2d0076322a0 119-120
+src/anthropic/handlers/post_messages_cc/tests/continuation.rs
+  e92bb2d0076322a0 507-508
+src/anthropic/handlers/stream.rs
+  e92bb2d0076322a0 79-80,126-127,557-559
+src/kiro/provider/retry.rs
+  e92bb2d0076322a0 66,294
+web-ui/admin-ui/src/components/account-row.tsx
+  e92bb2d0076322a0 121-170,337-338,348-352,356-369
+src/kiro/token_manager/manager/mod.rs
+  e92bb2d0076322a0 1,7,11-12
+src/kiro/token_manager/entry.rs
+  e92bb2d0076322a0 38,40-46,49-57,70-71,87,125,128-133
+web-ui/admin-ui/src/components/dashboard.tsx
+  e92bb2d0076322a0 278
+src/kiro/token_manager/manager/stats.rs
+  e92bb2d0076322a0 212-216,250,258-259
+src/anthropic/handlers/bridge.rs
+  e92bb2d0076322a0 426-427,511,514-520,569-575,577
+src/kiro/provider/api.rs
+  e92bb2d0076322a0 13,45
+README.en.md
+  e92bb2d0076322a0 744-762
+README.md
+  e92bb2d0076322a0 779-797
+src/anthropic/handlers/nonstream.rs
+  e92bb2d0076322a0 280-281,348,350-353,478,497-506,565-567,792
+src/anthropic/stream/context/mod.rs
+  e92bb2d0076322a0 114-123,176-180,184-220,286,338-340,505-509,512,1217-1218,1255-1260
+src/anthropic/stream/tests/context.rs
+  e92bb2d0076322a0 809-898
+src/kiro/provider/core.rs
+  e92bb2d0076322a0 177-180
+src/kiro/token_manager/manager/reserve.rs
+  e92bb2d0076322a0 1-810
+src/kiro/token_manager/tests/mod.rs
+  e92bb2d0076322a0 11
+src/kiro/token_manager/manager/reports.rs
+  e92bb2d0076322a0 329,332-333,341,344-348,351-361,364,366-367,375,380,429-432,446,456-460,465-470,476-477,488-489
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "6ffb391190f6c7c1322926e28f98cdc9b554166c",
+  "prompts": {
+    "e92bb2d0076322a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b280340a-8bf2-47f5-9fc0-b8466930f34b",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 2198,
+      "total_deletions": 89,
+      "accepted_lines": 2198,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -86,7 +86,9 @@ const LANGUAGES = {
   yaml,
 }
 
-// 自动探测只在注册子集内比对，避免把未标注语言的代码误判成别的语法
+// 自动探测只在注册子集内比对，避免把未标注语言的代码误判成别的语法。
+// 与上方 LANGUAGES 手工同步：新增语言时除注册外，还需确认是否加入此清单；
+// 排除项为易误判的 markdown / plaintext / diff / ini，以及命中率偏低的 php / ruby。
 const AUTO_LANGUAGES = [
   'typescript',
   'javascript',

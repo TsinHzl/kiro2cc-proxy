@@ -90,8 +90,10 @@
     --quota-danger-badge-bg: #fff1f2;
     --quota-danger-badge-text: #d81c45;
     --code-bg: #FBFBFC;
-    /* 代码块语法着色令牌（highlight.js 语义类），浅/暗两套均以 --code-bg / --surface-2 为底校准到 WCAG AA 4.5:1。
-       不纳入 scripts/theme-contrast.py 审计矩阵（该脚本只校验既有语义令牌），调整取值时请手工复核对比度 */
+    /* 代码块语法着色令牌（highlight.js 语义类）。取值以默认主题的 --surface-2（浅色 #FAFAFB / 暗色 #1B1E22）
+       为底校准到 WCAG AA 4.5:1；36 个色彩主题会覆写 --surface-2，偏色底色下部分取值可能低于 4.5
+       （实测最低 2.77:1，见 dark-nord 的注释色）。不纳入 scripts/theme-contrast.py 审计矩阵
+       （该脚本只校验既有语义令牌），如需逐主题达标请在对应 .theme-<id> 内覆写。 */
     --hljs-comment: #5F646B;
     --hljs-keyword: #A626A4;
     --hljs-string: #3E7F3A;
@@ -179,8 +181,10 @@
     --quota-danger-badge-bg: rgba(244, 63, 94, .15);
     --quota-danger-badge-text: #fb7185;
     --code-bg: #0A0B0D;
-    /* 代码块语法着色令牌（highlight.js 语义类），浅/暗两套均以 --code-bg / --surface-2 为底校准到 WCAG AA 4.5:1。
-       不纳入 scripts/theme-contrast.py 审计矩阵（该脚本只校验既有语义令牌），调整取值时请手工复核对比度 */
+    /* 代码块语法着色令牌（highlight.js 语义类）。取值以默认主题的 --surface-2（浅色 #FAFAFB / 暗色 #1B1E22）
+       为底校准到 WCAG AA 4.5:1；36 个色彩主题会覆写 --surface-2，偏色底色下部分取值可能低于 4.5
+       （实测最低 2.77:1，见 dark-nord 的注释色）。不纳入 scripts/theme-contrast.py 审计矩阵
+       （该脚本只校验既有语义令牌），如需逐主题达标请在对应 .theme-<id> 内覆写。 */
     --hljs-comment: #8B9099;
     --hljs-keyword: #C678DD;
     --hljs-string: #98C379;

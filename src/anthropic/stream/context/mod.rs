@@ -111,6 +111,16 @@ pub struct StreamContext {
     credits_is_sub: bool,
     /// 请求结果守卫：正常落库时解除，未走到终点就被丢弃即记为客户端取消
     request_guard: Option<RequestGuard>,
+    /// 多账号 Token 管理器（用于按轮次上报真实 credits 消耗，驱动保留额度保护）
+    token_manager: Option<Arc<crate::kiro::token_manager::MultiTokenManager>>,
+    /// 当前上游轮次实际使用的账号 ID（桥接续流换号时会更新）
+    round_credential_id: Option<u64>,
+    /// 当前上游轮次绑定账号的身份版本号（防止换身份后旧轮次扣减误作用于新身份）
+    round_identity_version: Option<u64>,
+    /// 当前上游轮次最新解码到的 metering credits（尚未向 token_manager 提交）
+    round_metering_usage: Option<f64>,
+    /// 已向 token_manager 提交的前序轮次 credits 累计和（供整轮展示汇总）
+    settled_metering_total: f64,
 }
 
 impl StreamContext {
@@ -163,7 +173,49 @@ impl StreamContext {
             credits_recorded: false,
             credits_is_sub: false,
             request_guard: None,
+            token_manager: None,
+            round_credential_id: None,
+            round_identity_version: None,
+            round_metering_usage: None,
+            settled_metering_total: 0.0,
         }
+    }
+
+    /// 注入多账号 Token 管理器（用于在每轮结束或流中止时上报真实 credits 消耗，驱动保留额度保护）
+    pub fn with_token_manager(
+        mut self,
+        token_manager: Arc<crate::kiro::token_manager::MultiTokenManager>,
+    ) -> Self {
+        self.token_manager = Some(token_manager);
+        self
+    }
+
+    /// 绑定首轮实际执行请求时的账号 ID 与身份版本号（由 provider 在选号瞬间捕获并透传）
+    pub fn with_round_identity(mut self, credential_id: u64, identity_version: u64) -> Self {
+        self.round_credential_id = Some(credential_id);
+        self.round_identity_version = Some(identity_version);
+        self
+    }
+
+    /// 结算当前上游轮次已解码到的 credits 到 `MultiTokenManager`（幂等：每轮恰好提交一次）。
+    ///
+    /// 在桥接续请求发起前、流正常收尾、错误收尾及 `Drop` 时调用，
+    /// 确保无论正常结束、超时、失败还是客户端中途断开都不丢账、不重复记账。
+    pub fn flush_current_round_credits(&mut self) {
+        let Some(credits) = self.round_metering_usage.take() else {
+            return;
+        };
+        self.settled_metering_total += credits;
+        if let (Some(tm), Some(cred_id)) = (&self.token_manager, self.round_credential_id) {
+            tm.record_credits_used_for_identity(cred_id, self.round_identity_version, credits);
+        }
+    }
+
+    /// 切换到桥接续流新轮次的实际账号 ID 与身份版本号（先结算上一轮未提交的 credits）
+    pub fn set_round_credential(&mut self, credential_id: u64, identity_version: u64) {
+        self.flush_current_round_credits();
+        self.round_credential_id = Some(credential_id);
+        self.round_identity_version = Some(identity_version);
     }
 
     /// 注入请求结果守卫（用于记录失败 / 客户端取消，见 `model::usage::RequestGuard`）
@@ -231,6 +283,7 @@ impl StreamContext {
     }
 
     pub(crate) fn mark_continuation(&mut self) {
+        self.flush_current_round_credits();
         self.has_continuation = true;
     }
 
@@ -282,6 +335,9 @@ impl StreamContext {
         self.usage_tracker = tracker;
         self.api_key_id = api_key_id;
         self.credential_id = credential_id;
+        if self.round_credential_id.is_none() {
+            self.round_credential_id = credential_id;
+        }
         self.client_ip = client_ip;
         self.user_agent = user_agent;
         self
@@ -446,16 +502,14 @@ impl StreamContext {
                 Vec::new()
             }
             Event::Metering(metering) => {
-                let prev = self.metering_usage;
-                // 桥接续流的每一轮都是独立的上游请求，各自带一次 meteringEvent：
-                // 续流轮累加，本回复的 credits 才是各轮之和；同一轮内重复出现则仍以最新值覆盖
-                self.metering_usage = Some(match prev {
-                    Some(p) if self.has_continuation => p + metering.usage,
-                    _ => metering.usage,
-                });
+                let prev_round = self.round_metering_usage;
+                // 同一轮次内重复收到 meteringEvent 以最新值覆盖（不重复累加），
+                // 整轮展示口径 = 已结算前序轮次总和 + 本轮最新值
+                self.round_metering_usage = Some(metering.usage);
+                self.metering_usage = Some(self.settled_metering_total + metering.usage);
                 self.metering_cache_read_tokens = metering.cache_read_input_tokens;
                 self.metering_cache_creation_tokens = metering.cache_creation_input_tokens;
-                if let Some(prev_val) = prev.filter(|_| !self.has_continuation) {
+                if let Some(prev_val) = prev_round {
                     tracing::warn!(
                         "[metering] 同一请求收到第2次 meteringEvent: new={} {} prev={} model={}",
                         metering.usage,
@@ -1160,6 +1214,8 @@ impl StreamContext {
         if let Some(guard) = self.request_guard.as_mut() {
             guard.settle();
         }
+        // 结算本轮尚未提交的真实 credits 消耗（幂等，Drop 不会重复提交）
+        self.flush_current_round_credits();
         // 断点记账：响应已完整产出，提交本请求的缓存写入；5m/1h 按断点 ttl 拆分。
         // 未开启时 cache_creation 全部归到 5m（与非流式 metering Layer 1 一致）
         // 本地写入的提交与上报口径解耦：即便本次用 metering 真值上报也要提交，
@@ -1194,5 +1250,13 @@ impl StreamContext {
         ));
 
         events
+    }
+}
+
+impl Drop for StreamContext {
+    fn drop(&mut self) {
+        // 无论正常结束、上游错误、超时还是客户端中途断开，只要已解码到 meteringEvent，
+        // 均在此兜底结算（与 finish_stream / 桥接续流前 flush 共用 take() 保证恰好一次）
+        self.flush_current_round_credits();
     }
 }

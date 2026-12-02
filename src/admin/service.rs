@@ -162,6 +162,8 @@ impl AdminService {
                 has_proxy: entry.has_proxy,
                 proxy_url: entry.proxy_url,
                 thinking_adaptive: entry.thinking_adaptive,
+                reserve_percent: entry.reserve_percent,
+                reserve_credits: entry.reserve_credits,
                 health_status: entry.health_status,
                 throttle_count: self
                     .throttle_log_store
@@ -359,6 +361,8 @@ impl AdminService {
         // 构建账号对象
         let email = req.email.clone();
         let initially_disabled = req.disabled;
+        Self::validate_reserve_fields(req.reserve_percent, req.reserve_credits)?;
+
         let new_cred = KiroCredentials {
             id: None,
             access_token: None,
@@ -386,7 +390,9 @@ impl AdminService {
             disabled: initially_disabled,
             endpoint: None,
             thinking_adaptive: true, // 新添加的账号默认注入 thinking 字段（默认开启）
-            created_at: None,        // 由 token_manager::add_credential 统一写入添加时间
+            reserve_percent: req.reserve_percent,
+            reserve_credits: req.reserve_credits,
+            created_at: None, // 由 token_manager::add_credential 统一写入添加时间
         };
 
         // 调用 token_manager 添加账号
@@ -441,12 +447,39 @@ impl AdminService {
         Ok(())
     }
 
+    /// 校验账号级保留额度字段（新增与编辑共用，越界值一律返回 400）
+    fn validate_reserve_fields(
+        reserve_percent: Option<f64>,
+        reserve_credits: Option<f64>,
+    ) -> Result<(), AdminServiceError> {
+        if let Some(p) = reserve_percent
+            && (!p.is_finite() || p <= 0.0 || p >= 100.0)
+        {
+            return Err(AdminServiceError::InvalidCredential(
+                "按比例保留值必须大于 0 且小于 100".to_string(),
+            ));
+        }
+        if let Some(c) = reserve_credits
+            && (!c.is_finite() || c <= 0.0)
+        {
+            return Err(AdminServiceError::InvalidCredential(
+                "按 credits 保留值必须大于 0".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     /// 更新账号配置
     pub async fn update_credential(
         &self,
         id: u64,
         req: UpdateCredentialRequest,
     ) -> Result<(), AdminServiceError> {
+        Self::validate_reserve_fields(
+            req.reserve_percent.flatten(),
+            req.reserve_credits.flatten(),
+        )?;
+
         self.token_manager
             .update_credential(id, req)
             .await

@@ -51,6 +51,7 @@ mod tests {
         let provider = create_test_provider(config, credentials.clone());
         let ctx = CallContext {
             id: 1,
+            identity_version: 0,
             credentials,
             token: "test_token".to_string(),
         };
@@ -151,6 +152,7 @@ mod tests {
         let provider = create_test_provider(config, credentials.clone());
         let ctx = CallContext {
             id: 1,
+            identity_version: 0,
             credentials,
             token: "test_token".to_string(),
         };
@@ -688,6 +690,7 @@ mod tests {
         let provider = create_test_provider(config, creds.clone());
         let ctx = CallContext {
             id: 5,
+            identity_version: 0,
             credentials: creds,
             token: "tok".to_string(),
         };
@@ -717,6 +720,7 @@ mod tests {
         let provider = create_test_provider(config, creds.clone());
         let ctx = CallContext {
             id: 6,
+            identity_version: 0,
             credentials: creds,
             token: "tok".to_string(),
         };
@@ -744,6 +748,7 @@ mod tests {
         let provider = create_test_provider(config, creds.clone());
         let ctx = CallContext {
             id: 7,
+            identity_version: 0,
             credentials: creds,
             token: "tok".to_string(),
         };
@@ -1051,6 +1056,7 @@ mod tests {
         let provider = create_test_provider(config, creds.clone());
         let ctx = CallContext {
             id: 1,
+            identity_version: 0,
             credentials: creds,
             token: "tok".to_string(),
         };

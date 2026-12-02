@@ -259,6 +259,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       abnormal: 0,
       disabled: 0,
       quota_exceeded: 0,
+      quota_limit_reached: 0,
       pending: 0,
     }
     filtered.forEach(c => {

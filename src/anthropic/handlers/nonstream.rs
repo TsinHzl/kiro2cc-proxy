@@ -277,8 +277,8 @@ pub(crate) async fn handle_non_stream_request(
         user_agent.clone(),
     );
 
-    // 调用 Kiro API（支持多账号故障转移）
-    let (response, credential_id) = match provider
+    // 调用 Kiro API（支持多账号故障转移），同时带回选中账号瞬间的 identity_version
+    let (response, credential_id, credential_identity_version) = match provider
         .call_api(
             request_body,
             is_compact_request,
@@ -345,7 +345,12 @@ pub(crate) async fn handle_non_stream_request(
     let context_input_tokens: Option<i32> = None;
     let mut metering_cache_read_tokens: Option<i32> = None;
     let mut metering_cache_creation_tokens: Option<i32> = None;
+    let mut round_metering_usage: Option<f64> = None;
     let mut metering_usage: Option<f64> = None;
+    // 每轮续请求可能故障转移到不同账号，直接沿用 provider 选号瞬间捕获的 (credential_id, identity_version)，
+    // 防止在途更换同 ID 凭据后把旧响应扣给新身份
+    let mut current_round_credential_id = credential_id;
+    let mut current_round_identity_version = Some(credential_identity_version);
 
     // 收集工具调用的增量 JSON
     let mut tool_json_buffers: std::collections::HashMap<String, String> =
@@ -470,7 +475,7 @@ pub(crate) async fn handle_non_stream_request(
                                 metering_cache_read_tokens = metering.cache_read_input_tokens;
                                 metering_cache_creation_tokens =
                                     metering.cache_creation_input_tokens;
-                                metering_usage = Some(metering.usage);
+                                round_metering_usage = Some(metering.usage);
                             }
                             Event::Exception { exception_type, .. }
                                 if exception_type == "ContentLengthExceededException" =>
@@ -488,6 +493,16 @@ pub(crate) async fn handle_non_stream_request(
         }
 
         flush_native_reasoning(&mut native_reasoning, &mut native_thinking_blocks);
+
+        // 结算本轮次实际账号的 credits（在发起续请求之前提交，避免本轮触线账号继续承接续轮）
+        if let Some(rc) = round_metering_usage.take() {
+            metering_usage = Some(metering_usage.unwrap_or(0.0) + rc);
+            provider.token_manager().record_credits_used_for_identity(
+                current_round_credential_id,
+                current_round_identity_version,
+                rc,
+            );
+        }
 
         // 事件读取完毕：无待执行搜索 → 全部轮次结束，退出收集循环
         // （thinking 剥离与 JSON 组装在循环后统一进行，见下方）
@@ -547,7 +562,9 @@ pub(crate) async fn handle_non_stream_request(
             )
             .await
         {
-            Ok((resp, _credential_id)) => {
+            Ok((resp, next_credential_id, next_identity_version)) => {
+                current_round_credential_id = next_credential_id;
+                current_round_identity_version = Some(next_identity_version);
                 body_bytes = match resp.bytes().await {
                     Ok(bytes) => bytes,
                     Err(e) => {
@@ -772,7 +789,7 @@ pub(crate) async fn handle_non_stream_request(
             },
         );
     }
-    // 已按完成落库：解除守卫
+    // 已按完成落库：解除守卫（每轮 credits 已在 'rounds 循环内逐轮结算）
     if let Some(guard) = request_guard.as_mut() {
         guard.settle();
     }

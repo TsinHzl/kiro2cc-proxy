@@ -4,6 +4,7 @@ import { localeTag } from '@/lib/locale'
 /** 账号派生状态（design.md 决策 5：状态列 / 工具栏计数 / 筛选共用同一判定） */
 export type AccountState =
   | 'quota_exceeded'
+  | 'quota_limit_reached'
   | 'disabled'
   | 'error'
   | 'warning'
@@ -79,6 +80,7 @@ export function deriveAccountState(
   // 额度耗尽优先于通用「已禁用」：仪表盘禁用计数 + 工具栏「已禁用」筛选项
   // 都不应吞掉这一类，让用户能在筛选里精确看到下月自动恢复的账号
   if (item.disabled && item.disabledReason === 'quota_exceeded') return 'quota_exceeded'
+  if (item.disabled && item.disabledReason === 'quota_limit_reached') return 'quota_limit_reached'
   if (item.disabled) return 'disabled'
   if (item.healthStatus === 'unhealthy' || item.healthStatus === 'degraded') return 'error'
   if (item.healthStatus === 'warning') return 'warning'
@@ -137,6 +139,12 @@ export const ACCOUNT_STATE_VISUAL: Record<AccountState, AccountStateVisual> = {
     tagClass: 'text-danger bg-danger-soft border-transparent',
     pipClass: 'bg-danger ring-[2.5px] ring-danger-soft',
     avatarClass: 'bg-danger-soft text-danger',
+  },
+  quota_limit_reached: {
+    labelKey: 'credentials.stateQuotaLimitReached',
+    tagClass: 'text-warn bg-warn-soft border-transparent',
+    pipClass: 'bg-warn ring-[2.5px] ring-warn-soft',
+    avatarClass: 'bg-warn-soft text-warn',
   },
 }
 

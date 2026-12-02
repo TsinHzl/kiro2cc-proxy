@@ -344,6 +344,8 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            reserve_percent: None,
+            reserve_credits: None,
             created_at: None,
         };
 
@@ -470,6 +472,8 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            reserve_percent: None,
+            reserve_credits: None,
             created_at: None,
         };
 
@@ -508,6 +512,8 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            reserve_percent: None,
+            reserve_credits: None,
             created_at: None,
         };
 
@@ -628,6 +634,8 @@ mod tests {
             disabled: false,
             endpoint: None,
             thinking_adaptive: false,
+            reserve_percent: None,
+            reserve_credits: None,
             created_at: None,
         };
 

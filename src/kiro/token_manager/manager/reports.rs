@@ -326,11 +326,11 @@ impl MultiTokenManager {
         result
     }
 
-    /// 跨自然月后自动解除因额度用尽而禁用的账号
+    /// 跨自然月（或到达上游 nextDateReset）后自动解除因额度用尽 / 触达保留底线而禁用的账号
     ///
     /// Kiro 的 MONTHLY_REQUEST_COUNT 按自然月重置，因此只要当前月份不同于
-    /// 被判定耗尽时的月份，就应重新放回可用池；若下个月仍无额度，
-    /// 上游会再次返回 402 并重新禁用，代价仅一次请求。
+    /// 被判定耗尽时的月份（或已到达上游返回的 `quota_reset_at`），就应重新放回可用池；
+    /// 若下个周期仍无额度，上游会再次返回 402 或校准后重新禁用。
     ///
     /// 返回被恢复的账号数量。
     pub(crate) fn recover_expired_quota_disables(&self) -> usize {
@@ -338,22 +338,33 @@ impl MultiTokenManager {
         let now_year_month = (now.year(), now.month());
         let recovered = {
             let mut entries = self.entries.lock();
+            let mut snapshots = self.balance_snapshots.lock();
             let mut ids = Vec::new();
             for e in entries.iter_mut() {
-                if !e.disabled || e.disabled_reason != Some(DisabledReason::QuotaExceeded) {
+                let is_quota_disable = matches!(
+                    e.disabled_reason,
+                    Some(DisabledReason::QuotaExceeded | DisabledReason::QuotaLimitReached)
+                );
+                if !e.disabled || !is_quota_disable {
                     continue;
                 }
-                // 缺失时间戳（旧版本数据）视为可恢复，避免账号被永久钉死
-                let same_month = e
-                    .quota_exhausted_at
-                    .is_some_and(|t| (t.year(), t.month()) == now_year_month);
-                if same_month {
+                // 若有精确的上游重置时间（quota_reset_at），以之为准；否则按自然月切换判定
+                let should_recover = if let Some(reset_at) = e.quota_reset_at {
+                    now >= reset_at
+                } else {
+                    // 缺失时间戳（旧版本数据）视为可恢复，避免账号被永久钉死
+                    let same_month = e
+                        .quota_exhausted_at
+                        .is_some_and(|t| (t.year(), t.month()) == now_year_month);
+                    !same_month
+                };
+                if !should_recover {
                     continue;
                 }
-                e.disabled = false;
-                e.disabled_reason = None;
-                e.quota_exhausted_at = None;
+                e.clear_quota_disable();
                 e.failure_count = 0;
+                // 在同一锁作用域内原子移除旧周期快照，避免并发请求读到已过期旧值
+                snapshots.remove(&e.id);
                 ids.push(e.id);
             }
             ids
@@ -361,12 +372,12 @@ impl MultiTokenManager {
 
         if !recovered.is_empty() {
             tracing::info!(
-                "已跨自然月，自动恢复 {} 个额度耗尽的账号: {:?}",
+                "已跨重置周期，自动恢复 {} 个额度受限/耗尽的账号: {:?}",
                 recovered.len(),
                 recovered
             );
             if let Err(e) = self.persist_credentials() {
-                tracing::warn!("恢复额度耗尽账号后持久化失败: {}", e);
+                tracing::warn!("恢复额度受限账号后持久化失败: {}", e);
             }
             self.save_stats();
         }
@@ -415,6 +426,10 @@ impl MultiTokenManager {
             .iter()
             .filter(|e| e.disabled_reason == Some(DisabledReason::QuotaExceeded))
             .count();
+        let reserve_limited = in_scope
+            .iter()
+            .filter(|e| e.disabled_reason == Some(DisabledReason::QuotaLimitReached))
+            .count();
         let failures = in_scope
             .iter()
             .filter(|e| e.disabled_reason == Some(DisabledReason::TooManyFailures))
@@ -428,7 +443,7 @@ impl MultiTokenManager {
             .filter(|e| e.disabled_reason == Some(DisabledReason::Manual))
             .count();
 
-        // 全部因额度耗尽而不可用：附带机器可识别标记，供上层映射为 402
+        // 全部因额度耗尽或触达保留底线而不可用：附带机器可识别标记，供上层映射为 402
         if quota == total {
             return format!(
                 "{}{}（共 {} 个）[{}]",
@@ -438,10 +453,28 @@ impl MultiTokenManager {
                 QUOTA_EXHAUSTED_ALL_MARKER
             );
         }
+        if reserve_limited == total {
+            return format!(
+                "{}{}（共 {} 个）[{}]",
+                scope_label,
+                DisabledReason::QuotaLimitReached.describe(),
+                total,
+                QUOTA_EXHAUSTED_ALL_MARKER
+            );
+        }
+        if quota + reserve_limited == total {
+            return format!(
+                "{}均不可用（共 {} 个：{} 个额度用尽，{} 个已达保留额度下限）[{}]",
+                scope_label, total, quota, reserve_limited, QUOTA_EXHAUSTED_ALL_MARKER
+            );
+        }
 
         let mut parts = Vec::new();
         if quota > 0 {
             parts.push(format!("{} 个额度用尽", quota));
+        }
+        if reserve_limited > 0 {
+            parts.push(format!("{} 个已达保留额度下限", reserve_limited));
         }
         if failures > 0 {
             parts.push(format!("{} 个连续认证失败", failures));
@@ -452,7 +485,8 @@ impl MultiTokenManager {
         if manual > 0 {
             parts.push(format!("{} 个手动禁用", manual));
         }
-        let others = total.saturating_sub(quota + failures + profile_arn_missing + manual);
+        let others =
+            total.saturating_sub(quota + reserve_limited + failures + profile_arn_missing + manual);
         if others > 0 {
             parts.push(format!("{} 个无有效 Token", others));
         }

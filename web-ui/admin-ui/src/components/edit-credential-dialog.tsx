@@ -10,7 +10,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { Globe, KeyRound, Pencil, Settings2 } from 'lucide-react'
+import { Globe, KeyRound, Pencil, Settings2, Shield } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -39,6 +39,8 @@ interface Snapshot {
   machineId: string
   proxyUrl: string
   loginSource: string
+  reservePercent: string
+  reserveCredits: string
 }
 
 export function EditCredentialDialog({ open, onOpenChange, credential }: EditCredentialDialogProps) {
@@ -57,6 +59,8 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
   const [priority, setPriority] = useState('')
   // 空串代表「不指定」，与 normalizeLoginSource 的 undefined 语义对齐
   const [loginSourceValue, setLoginSourceValue] = useState('')
+  const [reservePercent, setReservePercent] = useState('')
+  const [reserveCredits, setReserveCredits] = useState('')
 
   const { mutateAsync: updateAsync, isPending: updatePending } = useUpdateCredential()
   const { mutateAsync: setPriorityAsync, isPending: priorityPending } = useSetPriority()
@@ -85,11 +89,16 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
       const proxyUrl = credential.proxyUrl || ''
       const loginSource = normalizeLoginSource(credential.provider) ?? ''
       const priority = String(credential.priority)
+      const reservePercent =
+        credential.reservePercent !== undefined ? String(credential.reservePercent) : ''
+      const reserveCredits =
+        credential.reserveCredits !== undefined ? String(credential.reserveCredits) : ''
       setInitial({
         credentialId: credential.id,
         priority,
         authRegion, apiRegion, nickname, email, clientId,
         profileArn, machineId, proxyUrl, loginSource,
+        reservePercent, reserveCredits,
       })
       setAuthRegion(authRegion)
       setApiRegion(apiRegion)
@@ -104,6 +113,8 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
       setProxyPassword('')
       setPriority(priority)
       setLoginSourceValue(loginSource)
+      setReservePercent(reservePercent)
+      setReserveCredits(reserveCredits)
     } else {
       // 关闭即作废快照：同账号紧接着重开时守卫依然生效，不会显示上一会话的旧值
       setInitial(null)
@@ -135,7 +146,7 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
     // 构建只包含有变更的字段。判据是与打开时初始快照（initial）比对：
     // 「有值即锁定」字段在此永不出现在 data（渲染层只读、值恒等于快照，比对天然不成立）；
     // 无值补录字段留空时与快照相等，同样不提交
-    const data: Record<string, string> = {}
+    const data: Record<string, string | number | null> = {}
     if (authRegion !== initial.authRegion) data.authRegion = authRegion
     if (apiRegion !== initial.apiRegion) data.apiRegion = apiRegion
     if (nickname !== initial.nickname) data.nickname = nickname
@@ -158,6 +169,42 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
     // 登录来源：仅 social 账号且当前无值（未锁定）可改；空串表示清除。
     // 不写 authMethod —— 后端把它也算作身份变更，会白清 subscription_title
     if (isSocial && loginSourceValue !== initial.loginSource) data.provider = loginSourceValue
+
+    // 额度保护（按套餐百分比保留 / 按固定 Credits 保留）：留空传 null 清除；按数值比较避免 20 vs 20.0 误提交
+    const trimmedReservePercent = reservePercent.trim()
+    const reservePercentChanged =
+      trimmedReservePercent === ''
+        ? initial.reservePercent !== ''
+        : initial.reservePercent === '' || Number(trimmedReservePercent) !== Number(initial.reservePercent)
+    if (reservePercentChanged) {
+      if (trimmedReservePercent === '') {
+        data.reservePercent = null
+      } else {
+        const val = Number(trimmedReservePercent)
+        if (!Number.isFinite(val) || val <= 0 || val >= 100) {
+          toast.error(t('credentials.toastReservePercentInvalid'))
+          return
+        }
+        data.reservePercent = val
+      }
+    }
+    const trimmedReserveCredits = reserveCredits.trim()
+    const reserveCreditsChanged =
+      trimmedReserveCredits === ''
+        ? initial.reserveCredits !== ''
+        : initial.reserveCredits === '' || Number(trimmedReserveCredits) !== Number(initial.reserveCredits)
+    if (reserveCreditsChanged) {
+      if (trimmedReserveCredits === '') {
+        data.reserveCredits = null
+      } else {
+        const val = Number(trimmedReserveCredits)
+        if (!Number.isFinite(val) || val <= 0) {
+          toast.error(t('credentials.toastReserveCreditsInvalid'))
+          return
+        }
+        data.reserveCredits = val
+      }
+    }
 
     if (!priorityChanged && Object.keys(data).length === 0) {
       toast.info(t('credentials.toastNoFieldsToUpdate'))
@@ -435,6 +482,48 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
                   disabled={isPending}
                 />
               </div>
+            </Section>
+
+            {/* 额度保护（按套餐百分比保留 / 按固定 Credits 保留） */}
+            <Section icon={Shield} title={t('credentials.sectionQuotaProtection')}>
+              <div className="grid grid-cols-2 gap-3">
+                <Field
+                  label={t('credentials.reservePercentLabel')}
+                  htmlFor="reservePercent"
+                >
+                  <Input
+                    id="reservePercent"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="any"
+                    inputMode="decimal"
+                    placeholder={t('credentials.reservePercentPlaceholder')}
+                    value={reservePercent}
+                    onChange={(e) => setReservePercent(e.target.value)}
+                    disabled={isPending}
+                  />
+                </Field>
+                <Field
+                  label={t('credentials.reserveCreditsLabel')}
+                  htmlFor="reserveCredits"
+                >
+                  <Input
+                    id="reserveCredits"
+                    type="number"
+                    min={0}
+                    step="any"
+                    inputMode="decimal"
+                    placeholder={t('credentials.reserveCreditsPlaceholder')}
+                    value={reserveCredits}
+                    onChange={(e) => setReserveCredits(e.target.value)}
+                    disabled={isPending}
+                  />
+                </Field>
+              </div>
+              <p className="text-[11px] leading-relaxed text-ink-3">
+                {t('credentials.reserveHint')}
+              </p>
             </Section>
           </div>
 

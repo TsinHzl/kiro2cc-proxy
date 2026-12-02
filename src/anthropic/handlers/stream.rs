@@ -76,8 +76,8 @@ pub(crate) async fn handle_stream_request(
         user_agent.clone(),
     );
 
-    // 调用 Kiro API（支持多账号故障转移）
-    let (response, credential_id) = match provider
+    // 调用 Kiro API（支持多账号故障转移），同时带回选中账号瞬间的 identity_version
+    let (response, credential_id, credential_identity_version) = match provider
         .call_api_stream(
             request_body,
             is_compact_request,
@@ -123,6 +123,8 @@ pub(crate) async fn handle_stream_request(
     // 创建流处理上下文
     let mut ctx = StreamContext::new_with_thinking(model, input_tokens, thinking_enabled)
         .with_request_guard(request_guard)
+        .with_token_manager(provider.token_manager_arc())
+        .with_round_identity(credential_id, credential_identity_version)
         .with_usage_tracking(
             usage_tracker,
             api_key_id,
@@ -552,6 +554,9 @@ fn create_sse_stream(
                                 // 期间 body 分支不得以 None 就绪被 select 抢选——
                                 // 否则 flatten 重入 unfold 会误走收尾路径、丢桥接结果
                                 // （CRITICAL 修复点）。
+                                // 在发起下一轮桥接续请求之前先结算本轮 credits，
+                                // 避免本轮已触线的账号继续承接续轮请求
+                                ctx.flush_current_round_credits();
                                 let provider_for_round = provider.clone();
                                 let handle = tokio::spawn(bridge_execute_round_owned(
                                     provider_for_round,

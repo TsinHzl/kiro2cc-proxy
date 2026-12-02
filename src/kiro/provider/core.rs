@@ -174,6 +174,10 @@ impl KiroProvider {
         &self.token_manager
     }
 
+    pub fn token_manager_arc(&self) -> Arc<MultiTokenManager> {
+        Arc::clone(&self.token_manager)
+    }
+
     /// 获取 API 基础 URL（使用 config 级 api_region + 默认 Ide 端点）
     #[cfg(test)]
     pub fn base_url(&self) -> String {

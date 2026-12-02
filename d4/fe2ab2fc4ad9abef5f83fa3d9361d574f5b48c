@@ -1,0 +1,31 @@
+web-ui/admin-ui/src/components/playground/highlight.ts
+  85ec7129a9bde09d 1-140
+web-ui/admin-ui/src/index.css
+  85ec7129a9bde09d 93-105,182-194,246-318
+web-ui/admin-ui/src/components/playground/markdown.tsx
+  85ec7129a9bde09d 2,10-37,227-243,269-273
+web-ui/admin-ui/package.json
+  85ec7129a9bde09d 22
+web-ui/admin-ui/vite.config.ts
+  85ec7129a9bde09d 38-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d4fe2ab2fc4ad9abef5f83fa3d9361d574f5b48c",
+  "prompts": {
+    "85ec7129a9bde09d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3d3cd083-38f3-4481-9c10-ee1c404c3fb3",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 450,
+      "total_deletions": 88,
+      "accepted_lines": 364,
+      "overriden_lines": 0
+    }
+  }
+}

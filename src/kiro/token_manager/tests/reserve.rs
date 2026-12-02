@@ -801,3 +801,34 @@ async fn ensure_within_reserve_without_rule_picks_up_newly_added_rule() {
         Some(DisabledReason::QuotaLimitReached)
     );
 }
+
+#[tokio::test]
+async fn ensure_within_reserve_does_not_queue_behind_inflight_refresh_when_baseline_known() {
+    let future_exp = (Utc::now() + ChronoDuration::hours(2)).to_rfc3339();
+    let c1 = KiroCredentials {
+        id: Some(1),
+        priority: 0,
+        access_token: Some("tok-1".to_string()),
+        expires_at: Some(future_exp),
+        reserve_credits: Some(100.0),
+        ..Default::default()
+    };
+    let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
+    let ver = manager.entries.lock()[0].identity_version;
+
+    // Known 基准剩余 900（远高于底线 100），本地扣减 25 超过 20 的校准阈值，快照判为需刷新
+    manager.update_balance_snapshot_for_identity(1, ver, 0.0, 0, &mock_usage(1_000.0, 100.0, None));
+    manager.record_credits_used_for_identity(1, Some(ver), 25.0);
+
+    // 模拟另一个刷新（如 Admin 查询）正占用该账号的刷新锁
+    let lock = manager.balance_refresh_lock_for(1);
+    let _inflight = lock.lock().await;
+
+    let allowed = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        manager.ensure_within_reserve(1, ver),
+    )
+    .await
+    .expect("已有 Known 基准时不应排队等待在途刷新");
+    assert!(allowed, "未触线账号应按本地快照直接放行");
+}

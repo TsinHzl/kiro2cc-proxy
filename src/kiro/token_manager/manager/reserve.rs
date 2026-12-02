@@ -728,11 +728,30 @@ impl MultiTokenManager {
             .is_some_and(|e| !e.disabled && e.identity_version == expected_identity_version)
     }
 
+    /// 当前身份是否已有可用的上游基准快照（Known）
+    fn has_known_baseline(&self, id: u64, identity_version: u64) -> bool {
+        self.balance_snapshots.lock().get(&id).is_some_and(|s| {
+            s.identity_version == identity_version
+                && matches!(s.state, BalanceSnapshotState::Known { .. })
+        })
+    }
+
     async fn refresh_balance_for_reserve(&self, id: u64, expected_identity_version: u64) -> bool {
         let lock = self.balance_refresh_lock_for(id);
-        #[cfg(test)]
-        let _ = test_hooks::BEFORE_REFRESH_LOCK_WAIT.try_with(|notify| notify.notify_one());
-        let _refresh_guard = lock.lock().await;
+        let _refresh_guard = match lock.try_lock() {
+            Ok(guard) => guard,
+            // 已有刷新在途且本地基准可用：不排队等上游，按本地快照（含 metering 扣减）直接评估
+            Err(_) if self.has_known_baseline(id, expected_identity_version) => {
+                self.evaluate_reserve_for(id);
+                return true;
+            }
+            // 无基准（冷启动 / 身份刚变更）时必须等到首次校准结果，仍同步排队
+            Err(_) => {
+                #[cfg(test)]
+                let _ = test_hooks::BEFORE_REFRESH_LOCK_WAIT.try_with(|notify| notify.notify_one());
+                lock.lock().await
+            }
+        };
 
         let (still_need, reached_after_wait, latest_seq) = {
             let entries = self.entries.lock();

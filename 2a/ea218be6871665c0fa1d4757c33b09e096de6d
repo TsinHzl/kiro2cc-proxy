@@ -1,0 +1,42 @@
+docs/代码速查表.md
+  0d00cc84ee5acdac 208
+src/kiro/provider/errors.rs
+  0d00cc84ee5acdac 196-197,199-200,221,223-227
+src/kiro/provider/tests.rs
+  0d00cc84ee5acdac 110-127
+src/kiro/provider/api.rs
+  0d00cc84ee5acdac 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "2aea218be6871665c0fa1d4757c33b09e096de6d",
+  "prompts": {
+    "078f211ae96183af": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cde8aa0a-564b-46a8-9f76-13cd0d7f3dad",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 84,
+      "total_deletions": 0,
+      "accepted_lines": 84,
+      "overriden_lines": 0
+    },
+    "0d00cc84ee5acdac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "554ed8ec-763e-4545-b72f-65bd1a8c9736",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 31,
+      "total_deletions": 7,
+      "accepted_lines": 31,
+      "overriden_lines": 0
+    }
+  }
+}

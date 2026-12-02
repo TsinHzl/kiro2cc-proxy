@@ -433,6 +433,10 @@ fn test_additional_fields_skipped_for_unsupported_third_party_models() {
         // grok-4.7（2026-11-11 新增）：同样按第三方惯例并入跳过名单
         "grok-4.7",
         "grok-4.7-thinking", // -thinking 后缀 → grok-4.7
+        // amazon-ergo（2026-12-01 新增）：按第三方 / 开放权重惯例并入跳过名单
+        "amazon-ergo",
+        "amazon-ergo-thinking", // -thinking 后缀 → amazon-ergo
+        "amazon.ergo-1.0",      // Bedrock 别名 → amazon-ergo
     ] {
         let mapped = map_model(model).unwrap_or_else(|| model.to_string());
         assert!(

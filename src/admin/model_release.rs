@@ -11,12 +11,12 @@
 //!
 //! # 首次建立记录
 //! 记录文件不存在（首次升级，或文件被删/损坏）时，当前列表中的模型登记为「基线」（日期为 `null`，不算新增），
-//! 否则升级当天整张表都会亮 NEW。`ALWAYS_NEW_IDS` 中的模型不参与基线。
+//! 否则升级当天整张表都会亮 NEW。`ALWAYS_NEW_MODELS` 中的模型不参与基线。
 //!
 //! # 强制新增
-//! `ALWAYS_NEW_IDS` 中的模型不进入基线：无论何时首次出现，都以登记当天的日期写入，从而展示 NEW。
-//! 升级前旧记录里这些模型的条目会在加载时被移除一次（由记录格式版本号 `SEEN_VERSION` 控制），
-//! 之后按实际拉取日期重新登记。
+//! `ALWAYS_NEW_MODELS` 中的模型不进入基线：无论何时首次出现，都以登记当天的日期写入，从而展示 NEW。
+//! 每项附带引入时的格式版本号 `introduced_in`；升级到更高的 `SEEN_VERSION` 时，`migrate()`
+//! 仅移除 `state.version < introduced_in` 的条目（按版本增量迁移），避免把更早版本的历史日期一并刷新。
 //!
 //! # 局限
 //! 记录的是「本代理第一次看到该模型的日期」，不是官方发布日期；
@@ -33,18 +33,23 @@ use serde::{Deserialize, Serialize};
 pub(crate) const SEEN_FILE_NAME: &str = "kiro_model_seen.json";
 
 /// 当前记录格式版本。缺失版本号的旧文件视为 0，加载时执行一次迁移
-const SEEN_VERSION: u32 = 5;
+const SEEN_VERSION: u32 = 6;
 
-/// 强制按首次出现日期登记 NEW 的模型，不参与基线
-const ALWAYS_NEW_IDS: &[&str] = &[
-    "claude-sonnet-5.5",
-    "claude-opus-5.5",
-    "claude-haiku-5.5",
-    "kimi-k3",
-    "grok-4.7",
-    "gpt-6.2-astra",
-    "gpt-6-luna",
+/// 强制按首次出现日期登记 NEW 的模型及其引入版本号（`(introduced_in, model_id)`），不参与基线
+const ALWAYS_NEW_MODELS: &[(u32, &str)] = &[
+    (2, "claude-sonnet-5.5"),
+    (2, "claude-opus-5.5"),
+    (2, "claude-haiku-5.5"),
+    (2, "kimi-k3"),
+    (3, "grok-4.7"),
+    (4, "gpt-6.2-astra"),
+    (5, "gpt-6-luna"),
+    (6, "amazon-ergo"),
 ];
+
+fn is_always_new(model_id: &str) -> bool {
+    ALWAYS_NEW_MODELS.iter().any(|(_, id)| *id == model_id)
+}
 
 /// 持久化内容：模型 ID → 登记日期（`None` 表示基线，不算新增）
 #[derive(Debug, Serialize, Deserialize)]
@@ -64,14 +69,16 @@ impl SeenState {
         }
     }
 
-    /// 旧版本记录迁移：移除 `ALWAYS_NEW_IDS` 的旧条目，使其按当前拉取日期重新登记。
-    /// 返回是否有变化（需要落盘）
+    /// 按版本增量迁移：仅移除 `self.version < introduced_in` 的 `ALWAYS_NEW_MODELS` 条目，
+    /// 避免升级时刷新更早版本已登记的历史日期。返回是否有变化（需要落盘）
     fn migrate(&mut self) -> bool {
         if self.version >= SEEN_VERSION {
             return false;
         }
-        for id in ALWAYS_NEW_IDS {
-            self.models.remove(*id);
+        for &(introduced_in, id) in ALWAYS_NEW_MODELS {
+            if self.version < introduced_in {
+                self.models.remove(id);
+            }
         }
         self.version = SEEN_VERSION;
         true
@@ -79,7 +86,7 @@ impl SeenState {
 
     /// 登记本次看到的模型，返回是否有变化（需要落盘）
     ///
-    /// `baseline` 为 true 时，新模型登记为 `None`（不算新增），`ALWAYS_NEW_IDS` 除外。
+    /// `baseline` 为 true 时，新模型登记为 `None`（不算新增），`ALWAYS_NEW_MODELS` 除外。
     fn observe(&mut self, ids: &[&str], today: NaiveDate, baseline: bool) -> bool {
         let today = today.format("%Y-%m-%d").to_string();
         let mut changed = false;
@@ -87,7 +94,7 @@ impl SeenState {
             if id.is_empty() || self.models.contains_key(*id) {
                 continue;
             }
-            let always_new = ALWAYS_NEW_IDS.contains(id);
+            let always_new = is_always_new(id);
             let first_seen = if baseline && !always_new {
                 None
             } else {
@@ -224,9 +231,11 @@ mod tests {
                 "grok-4.7",
                 "gpt-6.2-astra",
                 "gpt-6-luna",
+                "amazon-ergo",
             ],
             day("2026-11-08"),
         );
+        assert_eq!(t.release_date("amazon-ergo").as_deref(), Some("2026-11-08"));
         assert_eq!(t.release_date("gpt-6-luna").as_deref(), Some("2026-11-08"));
         assert_eq!(t.release_date("a"), None);
         assert_eq!(t.release_date("grok-4.7").as_deref(), Some("2026-11-08"));
@@ -321,6 +330,87 @@ mod tests {
         assert_eq!(t2.release_date("a"), None);
 
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn version_upgrade_only_redates_newly_introduced_models() {
+        let path = temp_path("incremental_migrate");
+        // 模拟 v5 已有记录：历史强制 NEW 模型均已带旧日期，amazon-ergo 曾被记为基线 null
+        std::fs::write(
+            &path,
+            r#"{"version":5,"models":{"claude-sonnet-5.5":"2026-10-02","kimi-k3":"2026-10-16","grok-4.7":"2026-11-11","gpt-6.2-astra":"2026-11-26","gpt-6-luna":"2026-11-28","amazon-ergo":null}}"#,
+        )
+        .unwrap();
+
+        let t = ModelReleaseTracker::load(Some(path.clone()));
+        // v5 及更早版本的日期保留，只有 v6 新增的 amazon-ergo 被移除等待重登
+        assert_eq!(
+            t.release_date("claude-sonnet-5.5").as_deref(),
+            Some("2026-10-02")
+        );
+        assert_eq!(t.release_date("kimi-k3").as_deref(), Some("2026-10-16"));
+        assert_eq!(t.release_date("grok-4.7").as_deref(), Some("2026-11-11"));
+        assert_eq!(
+            t.release_date("gpt-6.2-astra").as_deref(),
+            Some("2026-11-26")
+        );
+        assert_eq!(t.release_date("gpt-6-luna").as_deref(), Some("2026-11-28"));
+        assert_eq!(t.release_date("amazon-ergo"), None);
+
+        t.observe_on(
+            &[
+                "claude-sonnet-5.5",
+                "kimi-k3",
+                "grok-4.7",
+                "gpt-6.2-astra",
+                "gpt-6-luna",
+                "amazon-ergo",
+            ],
+            day("2026-12-02"),
+        );
+        assert_eq!(t.release_date("kimi-k3").as_deref(), Some("2026-10-16"));
+        assert_eq!(t.release_date("gpt-6-luna").as_deref(), Some("2026-11-28"));
+        assert_eq!(t.release_date("amazon-ergo").as_deref(), Some("2026-12-02"));
+
+        // 跨版本迁移（v3 → v6）：保留 v3 及更早模型，重置 v4..=v6 模型
+        let path_v3 = temp_path("incremental_migrate_v3");
+        std::fs::write(
+            &path_v3,
+            r#"{"version":3,"models":{"grok-4.7":"2026-11-11","gpt-6.2-astra":null,"gpt-6-luna":null,"amazon-ergo":null}}"#,
+        )
+        .unwrap();
+        let t_v3 = ModelReleaseTracker::load(Some(path_v3.clone()));
+        assert_eq!(t_v3.release_date("grok-4.7").as_deref(), Some("2026-11-11"));
+        t_v3.observe_on(
+            &["grok-4.7", "gpt-6.2-astra", "gpt-6-luna", "amazon-ergo"],
+            day("2026-12-02"),
+        );
+        assert_eq!(t_v3.release_date("grok-4.7").as_deref(), Some("2026-11-11"));
+        assert_eq!(
+            t_v3.release_date("gpt-6.2-astra").as_deref(),
+            Some("2026-12-02")
+        );
+        assert_eq!(
+            t_v3.release_date("gpt-6-luna").as_deref(),
+            Some("2026-12-02")
+        );
+        assert_eq!(
+            t_v3.release_date("amazon-ergo").as_deref(),
+            Some("2026-12-02")
+        );
+
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::remove_dir_all(path_v3.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn always_new_versions_do_not_exceed_seen_version() {
+        for &(ver, id) in ALWAYS_NEW_MODELS {
+            assert!(
+                (1..=SEEN_VERSION).contains(&ver),
+                "{id} 引入版本 {ver} 超出 SEEN_VERSION={SEEN_VERSION}"
+            );
+        }
     }
 
     #[test]

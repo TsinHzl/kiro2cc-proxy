@@ -838,6 +838,14 @@ mod tests {
     }
 
     #[test]
+    fn test_live_model_to_admin_item_amazon_ergo_is_amazon_family() {
+        let info = fake_info("amazon-ergo", "Amazon Ergo", Some(1.2), 1_000_000, 128_000);
+        let item = live_model_to_admin_item(&info, &ModelReleaseTracker::in_memory());
+        assert_eq!(item.model.owned_by, "amazon");
+        assert_eq!(item.rate_multiplier, Some(1.2));
+    }
+
+    #[test]
     fn test_live_model_to_admin_item_carries_description() {
         let mut info = fake_info(
             "claude-opus-5",

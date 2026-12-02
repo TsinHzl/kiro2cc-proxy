@@ -32,6 +32,7 @@ mod tests {
         assert_eq!(guess_owned_by("qwen3-coder-next"), "qwen");
         assert_eq!(guess_owned_by("kimi-k3"), "kimi");
         assert_eq!(guess_owned_by("grok-4.7"), "xai");
+        assert_eq!(guess_owned_by("amazon-ergo"), "amazon");
         assert_eq!(guess_owned_by("foo-model"), "unknown");
     }
 
@@ -268,6 +269,23 @@ mod tests {
 
         // 回归：相邻条目不受影响
         assert!(list.iter().any(|m| m.id == "kimi-k3"));
+        assert!(list.iter().any(|m| m.id == "gpt-5.6-sol"));
+    }
+
+    #[test]
+    fn test_build_model_list_includes_amazon_ergo() {
+        let list = build_model_list();
+        let ergo = list.iter().find(|m| m.id == "amazon-ergo").unwrap();
+        assert_eq!(ergo.owned_by, "amazon");
+        assert_eq!(ergo.display_name, "Amazon Ergo");
+        assert_eq!(ergo.max_tokens, 32000);
+        assert_eq!(
+            crate::anthropic::converter::map_model(&ergo.id),
+            Some("amazon-ergo".to_string())
+        );
+
+        // 回归：相邻条目不受影响
+        assert!(list.iter().any(|m| m.id == "grok-4.7"));
         assert!(list.iter().any(|m| m.id == "gpt-5.6-sol"));
     }
 

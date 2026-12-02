@@ -67,6 +67,7 @@ pub(crate) fn is_gpt_6_luna(model_lower: &str) -> bool {
 /// - 其他 haiku → claude-haiku-4.5
 /// - gpt 6.2 / astra → gpt-6.2-astra
 /// - gpt 6 luna → gpt-6-luna
+/// - ergo → amazon-ergo
 pub fn map_model(model: &str) -> Option<String> {
     let model_lower = model.to_lowercase();
 
@@ -145,6 +146,10 @@ pub fn map_model(model: &str) -> Option<String> {
         // grok-4.7（上游 2026-11-11 新增，xAI Grok 4.7 实验预览）；
         // -thinking 后缀与空格别名同样归一到该 ID
         Some("grok-4.7".to_string())
+    } else if model_lower.contains("ergo") {
+        // amazon-ergo（上游 2026-12-01 新增，Amazon Ergo 实验预览）；
+        // -thinking 后缀、amazon.ergo-1.0 与空格别名同样归一到该 ID
+        Some("amazon-ergo".to_string())
     } else if model_lower.contains("gpt") {
         if is_gpt_62_astra(&model_lower) {
             // 可用性由上游账号权限决定，本层只做名称归一

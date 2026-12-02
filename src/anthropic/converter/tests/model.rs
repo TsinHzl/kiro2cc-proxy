@@ -176,6 +176,17 @@ fn test_map_model_grok_4_7() {
 }
 
 #[test]
+fn test_map_model_amazon_ergo() {
+    // amazon-ergo（上游 2026-12-01 新增）：-thinking 后缀、大小写、空格与 Bedrock 别名均归一到 amazon-ergo
+    assert_eq!(map_model("amazon-ergo").unwrap(), "amazon-ergo");
+    assert_eq!(map_model("amazon-ergo-thinking").unwrap(), "amazon-ergo");
+    assert_eq!(map_model("Amazon Ergo").unwrap(), "amazon-ergo");
+    assert_eq!(map_model("ergo").unwrap(), "amazon-ergo");
+    assert_eq!(map_model("amazon.ergo-1.0").unwrap(), "amazon-ergo");
+    assert_eq!(map_model("us.amazon.ergo-1.0").unwrap(), "amazon-ergo");
+}
+
+#[test]
 fn test_map_model_thinking_suffix_sonnet() {
     // thinking 后缀不应影响 sonnet 模型映射
     let result = map_model("claude-sonnet-4-5-20250929-thinking");

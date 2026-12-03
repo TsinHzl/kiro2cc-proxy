@@ -94,6 +94,57 @@ mod tests {
     }
 
     #[test]
+    fn test_is_quota_exhausted_response_ide_402() {
+        let body = r#"{"message":"You have reached the limit.","reason":"MONTHLY_REQUEST_COUNT"}"#;
+        assert!(KiroProvider::is_quota_exhausted_response(402, body));
+    }
+
+    #[test]
+    fn test_is_quota_exhausted_response_cli_400() {
+        // cliProtocol 形态：AWS JSON RPC 以 400 + ServiceQuotaExceededException 返回额度耗尽
+        let body = r#"{"__type":"com.amazon.aws.codewhisperer#ServiceQuotaExceededException","message":"You have reached the limit.","reason":"MONTHLY_REQUEST_COUNT"}"#;
+        assert!(KiroProvider::is_quota_exhausted_response(400, body));
+    }
+
+    #[test]
+    fn test_is_quota_exhausted_response_400_nested_reason() {
+        let body = r#"{"error":{"reason":"MONTHLY_REQUEST_COUNT"}}"#;
+        assert!(KiroProvider::is_quota_exhausted_response(400, body));
+    }
+
+    #[test]
+    fn test_is_quota_exhausted_response_400_rejects_bare_substring() {
+        // 400 不接受裸子串（如上游回显请求片段），避免误禁账号
+        assert!(!KiroProvider::is_quota_exhausted_response(
+            400,
+            r#"{"message":"bad field MONTHLY_REQUEST_COUNT in request"}"#
+        ));
+        assert!(!KiroProvider::is_quota_exhausted_response(
+            400,
+            "plain text MONTHLY_REQUEST_COUNT"
+        ));
+    }
+
+    #[test]
+    fn test_is_quota_exhausted_response_rejects_other_400() {
+        assert!(!KiroProvider::is_quota_exhausted_response(
+            400,
+            r#"{"message":"profileArn is required for this request.","reason":null}"#
+        ));
+        assert!(!KiroProvider::is_quota_exhausted_response(
+            400,
+            r#"{"message":"Improperly formed request."}"#
+        ));
+    }
+
+    #[test]
+    fn test_is_quota_exhausted_response_rejects_other_status() {
+        let body = r#"{"reason":"MONTHLY_REQUEST_COUNT"}"#;
+        assert!(!KiroProvider::is_quota_exhausted_response(429, body));
+        assert!(!KiroProvider::is_quota_exhausted_response(500, body));
+    }
+
+    #[test]
     fn test_is_profile_arn_required_error_matches_upstream_message() {
         // 真实上游返回体（issue 场景：BuilderId 账号缺 profileArn）
         assert!(KiroProvider::is_profile_arn_required_error(

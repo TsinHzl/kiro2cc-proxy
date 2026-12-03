@@ -1,0 +1,41 @@
+README.en.md
+  b0f7d625bce868bc 1163,1167
+src/admin/changelog_data.rs
+  b0f7d625bce868bc 72-78
+docs/源码全景解析.md
+  b0f7d625bce868bc 734,915,1121,1123
+Cargo.toml
+  b0f7d625bce868bc 3
+src/kiro/provider/retry.rs
+  b0f7d625bce868bc 301-302
+src/kiro/token_manager/manager/reports.rs
+  b0f7d625bce868bc 274
+src/kiro/provider/tests.rs
+  b0f7d625bce868bc 97-146
+src/kiro/provider/api.rs
+  b0f7d625bce868bc 27,29,190-191
+README.md
+  b0f7d625bce868bc 1198,1202
+src/kiro/provider/errors.rs
+  b0f7d625bce868bc 196-197,199-200,219-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d0d824a98fa242a74d8aa8555f3feede6d053c95",
+  "prompts": {
+    "b0f7d625bce868bc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b4e6491d-cccc-4c0b-8f2a-c1ad9bf56e94",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 90,
+      "total_deletions": 21,
+      "accepted_lines": 90,
+      "overriden_lines": 0
+    }
+  }
+}

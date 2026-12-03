@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
+import type { TFunction } from 'i18next'
 import type { ModelItem } from '@/types/api'
 
 /** 自动路由模型的固定 id（后端 guess_owned_by 将其归为 kiro） */
@@ -6,6 +7,12 @@ export const AUTO_MODEL_ID = 'auto'
 /** 家族哨兵：仅这两个特例需经 i18n 映射，真实族名（如 `Claude 4.x`）直接展示 */
 export const FAMILY_AUTO = '@@auto'
 export const FAMILY_OTHER = '@@other'
+
+/** 哨兵族名走 i18n，真实族名（如 `Claude 4.x`）直出；列表页与两处弹窗共用 */
+export function familyLabel(name: string, t: TFunction): string {
+  if (name === FAMILY_AUTO) return t('models.familyAuto')
+  return name === FAMILY_OTHER ? t('models.familyOther') : name
+}
 
 /** 新命名：族名在前（claude-opus-4-1-…），主版本即一代 */
 export const MODERN_CLAUDE = /^claude-(?:opus|sonnet|haiku)-(\d+)/

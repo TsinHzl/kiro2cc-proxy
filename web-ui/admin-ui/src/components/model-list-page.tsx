@@ -18,8 +18,8 @@ import type { ModelItem } from '@/types/api'
 import {
   AUTO_MODEL_ID,
   FAMILY_AUTO,
-  FAMILY_OTHER,
   familyBrand,
+  familyLabel,
   formatRate,
   formatRateRange,
   groupByFamily,
@@ -151,11 +151,6 @@ export function ModelListPage() {
   ).size
   const outputs = models.map((m) => m.max_tokens)
 
-  const familyLabel = (name: string): string => {
-    if (name === FAMILY_AUTO) return t('models.familyAuto')
-    return name === FAMILY_OTHER ? t('models.familyOther') : name
-  }
-
   const q = query.trim().toLowerCase()
   const filtered = models.filter(
     (m) => q === '' || m.id.toLowerCase().includes(q) || m.display_name.toLowerCase().includes(q),
@@ -244,7 +239,7 @@ export function ModelListPage() {
               familyGroups.slice(0, FAMILY_PREVIEW).map((group, i) => (
                 <span key={group.name} className="flex items-center gap-1.5">
                   {i > 0 && <FootSep />}
-                  {familyLabel(group.name)}
+                  {familyLabel(group.name, t)}
                   <b className="font-mono font-semibold tabular-nums text-ink-2">{group.models.length}</b>
                 </span>
               ))
@@ -367,7 +362,7 @@ export function ModelListPage() {
                       <td colSpan={COLUMN_WIDTHS.length - 2} className="border-b-[0.5px] border-hairline px-3 py-[7px]">
                         <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-2">
                           <Boxes className="size-[13px] flex-none text-ink-3" strokeWidth={1.7} aria-hidden="true" />
-                          {familyLabel(group.name)}
+                          {familyLabel(group.name, t)}
                           <span className="font-mono text-[10.5px] font-normal tabular-nums text-ink-3">
                             {group.models.length}
                           </span>

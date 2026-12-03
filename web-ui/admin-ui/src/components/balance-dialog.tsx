@@ -12,23 +12,15 @@ import {
   useCredential30DaysSummary,
   useCredential7DaysSummary,
   useCredentialBalance,
-  useCredentialModels,
   useCredentialTodaySummary,
   useCredentialUsageSummary,
 } from '@/hooks/use-credentials'
-import { ModalityIcons } from '@/components/modality-icons'
+import { CredentialModelsCard } from '@/components/credential-models-card'
+import { CardHeader } from '@/components/ui/card-header'
 import { ACCOUNT_STATE_VISUAL, deriveAccountState, loginSource } from '@/lib/account-state'
 import { parseError, getSubscriptionColor } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/clipboard'
 import { localeTag } from '@/lib/locale'
-import {
-  FAMILY_AUTO,
-  FAMILY_OTHER,
-  formatRate,
-  formatRateRange,
-  groupByFamily,
-  rateRange,
-} from '@/lib/model-family'
 import type { CredentialStatusItem } from '@/types/api'
 
 interface BalanceDialogProps {
@@ -51,15 +43,6 @@ function InfoRow({ label, value, title }: { label: string; value: string; title?
   )
 }
 
-/** 卡片头部：全大写小标题 + 装饰图标 */
-function CardHeader({ label, icon }: { label: string; icon: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-3">
-      <span>{label}</span>
-      <span className="opacity-60">{icon}</span>
-    </div>
-  )
-}
 
 /** 一键复制按钮：成功后 1.5s 内显示对勾，失败静默降级 */
 function CopyButton({ text, title }: { text: string; title: string }) {
@@ -166,12 +149,6 @@ export function BalanceDialog({ credentialId, credential, open, onOpenChange }: 
   const { data: usageToday } = useCredentialTodaySummary(credentialId ?? 0, statsEnabled)
   const { data: usage7Days } = useCredential7DaysSummary(credentialId ?? 0, statsEnabled)
   const { data: usage30Days } = useCredential30DaysSummary(credentialId ?? 0, statsEnabled)
-  // 支持模型：与「支持模型」弹窗共用同一 hook 与缓存键；弹窗关闭时传 null 停止请求
-  const {
-    data: modelsData,
-    isLoading: modelsLoading,
-    error: modelsError,
-  } = useCredentialModels(statsEnabled ? credentialId : null)
 
   const formatTimestamp = (timestamp: number | null) => {
     if (!timestamp) return t('credentials.unknown')
@@ -241,13 +218,7 @@ export function BalanceDialog({ credentialId, credential, open, onOpenChange }: 
         balance.upgradeCapable != null),
   )
 
-  // 支持模型按家族分组，与「支持模型」弹窗同口径；仅成功响应时渲染
-  const modelGroups = modelsData ? groupByFamily(modelsData.data) : []
-  const familyLabel = (name: string): string => {
-    if (name === FAMILY_AUTO) return t('models.familyAuto')
-    return name === FAMILY_OTHER ? t('models.familyOther') : name
-  }
-
+  
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* flex 列布局：Header 固定不参与滚动，仅下方内容区滚动 */}
@@ -738,67 +709,7 @@ export function BalanceDialog({ credentialId, credential, open, onOpenChange }: 
           )}
 
           {/* 阶梯六：当前账号支持的模型（实时查询上游，失败展示错误，不阻塞上方内容） */}
-          {credential && (
-            <div className="space-y-2.5 rounded-lg border border-transparent bg-surface-2 p-3 px-3.5">
-              <CardHeader
-                label={t('credentials.modelsSectionTitle')}
-                icon={
-                  <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                  </svg>
-                }
-              />
-
-              {modelsLoading && (
-                <div className="flex items-center justify-center py-3">
-                  <div className="h-5 w-5 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-                </div>
-              )}
-
-              {modelsError && (() => {
-                const parsed = parseError(modelsError)
-                return (
-                  <div className="space-y-1 rounded-md border border-transparent bg-danger-soft p-2.5 text-center">
-                    <div className="text-[11.5px] font-medium text-danger">{parsed.title}</div>
-                    {parsed.detail && (
-                      <p className="text-[10.5px] leading-relaxed text-ink-3">{parsed.detail}</p>
-                    )}
-                  </div>
-                )
-              })()}
-
-              {modelsData && modelGroups.length === 0 && (
-                <div className="py-2 text-center text-[11.5px] text-ink-3">
-                  {t('credentials.modelsSectionEmpty')}
-                </div>
-              )}
-
-              {modelGroups.map((group) => (
-                <div key={group.name} className="space-y-1 rounded-md border border-transparent bg-surface p-2 px-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[11.5px] font-semibold text-ink-2">{familyLabel(group.name)}</span>
-                    <span className="shrink-0 text-[10.5px] text-ink-3">{formatRateRange(rateRange(group.models))}</span>
-                  </div>
-                  <ul className="space-y-1">
-                    {group.models.map((model) => (
-                      <li key={model.id} className="flex items-center justify-between gap-2 text-[11.5px]">
-                        <span className="truncate font-mono text-ink-2" title={model.display_name || model.id}>
-                          {model.id}
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1.5">
-                          <ModalityIcons inputTypes={model.input_types} />
-                          <span className="font-mono tabular-nums text-ink-3">
-                            {model.rate_multiplier != null ? formatRate(model.rate_multiplier) : '—'}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
+          {credential && <CredentialModelsCard credentialId={credentialId} enabled={statsEnabled} />}
 
           {/* 账号列表尚未加载完成时的占位态 */}
           {!credential && (

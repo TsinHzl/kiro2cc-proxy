@@ -10,8 +10,7 @@ import { ModalityIcons } from '@/components/modality-icons'
 import { useCredentialModels } from '@/hooks/use-credentials'
 import { parseError } from '@/lib/utils'
 import {
-  FAMILY_AUTO,
-  FAMILY_OTHER,
+  familyLabel,
   formatRate,
   formatRateRange,
   groupByFamily,
@@ -27,11 +26,6 @@ interface ModelsDialogProps {
 export function ModelsDialog({ credentialId, open, onOpenChange }: ModelsDialogProps) {
   const { t } = useTranslation()
   const { data, isLoading, error } = useCredentialModels(credentialId)
-
-  const familyLabel = (name: string): string => {
-    if (name === FAMILY_AUTO) return t('models.familyAuto')
-    return name === FAMILY_OTHER ? t('models.familyOther') : name
-  }
 
   const groups = data ? groupByFamily(data.data) : []
 
@@ -75,7 +69,7 @@ export function ModelsDialog({ credentialId, open, onOpenChange }: ModelsDialogP
               <div key={group.name} className="border border-transparent border-r-0 rounded-md p-3 pr-0">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[13px] font-semibold text-ink-1">
-                    {familyLabel(group.name)}
+                    {familyLabel(group.name, t)}
                   </span>
                   <span className="text-[11.5px] text-ink-3">
                     {formatRateRange(rateRange(group.models))}

@@ -563,6 +563,8 @@ export function useCredentialModels(id: number | null) {
     queryFn: () => getCredentialModels(id!),
     enabled: id !== null,
     retry: false,
+    // 模型列表几乎不变；后端每次实时查询上游 ListAvailableModels，放宽缓存避免反复打开弹窗重复请求
+    staleTime: 60_000,
   })
 }
 

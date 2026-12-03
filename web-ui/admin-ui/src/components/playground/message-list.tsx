@@ -306,6 +306,35 @@ function UserMessageBubble({ content, copied, onCopy }: UserMessageBubbleProps) 
   )
 }
 
+/** 「生成中」三点跳动：首次等待（尚无内容）时独占一行 */
+function TypingDots({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="flex items-center gap-1.5 pb-4 pt-2">
+      {[0, 200, 400].map((delay) => (
+        <span
+          key={delay}
+          className="size-[7px] animate-typing-dot rounded-full bg-ink-3"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** 流式输出中的状态胶囊：旋转圆环 + 「生成中」，上游卡住时圆环仍在转 */
+function StreamingBadge({ label }: { label: string }) {
+  return (
+    <span
+      role="status"
+      aria-label={label}
+      className="mt-2 inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-hairline bg-[color-mix(in_srgb,var(--surface-3)_35%,transparent)] px-2.5 py-1 text-[11.5px] font-medium text-ink-2"
+    >
+      <Loader2 className="size-3.5 shrink-0 animate-spin text-ink-3" aria-hidden="true" />
+      {label}
+    </span>
+  )
+}
+
 interface MessageItemProps {
   message: ChatMessage
   canRegenerate: boolean
@@ -347,6 +376,8 @@ const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegene
   // 搜索进行中时搜索块自带转圈，不再叠加跳动的圆点
   const searchPending = message.searches?.some((s) => s.status === 'searching') ?? false
   const waiting = streaming && message.content === '' && !message.reasoning && !searchPending
+  // 流式输出中（已有内容但未结束）：在内容下方显示「生成中」胶囊，上游卡住时圆环仍在转
+  const trailing = streaming && !waiting && !searchPending
   // 只认有效数字时间戳，避免 null / NaN 落到 1970 或 Invalid Date
   const createdAt = message.createdAt
   const hasCreatedAt = typeof createdAt === 'number' && Number.isFinite(createdAt)
@@ -356,17 +387,8 @@ const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegene
       {message.reasoning && <ReasoningBlock message={message} />}
       {message.searches?.map((s) => <SearchBlock key={s.id} search={s} />)}
       {message.content !== '' && <Markdown text={message.content} />}
-      {waiting && (
-        <div className="flex items-center gap-1.5 pb-4 pt-2" aria-label={t('playground.generating')}>
-          {[0, 200, 400].map((delay) => (
-            <span
-              key={delay}
-              className="size-[7px] animate-typing-dot rounded-full bg-ink-3"
-              style={{ animationDelay: `${delay}ms` }}
-            />
-          ))}
-        </div>
-      )}
+      {trailing && <StreamingBadge label={t('playground.generating')} />}
+      {waiting && <TypingDots label={t('playground.generating')} />}
       {message.status === 'stopped' && (
         <p className="mt-1 text-[11.5px] text-ink-3">{t('playground.stopped')}</p>
       )}

@@ -1,0 +1,25 @@
+README.md
+  b0f7d625bce868bc 1198,1202
+README.en.md
+  b0f7d625bce868bc 1163,1167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "c16dbdcc5bf78a89aeeef5968b76e64be17e9d95",
+  "prompts": {
+    "b0f7d625bce868bc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b4e6491d-cccc-4c0b-8f2a-c1ad9bf56e94",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 4,
+      "total_deletions": 6,
+      "accepted_lines": 4,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -332,7 +332,7 @@
     "toastNoFieldsToUpdate": "没有需要更新的字段",
     "balanceDialogTitle": "账号 #{{id}} 余额信息",
     "modelsDialogTitle": "账号 #{{id}} 支持的模型",
-    "modelsSectionTitle": "支持的模型",
+    "modelsSectionTitle": "支持模型",
     "modelsSectionEmpty": "该账号未返回可用模型",
     "unknownSubscription": "未知订阅类型",
     "usedLabel": "已使用: ${{amount}}",

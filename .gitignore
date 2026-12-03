@@ -31,6 +31,10 @@ server.env
 /app/config/credentials*.json
 /app/config/api_keys.json
 /app/config/api_key_usage.json
+/app/config/api_key_daily_usage.json
+/app/config/api_key_lifetime.json
+/app/config/failure_log.json
+/app/config/prompt_cache.json
 /app/config/kiro_*.json
 /app/config/api_key_id_counter.json
 /app/config/ip2region_v4.xdb

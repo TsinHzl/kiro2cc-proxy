@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/playground/message-list.tsx
+  335bf3d13de337b7 309-337,379-380,390-391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "6cf93c8e7668ae868124a2eee550b3cba91d7b5c",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 115,
+      "total_deletions": 59,
+      "accepted_lines": 69,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -510,6 +510,21 @@
     border-color: var(--glass-border);
   }
 
+  /* 余额弹窗 BalanceDialog（.credential-dialog，仅此弹窗）：内容区大卡片与徽章/图标芯片全部改为全透明，
+     让弹窗极光底纹贯通整窗，避免多层白色块层层叠出灰白面。
+     选择器优先级高于上方通用 .bg-glass-pop 规则，不影响模型弹窗 / 下拉菜单 / toast；
+     关闭极光玻璃开关（无 canvas-gradient）时不命中，保持原有实底。 */
+  :root.canvas-gradient .bg-glass-pop.credential-dialog
+    :where(.bg-surface, .bg-surface-2, .bg-surface-3):not(.bg-control-glass):not([class*="hover:bg-"]) {
+    background-color: transparent;
+  }
+
+  /* 透明后靠玻璃描边维持层次与可点击控件的轮廓识别 */
+  :root.canvas-gradient .bg-glass-pop.credential-dialog
+    :where(.bg-surface, .bg-surface-2, .bg-surface-3)[class*="border-transparent"]:not(.bg-control-glass) {
+    border-color: var(--glass-border);
+  }
+
   /* 表格面板顶栏 / 页脚：静态与页脚全透明融于极光；表体开始滚动后顶栏用视口固定对齐的极光实底，防止透字并与透明面板下的极光底无缝衔接
      （不能叠加 backdrop-filter：Chromium 对同元素 backdrop-filter + background-attachment:fixed 会脱离视口锚点并退化为白底） */
   .bg-panel-head {

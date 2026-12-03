@@ -1,0 +1,27 @@
+web-ui/admin-ui/src/i18n/locales/en.json
+  335bf3d13de337b7 335-336
+web-ui/admin-ui/src/components/balance-dialog.tsx
+  335bf3d13de337b7 15,19,24-31,169-174,244-250,740-802
+web-ui/admin-ui/src/i18n/locales/zh.json
+  335bf3d13de337b7 335-336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "c4cc719e2878f4d589caff21b6888c0599f04565",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 90,
+      "total_deletions": 0,
+      "accepted_lines": 90,
+      "overriden_lines": 0
+    }
+  }
+}

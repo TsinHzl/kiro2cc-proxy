@@ -332,6 +332,8 @@
     "toastNoFieldsToUpdate": "No fields to update",
     "balanceDialogTitle": "Account #{{id}} Balance",
     "modelsDialogTitle": "Models supported by account #{{id}}",
+    "modelsSectionTitle": "Supported Models",
+    "modelsSectionEmpty": "No models returned for this account",
     "unknownSubscription": "Unknown subscription",
     "usedLabel": "Used: ${{amount}}",
     "limitLabel": "Limit: ${{amount}}",

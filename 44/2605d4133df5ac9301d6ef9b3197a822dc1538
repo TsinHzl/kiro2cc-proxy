@@ -1,0 +1,40 @@
+web-ui/admin-ui/src/components/playground/zoom-math.ts
+  335bf3d13de337b7 1-58
+web-ui/admin-ui/src/components/playground/image-lightbox.tsx
+  335bf3d13de337b7 6,32,58-59,95-96,111-112,131-132,135-136,138-145,156,201
+web-ui/admin-ui/scripts/playground-zoom.test.mjs
+  335bf3d13de337b7 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "442605d4133df5ac9301d6ef9b3197a822dc1538",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 142,
+      "total_deletions": 34,
+      "accepted_lines": 142,
+      "overriden_lines": 0
+    },
+    "d54a84057c5f737b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b5d28945-6185-4be6-9568-a1548cbd7b23",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 158,
+      "total_deletions": 0,
+      "accepted_lines": 158,
+      "overriden_lines": 0
+    }
+  }
+}

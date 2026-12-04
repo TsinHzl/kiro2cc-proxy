@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   ArrowDown,
@@ -22,9 +22,11 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { formatMonthDayTime } from '@/lib/locale'
 import { toast } from '@/lib/toast'
 import { AttachmentView } from './attachment-view'
+import { imageDataUrl } from './attachments'
 import { estimateTokens } from './estimate-tokens'
+import { ImageLightbox } from './image-lightbox'
 import { Markdown } from './markdown'
-import type { ChatMessage, WebSearchCall } from './types'
+import type { Attachment, ChatMessage, WebSearchCall } from './types'
 
 /** 距底部小于该值视为「正在跟随最新消息」，新内容到达时自动滚到底 */
 const STICK_THRESHOLD_PX = 80
@@ -339,9 +341,16 @@ interface MessageItemProps {
   message: ChatMessage
   canRegenerate: boolean
   onRegenerate: () => void
+  /** 打开整个会话图片的放大查看（按会话内图片顺序定位） */
+  onPreviewImage: (attachment: Attachment) => void
 }
 
-const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegenerate }: MessageItemProps) {
+const MessageItem = memo(function MessageItem({
+  message,
+  canRegenerate,
+  onRegenerate,
+  onPreviewImage,
+}: MessageItemProps) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
 
@@ -361,7 +370,12 @@ const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegene
         {message.attachments && message.attachments.length > 0 && (
           <div className="flex max-w-[85%] flex-wrap justify-end gap-2">
             {message.attachments.map((a) => (
-              <AttachmentView key={a.id} attachment={a} large />
+              <AttachmentView
+                key={a.id}
+                attachment={a}
+                large
+                onPreview={a.kind === 'image' ? () => onPreviewImage(a) : undefined}
+              />
             ))}
           </div>
         )}
@@ -458,6 +472,15 @@ export function MessageList({ messages, isGenerating, hasKey, onRegenerate }: Me
   const stickRef = useRef(true)
   const prevLengthRef = useRef(messages.length)
   const pageChangedRef = useRef(false)
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null)
+  // 放大查看覆盖整个会话的全部图片（跨消息、跨分页），按消息与附件顺序排列
+  const allImages = messages.flatMap((m) => (m.attachments ?? []).filter((a) => a.kind === 'image'))
+  // 用 ref 镜像保持回调引用稳定，避免破坏 MessageItem 的 memo
+  const allImagesRef = useRef<Attachment[]>([])
+  allImagesRef.current = allImages
+  const handlePreviewImage = useCallback((attachment: Attachment) => {
+    setPreviewIndex(allImagesRef.current.indexOf(attachment))
+  }, [])
   // 用户手动选的页码。默认跟随最后一页；记下选页时的消息数，消息数变化（发送 / 重新生成）后失效，
   // 回到最后一页，与「新消息自动回到底部」的行为一致
   const [picked, setPicked] = useState<{ page: number; length: number } | null>(null)
@@ -515,6 +538,7 @@ export function MessageList({ messages, isGenerating, hasKey, onRegenerate }: Me
                 message={m}
                 canRegenerate={!isGenerating && m.id === lastAssistantId}
                 onRegenerate={onRegenerate}
+                onPreviewImage={handlePreviewImage}
               />
             ))
           )}
@@ -528,6 +552,12 @@ export function MessageList({ messages, isGenerating, hasKey, onRegenerate }: Me
           <Pager page={page} totalPages={totalPages} onPage={handlePage} />
         </div>
       )}
+      <ImageLightbox
+        images={allImages.map((a) => ({ src: imageDataUrl(a), alt: a.name }))}
+        index={previewIndex}
+        onIndexChange={setPreviewIndex}
+        onClose={() => setPreviewIndex(null)}
+      />
     </>
   )
 }

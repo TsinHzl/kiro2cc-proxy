@@ -10,23 +10,43 @@ interface AttachmentViewProps {
   onRemove?: () => void
   /** 消息气泡里的图片用较大的缩略图 */
   large?: boolean
+  /** 传入后点击图片可放大查看（消息气泡中的图片） */
+  onPreview?: () => void
 }
 
 /** 附件缩略展示：图片显示缩略图，文本文件显示文件名与大小 */
-export function AttachmentView({ attachment, onRemove, large = false }: AttachmentViewProps) {
+export function AttachmentView({ attachment, onRemove, large = false, onPreview }: AttachmentViewProps) {
   const { t } = useTranslation()
+  const imageClass = `rounded-lg border-[0.5px] border-hairline-2 object-cover ${
+    large ? 'max-h-40 max-w-[240px]' : 'size-14'
+  }`
 
   return (
     <div className="group/att relative">
       {attachment.kind === 'image' ? (
-        <img
-          src={imageDataUrl(attachment)}
-          alt={attachment.name}
-          title={attachment.name}
-          className={`rounded-lg border-[0.5px] border-hairline-2 object-cover ${
-            large ? 'max-h-40 max-w-[240px]' : 'size-14'
-          }`}
-        />
+        onPreview ? (
+          <button
+            type="button"
+            onClick={onPreview}
+            title={t('playground.imagePreview')}
+            aria-label={t('playground.imagePreview')}
+            className="block cursor-zoom-in rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            <img
+              src={imageDataUrl(attachment)}
+              alt={attachment.name}
+              title={attachment.name}
+              className={imageClass}
+            />
+          </button>
+        ) : (
+          <img
+            src={imageDataUrl(attachment)}
+            alt={attachment.name}
+            title={attachment.name}
+            className={imageClass}
+          />
+        )
       ) : (
         <div
           title={attachment.name}

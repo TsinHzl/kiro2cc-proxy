@@ -8,6 +8,8 @@
 
 **[🇺🇸 English](README.en.md)** | **🇨🇳 中文**
 
+**如果您觉得不错，欢迎给项目一个 Star ^_^**
+
 ![Admin 管理面板](docs/assets/admin-panel.png)
 
 > **✅ 支持模型**：Claude Sonnet 5.5 · Claude Sonnet 5 · Claude Sonnet 4.5 · Claude Sonnet 4.6 · Claude Opus 5.5 · Claude Opus 5 · Claude Opus 4.5 · Claude Opus 4.6 · Claude Opus 4.7 · Claude Opus 4.8 · Claude Haiku 5.5 · Claude Haiku 4.5 · Claude Fable 5.2 · Claude Fable 5.1 · DeepSeek 3.2 · GLM-5 · MiniMax M2.1 · MiniMax M2.5 · Qwen3-Coder-Next · Kimi K3 · Grok 4.7 · Amazon Ergo · GPT-5.6 Sol · GPT-5.6 Terra · GPT-5.6 Luna · GPT 6.2 Astra · GPT 6 Luna
@@ -1187,6 +1189,8 @@ kiro2cc-proxy/
 ### 📜 License
 
 MIT
+
+**如果您觉得不错，欢迎给项目一个 Star ^_^**
 
 ### 🙏 致谢
 

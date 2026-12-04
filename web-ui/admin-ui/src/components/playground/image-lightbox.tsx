@@ -3,10 +3,8 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { MIN_SCALE, clampPan, computeCenteredZoom, computeZoomAt, isDragMove, type RectLike } from './zoom-math'
 
-/** 缩放上下限：1× 为适应窗口，4× 为最大放大倍率 */
-const MIN_SCALE = 1
-const MAX_SCALE = 4
 /** 滚轮每格缩放倍率 */
 const WHEEL_ZOOM_FACTOR = 1.15
 /** 点击（左半区 / 右半区）缩放倍率 */
@@ -31,7 +29,7 @@ interface ImageLightboxProps {
   onClose: () => void
 }
 
-/** 对话页图片放大查看：支持缩放（滚轮 / 双击）与放大后拖拽平移；多图可左右切换 */
+/** 对话页图片放大查看：支持滚轮缩放、单击左/右半区缩放与放大后拖拽平移；多图可左右切换 */
 export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLightboxProps) {
   const { t } = useTranslation()
   const imgRef = useRef<HTMLImageElement>(null)
@@ -57,20 +55,8 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
   const zoomAt = (clientX: number, clientY: number, factor: number) => {
     const img = imgRef.current
     if (!img) return
-    const v = viewRef.current
-    const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * factor))
-    if (nextScale === v.scale) return
-    const k = nextScale / v.scale
-    const rect = img.getBoundingClientRect()
-    // rect 为 transform 后的包围盒：布局中心 = 变换后中心 − 当前平移量
-    const centerX = rect.left + rect.width / 2 - v.x
-    const centerY = rect.top + rect.height / 2 - v.y
-    const px = clientX - centerX
-    const py = clientY - centerY
-    const next =
-      nextScale === MIN_SCALE
-        ? { scale: nextScale, x: 0, y: 0 }
-        : { scale: nextScale, x: px - (px - v.x) * k, y: py - (py - v.y) * k }
+    const next = computeZoomAt(viewRef.current, img.getBoundingClientRect(), clientX, clientY, factor)
+    if (next === viewRef.current) return
     viewRef.current = next
     setView(next)
   }
@@ -106,10 +92,8 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
 
   /** 点击缩放：围绕图片中心缩放并清零平移，保证图片始终屏幕居中 */
   const zoomCentered = (factor: number) => {
-    const v = viewRef.current
-    const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * factor))
-    if (nextScale === v.scale && v.x === 0 && v.y === 0) return
-    const next = { scale: nextScale, x: 0, y: 0 }
+    const next = computeCenteredZoom(viewRef.current, factor)
+    if (next === viewRef.current) return
     viewRef.current = next
     setView(next)
   }
@@ -124,9 +108,8 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
   }
 
   /** 按指针位置更新光标形态（左半区缩小镜 / 右半区放大镜） */
-  const updateZoomSide = (e: PointerEvent<HTMLImageElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const side: ZoomSide = e.clientX < rect.left + rect.width / 2 ? 'out' : 'in'
+  const updateZoomSide = (clientX: number, rect: RectLike) => {
+    const side: ZoomSide = clientX < rect.left + rect.width / 2 ? 'out' : 'in'
     setZoomSide((prev) => (prev === side ? prev : side))
   }
 
@@ -145,16 +128,21 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
   }
 
   const handlePointerMove = (e: PointerEvent<HTMLImageElement>) => {
-    updateZoomSide(e)
+    const rect = e.currentTarget.getBoundingClientRect()
+    updateZoomSide(e.clientX, rect)
     const drag = dragRef.current
     if (!drag || drag.pointerId !== e.pointerId) return
+    const dx = e.clientX - drag.startX
+    const dy = e.clientY - drag.startY
     // 位移未超过阈值：仍可能是点击，不更新平移
-    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < CLICK_MOVE_THRESHOLD) return
-    const next = {
-      scale: viewRef.current.scale,
-      x: drag.originX + (e.clientX - drag.startX),
-      y: drag.originY + (e.clientY - drag.startY),
-    }
+    if (!isDragMove(dx, dy, CLICK_MOVE_THRESHOLD)) return
+    // 按视口夹取平移：图片边缘最多与视口边缘对齐，不允许拖出视口
+    const next = clampPan(
+      { scale: viewRef.current.scale, x: drag.originX + dx, y: drag.originY + dy },
+      rect,
+      window.innerWidth,
+      window.innerHeight
+    )
     viewRef.current = next
     setView(next)
   }
@@ -165,7 +153,7 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
       dragRef.current = null
       setDragging(false)
       // 有明显拖拽位移则只结束平移，不响应点击缩放
-      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= CLICK_MOVE_THRESHOLD) return
+      if (isDragMove(e.clientX - drag.startX, e.clientY - drag.startY, CLICK_MOVE_THRESHOLD)) return
     }
     handleZoomClick(e.clientX)
   }
@@ -210,7 +198,7 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
               alt={current.alt}
               draggable={false}
               onPointerDown={handlePointerDown}
-              onPointerOver={updateZoomSide}
+              onPointerOver={(e) => updateZoomSide(e.clientX, e.currentTarget.getBoundingClientRect())}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerCancel}

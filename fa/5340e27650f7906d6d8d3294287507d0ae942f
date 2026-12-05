@@ -1,0 +1,51 @@
+web-ui/admin-ui/src/components/kiro-device-login-dialog.tsx
+  335bf3d13de337b7 1-225
+src/admin/kiro_login/tests/callback.rs
+  335bf3d13de337b7 1-97
+src/admin/kiro_login/social.rs
+  335bf3d13de337b7 1-308
+web-ui/admin-ui/scripts/device-poll.test.mjs
+  335bf3d13de337b7 1-51
+web-ui/admin-ui/src/components/kiro-social-login-dialog.tsx
+  335bf3d13de337b7 1-165
+src/admin/kiro_login/pkce.rs
+  335bf3d13de337b7 1-60
+web-ui/admin-ui/src/lib/device-poll.ts
+  335bf3d13de337b7 1-55
+src/admin/kiro_login/tests/session.rs
+  335bf3d13de337b7 1-151
+src/admin/kiro_login/mod.rs
+  335bf3d13de337b7 1-116
+src/admin/kiro_login/session.rs
+  335bf3d13de337b7 1-246
+src/admin/kiro_login/device.rs
+  335bf3d13de337b7 1-469
+src/admin/mod.rs
+  335bf3d13de337b7 28
+src/kiro/token_manager/tests/credentials.rs
+  335bf3d13de337b7 374-567
+src/admin/kiro_login/tests/mod.rs
+  335bf3d13de337b7 1-7
+src/admin/kiro_login/tests/pkce.rs
+  335bf3d13de337b7 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "fa5340e27650f7906d6d8d3294287507d0ae942f",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 3620,
+      "total_deletions": 679,
+      "accepted_lines": 2941,
+      "overriden_lines": 0
+    }
+  }
+}

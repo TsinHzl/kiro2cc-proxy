@@ -1,0 +1,23 @@
+src/admin/types.rs
+  335bf3d13de337b7 36-38,232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4fca45161739db3fc62b5db87d60c83504daf627",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 4,
+      "overriden_lines": 0
+    }
+  }
+}

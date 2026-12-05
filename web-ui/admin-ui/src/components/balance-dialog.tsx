@@ -15,6 +15,8 @@ import {
   useCredentialTodaySummary,
   useCredentialUsageSummary,
 } from '@/hooks/use-credentials'
+import { CredentialModelsCard } from '@/components/credential-models-card'
+import { CardHeader } from '@/components/ui/card-header'
 import { ACCOUNT_STATE_VISUAL, deriveAccountState, loginSource } from '@/lib/account-state'
 import { parseError, getSubscriptionColor } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -41,15 +43,6 @@ function InfoRow({ label, value, title }: { label: string; value: string; title?
   )
 }
 
-/** 卡片头部：全大写小标题 + 装饰图标 */
-function CardHeader({ label, icon }: { label: string; icon: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-3">
-      <span>{label}</span>
-      <span className="opacity-60">{icon}</span>
-    </div>
-  )
-}
 
 /** 一键复制按钮：成功后 1.5s 内显示对勾，失败静默降级 */
 function CopyButton({ text, title }: { text: string; title: string }) {
@@ -225,10 +218,11 @@ export function BalanceDialog({ credentialId, credential, open, onOpenChange }: 
         balance.upgradeCapable != null),
   )
 
+  
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* flex 列布局：Header 固定不参与滚动，仅下方内容区滚动 */}
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[536px] p-0 gap-0 sm:p-0 rounded-2xl border-transparent bg-glass-pop">
+      <DialogContent className="credential-dialog flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[536px] p-0 gap-0 sm:p-0 rounded-2xl border-transparent bg-glass-pop">
         {/* 阶梯一：顶栏资产标识与全局状态 */}
         <DialogHeader className="flex shrink-0 flex-col gap-1 border-b-[0.5px] border-hairline px-[22px] pt-5 pb-4 text-left">
           {/* pr-6 为右上角关闭按钮让位，避免标题与其重叠 */}
@@ -713,6 +707,9 @@ export function BalanceDialog({ credentialId, credential, open, onOpenChange }: 
               </div>
             </div>
           )}
+
+          {/* 阶梯六：当前账号支持的模型（实时查询上游，失败展示错误，不阻塞上方内容） */}
+          {credential && <CredentialModelsCard credentialId={credentialId} enabled={statsEnabled} />}
 
           {/* 账号列表尚未加载完成时的占位态 */}
           {!credential && (

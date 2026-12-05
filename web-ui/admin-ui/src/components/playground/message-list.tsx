@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   ArrowDown,
@@ -22,9 +22,11 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { formatMonthDayTime } from '@/lib/locale'
 import { toast } from '@/lib/toast'
 import { AttachmentView } from './attachment-view'
+import { imageDataUrl } from './attachments'
 import { estimateTokens } from './estimate-tokens'
+import { ImageLightbox } from './image-lightbox'
 import { Markdown } from './markdown'
-import type { ChatMessage, WebSearchCall } from './types'
+import type { Attachment, ChatMessage, WebSearchCall } from './types'
 
 /** 距底部小于该值视为「正在跟随最新消息」，新内容到达时自动滚到底 */
 const STICK_THRESHOLD_PX = 80
@@ -306,13 +308,49 @@ function UserMessageBubble({ content, copied, onCopy }: UserMessageBubbleProps) 
   )
 }
 
+/** 「生成中」三点跳动：首次等待（尚无内容）时独占一行 */
+function TypingDots({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="flex items-center gap-1.5 pb-4 pt-2">
+      {[0, 200, 400].map((delay) => (
+        <span
+          key={delay}
+          className="size-[7px] animate-typing-dot rounded-full bg-ink-3"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** 流式输出中的状态胶囊：旋转圆环 + 「生成中」，上游卡住时圆环仍在转 */
+function StreamingBadge({ label }: { label: string }) {
+  return (
+    <span
+      role="status"
+      aria-label={label}
+      className="mt-2 inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-hairline bg-[color-mix(in_srgb,var(--surface-3)_35%,transparent)] px-2.5 py-1 text-[11.5px] font-medium text-ink-2"
+    >
+      <Loader2 className="size-3.5 shrink-0 animate-spin text-ink-3" aria-hidden="true" />
+      {label}
+    </span>
+  )
+}
+
 interface MessageItemProps {
   message: ChatMessage
   canRegenerate: boolean
   onRegenerate: () => void
+  /** 打开整个会话图片的放大查看（按会话内图片顺序定位） */
+  onPreviewImage: (attachment: Attachment) => void
 }
 
-const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegenerate }: MessageItemProps) {
+const MessageItem = memo(function MessageItem({
+  message,
+  canRegenerate,
+  onRegenerate,
+  onPreviewImage,
+}: MessageItemProps) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
 
@@ -332,7 +370,12 @@ const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegene
         {message.attachments && message.attachments.length > 0 && (
           <div className="flex max-w-[85%] flex-wrap justify-end gap-2">
             {message.attachments.map((a) => (
-              <AttachmentView key={a.id} attachment={a} large />
+              <AttachmentView
+                key={a.id}
+                attachment={a}
+                large
+                onPreview={a.kind === 'image' ? () => onPreviewImage(a) : undefined}
+              />
             ))}
           </div>
         )}
@@ -347,6 +390,8 @@ const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegene
   // 搜索进行中时搜索块自带转圈，不再叠加跳动的圆点
   const searchPending = message.searches?.some((s) => s.status === 'searching') ?? false
   const waiting = streaming && message.content === '' && !message.reasoning && !searchPending
+  // 流式输出中（已有内容但未结束）：在内容下方显示「生成中」胶囊，上游卡住时圆环仍在转
+  const trailing = streaming && !waiting && !searchPending
   // 只认有效数字时间戳，避免 null / NaN 落到 1970 或 Invalid Date
   const createdAt = message.createdAt
   const hasCreatedAt = typeof createdAt === 'number' && Number.isFinite(createdAt)
@@ -356,17 +401,8 @@ const MessageItem = memo(function MessageItem({ message, canRegenerate, onRegene
       {message.reasoning && <ReasoningBlock message={message} />}
       {message.searches?.map((s) => <SearchBlock key={s.id} search={s} />)}
       {message.content !== '' && <Markdown text={message.content} />}
-      {waiting && (
-        <div className="flex items-center gap-1.5 pb-4 pt-2" aria-label={t('playground.generating')}>
-          {[0, 200, 400].map((delay) => (
-            <span
-              key={delay}
-              className="size-[7px] animate-typing-dot rounded-full bg-ink-3"
-              style={{ animationDelay: `${delay}ms` }}
-            />
-          ))}
-        </div>
-      )}
+      {trailing && <StreamingBadge label={t('playground.generating')} />}
+      {waiting && <TypingDots label={t('playground.generating')} />}
       {message.status === 'stopped' && (
         <p className="mt-1 text-[11.5px] text-ink-3">{t('playground.stopped')}</p>
       )}
@@ -436,6 +472,15 @@ export function MessageList({ messages, isGenerating, hasKey, onRegenerate }: Me
   const stickRef = useRef(true)
   const prevLengthRef = useRef(messages.length)
   const pageChangedRef = useRef(false)
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null)
+  // 放大查看覆盖整个会话的全部图片（跨消息、跨分页），按消息与附件顺序排列
+  const allImages = messages.flatMap((m) => (m.attachments ?? []).filter((a) => a.kind === 'image'))
+  // 用 ref 镜像保持回调引用稳定，避免破坏 MessageItem 的 memo
+  const allImagesRef = useRef<Attachment[]>([])
+  allImagesRef.current = allImages
+  const handlePreviewImage = useCallback((attachment: Attachment) => {
+    setPreviewIndex(allImagesRef.current.indexOf(attachment))
+  }, [])
   // 用户手动选的页码。默认跟随最后一页；记下选页时的消息数，消息数变化（发送 / 重新生成）后失效，
   // 回到最后一页，与「新消息自动回到底部」的行为一致
   const [picked, setPicked] = useState<{ page: number; length: number } | null>(null)
@@ -493,6 +538,7 @@ export function MessageList({ messages, isGenerating, hasKey, onRegenerate }: Me
                 message={m}
                 canRegenerate={!isGenerating && m.id === lastAssistantId}
                 onRegenerate={onRegenerate}
+                onPreviewImage={handlePreviewImage}
               />
             ))
           )}
@@ -506,6 +552,12 @@ export function MessageList({ messages, isGenerating, hasKey, onRegenerate }: Me
           <Pager page={page} totalPages={totalPages} onPage={handlePage} />
         </div>
       )}
+      <ImageLightbox
+        images={allImages.map((a) => ({ src: imageDataUrl(a), alt: a.name }))}
+        index={previewIndex}
+        onIndexChange={setPreviewIndex}
+        onClose={() => setPreviewIndex(null)}
+      />
     </>
   )
 }

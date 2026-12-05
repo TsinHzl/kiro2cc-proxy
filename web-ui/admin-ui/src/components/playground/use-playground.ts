@@ -39,6 +39,28 @@ const TITLE_MAX_CHARS = 40
 
 const DEFAULT_CONFIG: PlaygroundConfig = { model: '', effort: 'off', keyId: null, webSearch: true }
 
+/** 页面重建时复用的展示快照：id 为当前展示所属会话，messages 为其消息 */
+type SessionSnapshot = { id: string | null; messages: ChatMessage[] }
+
+/**
+ * 页面切到别的 tab 再切回时 PlaygroundPage 会卸载重建。把最近一次展示的会话
+ * 快照留在模块级：切回时直接复用，避免重新请求消息并闪一次加载态。
+ * 仅当快照 id 与本地记录的上次打开会话一致时生效；首次进入 / 换过会话仍走正常加载。
+ *
+ * 已知取舍：复用时不校验后端是否有更新。消息写入走后端 PUT、不落 localStorage，
+ * 前端无法在不新增接口的前提下判断新鲜度；因此在多浏览器 tab 同时编辑同一会话时，
+ * 切回可能短暂展示本 tab 的旧快照（在该 tab 内继续发送时会以本 tab 的 messages
+ * 整体覆盖后端，与既有保存语义一致）。单 tab 内切页无此问题。
+ */
+let displayedSnapshot: SessionSnapshot | null = null
+
+/** 取可复用的快照；旧版本地对话尚未迁移时不复用，让首屏迁移逻辑照常执行 */
+function restoreSnapshot(): SessionSnapshot | null {
+  if (displayedSnapshot === null || displayedSnapshot.id !== readActiveId()) return null
+  if (readLegacyMessages().length > 0) return null
+  return displayedSnapshot
+}
+
 function readLegacyMessages(): ChatMessage[] {
   try {
     return normalizeMessages(JSON.parse(localStorage.getItem(LEGACY_MESSAGES_KEY) ?? '[]'))
@@ -156,14 +178,18 @@ export interface RunOptions {
 export function usePlayground() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  // 切 tab 回来时用模块级快照复用上次展示的会话；首次进入 / 换过会话才重新拉取
+  const [initialSnapshot] = useState(restoreSnapshot)
+  const [messages, setMessages] = useState<ChatMessage[]>(initialSnapshot?.messages ?? [])
   const [config, setConfig] = useState<PlaygroundConfig>(loadConfig)
   const [isGenerating, setIsGenerating] = useState(false)
   /** 切换 / 新建会话时自增，用作消息列表的 key 以重置滚动位置与折叠状态 */
   const [viewKey, setViewKey] = useState(0)
   const [activeId, setActiveIdState] = useState<string | null>(readActiveId)
-  // 有待恢复的会话（上次打开的 / 旧版本本地对话）时，先显示加载态，避免闪一下空白页
-  const [loading, setLoading] = useState(() => readActiveId() !== null || readLegacyMessages().length > 0)
+  // 有待恢复的会话（上次打开的 / 旧版本本地对话）时，先显示加载态，避免闪一下空白页；快照已恢复时不置加载态
+  const [loading, setLoading] = useState(
+    () => initialSnapshot === null && (readActiveId() !== null || readLegacyMessages().length > 0),
+  )
 
   const abortRef = useRef<AbortController | null>(null)
   /** 当前这轮生成的打字机队列，停止按钮据此立即放出积压 */
@@ -177,7 +203,11 @@ export function usePlayground() {
    * 恢复期间回滚到 null 即回到空白新对话，不会停在「高亮会话 X 但消息为空」的状态
    * （此时发送会用单条消息整体覆盖 X 的历史）
    */
-  const displayedIdRef = useRef<string | null>(null)
+  const displayedIdRef = useRef<string | null>(initialSnapshot?.id ?? null)
+  // 同步展示快照：组件卸载后下次挂载据此直接复用当前会话内容
+  useEffect(() => {
+    displayedSnapshot = { id: displayedIdRef.current, messages }
+  }, [messages])
   /** 每次切换 / 新建 / 删除当前会话时自增，用于丢弃过期的异步结果 */
   const epochRef = useRef(0)
   /** 保存请求串行执行，避免同一会话的多次 PUT 乱序到达 */
@@ -293,6 +323,8 @@ export function usePlayground() {
   useEffect(() => {
     if (initRef.current) return
     initRef.current = true
+    // 快照已恢复（切 tab 回来）：消息与当前会话都在，无需再请求
+    if (initialSnapshot !== null) return
     const legacy = readLegacyMessages()
     if (legacy.length > 0) {
       void (async () => {
@@ -321,6 +353,8 @@ export function usePlayground() {
       typewriterRef.current?.flush()
       abortRef.current.abort()
       const msgs = normalizeMessages(messagesRef.current)
+      // flush 放出的尾部内容可能来不及触发上面的快照 effect，这里补写一次
+      displayedSnapshot = { id: displayedIdRef.current, messages: msgs }
       void saveSessionRef.current(activeIdRef.current, msgs)
     },
     [],

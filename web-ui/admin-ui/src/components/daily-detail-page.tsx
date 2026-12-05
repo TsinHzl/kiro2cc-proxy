@@ -93,7 +93,7 @@ export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-56px)] flex-col">
+    <div className="flex h-[calc(100vh-56px)] min-h-[480px] flex-col">
       <PageHead
         crumb={[t('dashboard.navMain'), t('dailyStats.pageTitle'), label]}
         title={t('dailyStats.detailTitle', { date: label })}
@@ -134,7 +134,7 @@ export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
       <div className="mt-[15px] flex min-h-0 flex-1 flex-col">
         <h3 className={PANEL_TITLE}>{t('common.requestLog')}</h3>
         <section className={`${PANEL} flex min-h-0 flex-1 flex-col`}>
-          <TableScroll className="min-h-0 flex-1 overflow-y-auto">
+          <TableScroll className="relative min-h-0 flex-1 overflow-y-auto">
             <UsageLogTable records={records} geoMap={geoMap} isLoading={isLoading} />
           </TableScroll>
 

@@ -69,6 +69,36 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.6".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "对话页图片支持点击放大查看，可在会话内切换多图，并支持滚轮、点击缩放与拖拽平移",
+                        "Images in the chat page can now be enlarged on click, with navigation across all images in the session plus wheel and click zoom and drag panning",
+                    ),
+                    Bilingual::new(
+                        "对话页流式输出中显示「生成中」胶囊指示",
+                        "The chat page now shows a Generating pill while streaming output is in progress",
+                    ),
+                    Bilingual::new(
+                        "账号余额弹窗新增「支持模型」列表",
+                        "The account balance dialog now lists the models supported by each account",
+                    ),
+                ]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复用量详情页整页滚动与底部大片空白的问题，改为仅日志区域内部滚动",
+                        "Fixed the usage detail page scrolling as a whole and leaving a large blank area at the bottom; scrolling is now kept inside the log area",
+                    ),
+                    Bilingual::new(
+                        "修复切回对话页时重复拉取会话并闪加载态的问题",
+                        "Fixed re-fetching the session with a loading flash when switching back to the chat page",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.5".to_string(),
             is_latest: false,
             groups: vec![fix_group(vec![Bilingual::new(

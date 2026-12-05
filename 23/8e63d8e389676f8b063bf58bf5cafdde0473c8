@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/dashboard/credential-action-bar.tsx
+  335bf3d13de337b7 4,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "238e63d8e389676f8b063bf58bf5cafdde0473c8",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 12,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    }
+  }
+}

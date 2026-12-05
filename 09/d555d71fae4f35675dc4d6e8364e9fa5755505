@@ -1,0 +1,25 @@
+src/admin/changelog_data.rs
+  c3a254e6296366d3 72-98
+Cargo.toml
+  c3a254e6296366d3 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "09d555d71fae4f35675dc4d6e8364e9fa5755505",
+  "prompts": {
+    "c3a254e6296366d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19506ef5-7c8c-4b0b-95c1-f5ee94fe03fd",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 29,
+      "total_deletions": 1,
+      "accepted_lines": 29,
+      "overriden_lines": 0
+    }
+  }
+}

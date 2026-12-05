@@ -125,6 +125,28 @@ impl AdminService {
         }
     }
 
+    /// 建号后异步拉取订阅等级/额度，失败仅记日志不阻断建号
+    fn spawn_usage_limits_refresh(&self, credential_id: u64) {
+        let tm = self.token_manager.clone();
+        tokio::spawn(async move {
+            if let Err(e) = tm.get_usage_limits_for(credential_id).await {
+                if e.downcast_ref::<UsageLimitsUnsupportedError>().is_some() {
+                    tracing::debug!(
+                        "账号 #{} 不支持 getUsageLimits 查询（BuilderId 个人账号），跳过订阅等级获取",
+                        credential_id
+                    );
+                } else {
+                    tracing::warn!("建号后获取订阅等级失败（不影响账号添加）: {}", e);
+                }
+            }
+        });
+    }
+
+    /// 取 token_manager 引用（OAuth 登录需要复用其 HTTP client 与凭据入库能力）
+    pub(crate) fn token_manager(&self) -> &Arc<MultiTokenManager> {
+        &self.token_manager
+    }
+
     /// 注入 throttle log store，使 AdminService 能访问最近 7 天限流计数。
     pub fn with_throttle_log_store(mut self, store: Arc<ThrottleLogStore>) -> Self {
         self.throttle_log_store = Some(store);
@@ -404,19 +426,7 @@ impl AdminService {
 
         // 导入流程会自行验活禁用账号，避免重复请求额度接口
         if !initially_disabled {
-            let tm = self.token_manager.clone();
-            tokio::spawn(async move {
-                if let Err(e) = tm.get_usage_limits_for(credential_id).await {
-                    if e.downcast_ref::<UsageLimitsUnsupportedError>().is_some() {
-                        tracing::debug!(
-                            "账号 #{} 不支持 getUsageLimits 查询（BuilderId 个人账号），跳过订阅等级获取",
-                            credential_id
-                        );
-                    } else {
-                        tracing::warn!("添加账号后获取订阅等级失败（不影响账号添加）: {}", e);
-                    }
-                }
-            });
+            self.spawn_usage_limits_refresh(credential_id);
         }
 
         Ok(AddCredentialResponse {
@@ -424,6 +434,47 @@ impl AdminService {
             // social/idc 账号缺 profileArn 已由 add_credential 自动补全并持久化；
             // external_idp（企业 IdC）真实 ARN 因租户而异，无法代填，缺失时由数据面
             // 400 → ProfileArnMissing 首即禁用兜底，无需在此重复提示
+            message: format!("账号添加成功，ID: {}", credential_id),
+            credential_id,
+            email,
+        })
+    }
+
+    /// 添加 OAuth 已持有完整 token 的账号（Social 登录 / 设备码登录）。
+    ///
+    /// 与 [`Self::add_credential`] 的差别仅是跳过刷新验证，其余（去重、ID 分配、
+    /// profileArn 补全、持久化、建号后额度拉取）完全一致。
+    pub(crate) async fn add_credential_with_tokens(
+        &self,
+        cred: KiroCredentials,
+    ) -> Result<AddCredentialResponse, AdminServiceError> {
+        let mut cred = cred;
+        // OAuth 兑换响应不含 email；建号前向上游探测一次，供身份去重使用。
+        // 探测失败不阻断建号（BuilderId 等不支持 getUsageLimits 的账号会返回 None）。
+        if cred
+            .email
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+            && let Some(email) = self.token_manager.probe_identity_email(&cred).await
+        {
+            cred.email = Some(email);
+        }
+        let email = cred.email.clone();
+        let initially_disabled = cred.disabled;
+
+        let credential_id = self
+            .token_manager
+            .add_credential_with_tokens(cred)
+            .await
+            .map_err(|e| self.classify_add_error(e))?;
+
+        if !initially_disabled {
+            self.spawn_usage_limits_refresh(credential_id);
+        }
+
+        Ok(AddCredentialResponse {
+            success: true,
             message: format!("账号添加成功，ID: {}", credential_id),
             credential_id,
             email,

@@ -221,6 +221,12 @@ impl MultiTokenManager {
         &self.config
     }
 
+    /// 供 admin OAuth 登录使用的 HTTP Client（继承全局代理与 TLS 后端）
+    pub(crate) fn oauth_http_client(&self) -> anyhow::Result<reqwest::Client> {
+        let proxy = self.proxy.clone();
+        self.http_client_for(proxy.as_ref())
+    }
+
     /// 获取（或懒创建并缓存）控制面共用的 `reqwest::Client`（按有效代理隔离连接池）。
     ///
     /// 复用 Client 可保持 HTTP/2 连接池与长连接复用，避免每次控制面请求新建并立即

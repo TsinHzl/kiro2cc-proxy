@@ -133,7 +133,8 @@
     "toastVerifyDone": "Verification complete: {{success}}/{{total}} succeeded",
     "updateAvailable": "New version available, click to update",
     "navTheme": "Theme Settings",
-    "navDocs": "Documentation"
+    "navDocs": "Documentation",
+    "kiroLoginMenu": "Sign in"
   },
   "credentials": {
     "metricPoolLabel": "Account pool",
@@ -413,7 +414,29 @@
     "importDropOverlay": "Drop the files to import",
     "importSelectFile": "Choose local files (multiple allowed)",
     "importFilesMerged": "Merged {{files}} file(s), {{count}} account(s) in total",
-    "importFilesSkipped": "{{count}} file(s) skipped (not JSON, over 2MB, or unreadable): {{names}}"
+    "importFilesSkipped": "{{count}} file(s) skipped (not JSON, over 2MB, or unreadable): {{names}}",
+    "kiroLoginSocial": "Social sign-in (Google / GitHub)",
+    "kiroLoginDevice": "Device code sign-in (Builder ID / Enterprise)",
+    "kiroSocialDialogTitle": "Kiro social sign-in",
+    "kiroSocialHint": "Sign in with Google or GitHub in the new window. The browser ends on a localhost callback address (it is expected not to load); paste the full URL from the address bar below.",
+    "kiroSocialStepOpen": "Step 1: open the sign-in page",
+    "kiroSocialOpenPage": "Open sign-in page",
+    "kiroSocialStepCallback": "Step 2: paste the callback URL",
+    "kiroSocialCallbackLabel": "Callback URL",
+    "kiroSocialFinish": "Finish sign-in",
+    "kiroDeviceDialogTitle": "Kiro device code sign-in",
+    "kiroDeviceHint": "After requesting a code, approve it in the new window. This page polls until sign-in completes.",
+    "kiroDeviceStepType": "Sign-in type",
+    "kiroDeviceTypeLabel": "Type",
+    "kiroDeviceTypeBuilder": "AWS Builder ID",
+    "kiroDeviceTypeEnterprise": "Enterprise (IAM Identity Center)",
+    "kiroDeviceStartUrl": "Start URL",
+    "kiroDeviceRegion": "Region",
+    "kiroDeviceStart": "Get device code",
+    "kiroDeviceWaiting": "Confirm this device code on the opened page",
+    "kiroDevicePolling": "Waiting for approval…",
+    "kiroDeviceExpired": "Device authorization expired. Please start over.",
+    "kiroLoginDone": "Signed in successfully"
   },
   "apiKeys": {
     "pageSubtitle": "Manage access credentials, quota and rate limits",

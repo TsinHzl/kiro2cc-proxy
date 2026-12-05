@@ -4,6 +4,8 @@ import { BalanceDialog } from '@/components/balance-dialog'
 import { ModelsDialog } from '@/components/models-dialog'
 import { AddCredentialDialog } from '@/components/add-credential-dialog'
 import { BatchImportDialog } from '@/components/batch-import-dialog'
+import { KiroSocialLoginDialog } from '@/components/kiro-social-login-dialog'
+import { KiroDeviceLoginDialog } from '@/components/kiro-device-login-dialog'
 import { BatchVerifyDialog } from '@/components/batch-verify-dialog'
 import type { VerifyResult } from '@/components/batch-verify-dialog'
 import type { CredentialStatusItem } from '@/types/api'
@@ -19,6 +21,10 @@ interface DashboardDialogsProps {
   setModelsDialogOpen: (v: boolean) => void
   addDialogOpen: boolean
   setAddDialogOpen: (v: boolean) => void
+  kiroSocialDialogOpen: boolean
+  setKiroSocialDialogOpen: (v: boolean) => void
+  kiroDeviceDialogOpen: boolean
+  setKiroDeviceDialogOpen: (v: boolean) => void
   batchImportDialogOpen: boolean
   setBatchImportDialogOpen: (v: boolean) => void
   verifyDialogOpen: boolean
@@ -39,6 +45,10 @@ export function DashboardDialogs({
   setModelsDialogOpen,
   addDialogOpen,
   setAddDialogOpen,
+  kiroSocialDialogOpen,
+  setKiroSocialDialogOpen,
+  kiroDeviceDialogOpen,
+  setKiroDeviceDialogOpen,
   batchImportDialogOpen,
   setBatchImportDialogOpen,
   verifyDialogOpen,
@@ -50,6 +60,10 @@ export function DashboardDialogs({
 }: DashboardDialogsProps) {
   return (
     <>
+      {/* Kiro OAuth 登录对话框 */}
+      <KiroSocialLoginDialog open={kiroSocialDialogOpen} onOpenChange={setKiroSocialDialogOpen} />
+      <KiroDeviceLoginDialog open={kiroDeviceDialogOpen} onOpenChange={setKiroDeviceDialogOpen} />
+
       {/* 余额对话框 */}
       <BalanceDialog
         credentialId={selectedCredentialId}

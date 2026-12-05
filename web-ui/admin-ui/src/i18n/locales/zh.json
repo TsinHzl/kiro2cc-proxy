@@ -133,7 +133,8 @@
     "toastVerifyDone": "验活完成：成功 {{success}}/{{total}}",
     "updateAvailable": "有新版本可用，点击前往更新",
     "navTheme": "主题设置",
-    "navDocs": "使用文档"
+    "navDocs": "使用文档",
+    "kiroLoginMenu": "登录"
   },
   "credentials": {
     "metricPoolLabel": "账号池",
@@ -413,7 +414,29 @@
     "importDropOverlay": "松开鼠标即可导入这些文件",
     "importSelectFile": "选择本地文件（可多选）",
     "importFilesMerged": "已合并 {{files}} 个文件，共 {{count}} 个账号",
-    "importFilesSkipped": "{{count}} 个文件被跳过（非 JSON、超过 2MB 或读取失败）：{{names}}"
+    "importFilesSkipped": "{{count}} 个文件被跳过（非 JSON、超过 2MB 或读取失败）：{{names}}",
+    "kiroLoginSocial": "Social 登录（Google / GitHub）",
+    "kiroLoginDevice": "设备码登录（Builder ID / Enterprise）",
+    "kiroSocialDialogTitle": "Kiro Social 登录",
+    "kiroSocialHint": "在新窗口完成 Google 或 GitHub 登录。浏览器最后会跳到一个 localhost 回调地址（页面打不开是正常的），把地址栏里的完整 URL 粘贴到下面。",
+    "kiroSocialStepOpen": "第一步：打开登录页",
+    "kiroSocialOpenPage": "打开登录页",
+    "kiroSocialStepCallback": "第二步：粘贴回调地址",
+    "kiroSocialCallbackLabel": "回调 URL",
+    "kiroSocialFinish": "完成登录",
+    "kiroDeviceDialogTitle": "Kiro 设备码登录",
+    "kiroDeviceHint": "获取设备码后在新窗口确认授权，本页会自动轮询直到完成。",
+    "kiroDeviceStepType": "登录类型",
+    "kiroDeviceTypeLabel": "类型",
+    "kiroDeviceTypeBuilder": "AWS Builder ID",
+    "kiroDeviceTypeEnterprise": "Enterprise（IAM Identity Center）",
+    "kiroDeviceStartUrl": "Start URL",
+    "kiroDeviceRegion": "Region",
+    "kiroDeviceStart": "获取设备码",
+    "kiroDeviceWaiting": "请在打开的页面中确认下面的设备码",
+    "kiroDevicePolling": "等待授权…",
+    "kiroDeviceExpired": "设备授权已过期，请重新开始",
+    "kiroLoginDone": "登录成功"
   },
   "apiKeys": {
     "pageSubtitle": "管理访问凭据、配额与速率上限",

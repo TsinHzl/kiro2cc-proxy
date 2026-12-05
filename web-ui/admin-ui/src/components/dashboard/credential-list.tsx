@@ -22,6 +22,8 @@ interface CredentialListProps {
   openVerifyDialog: () => void
   verifyProgress: { current: number; total: number }
   openAddDialog: () => void
+  openKiroSocialLogin: () => void
+  openKiroDeviceLogin: () => void
   // 工具栏
   searchQuery: string
   onSearchChange: (v: string) => void
@@ -72,6 +74,8 @@ export function CredentialList({
   openVerifyDialog,
   verifyProgress,
   openAddDialog,
+  openKiroSocialLogin,
+  openKiroDeviceLogin,
   searchQuery,
   onSearchChange,
   statusFilter,
@@ -124,6 +128,8 @@ export function CredentialList({
             openVerifyDialog={openVerifyDialog}
             verifyProgress={verifyProgress}
             openAddDialog={openAddDialog}
+            openKiroSocialLogin={openKiroSocialLogin}
+            openKiroDeviceLogin={openKiroDeviceLogin}
           />
 
           {/* 工具栏（设计稿 .toolbar）：搜索 + 状态分段筛选 + 更新时间 */}

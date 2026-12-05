@@ -10,6 +10,12 @@ import type {
   SetPriorityRequest,
   AddCredentialRequest,
   AddCredentialResponse,
+  StartKiroSocialLoginResponse,
+  FinishKiroSocialLoginRequest,
+  StartKiroDeviceLoginRequest,
+  StartKiroDeviceLoginResponse,
+  KiroDevicePollRequest,
+  KiroDevicePollResponse,
   UpdateCredentialRequest,
   ApiKeyItem,
   CreateApiKeyRequest,
@@ -587,5 +593,40 @@ export async function getUiPreferences(): Promise<UiPreferences> {
 
 export async function updateUiPreferences(payload: UpdateUiPreferencesRequest): Promise<UiPreferences> {
   const { data } = await api.put<UiPreferences>('/ui-preferences', payload)
+  return data
+}
+
+// ============ Kiro OAuth 登录 ============
+
+/** 生成 Kiro Social 登录授权链接 */
+export async function startKiroSocialLogin(): Promise<StartKiroSocialLoginResponse> {
+  const { data } = await api.post<StartKiroSocialLoginResponse>(
+    '/credentials/kiro/social/auth-url',
+    {}
+  )
+  return data
+}
+
+/** 用粘贴的回调 URL 完成 Kiro Social 登录 */
+export async function finishKiroSocialLogin(
+  req: FinishKiroSocialLoginRequest
+): Promise<AddCredentialResponse> {
+  const { data } = await api.post<AddCredentialResponse>('/credentials/kiro/social/exchange', req)
+  return data
+}
+
+/** 发起 Kiro 设备码登录 */
+export async function startKiroDeviceLogin(
+  req: StartKiroDeviceLoginRequest
+): Promise<StartKiroDeviceLoginResponse> {
+  const { data } = await api.post<StartKiroDeviceLoginResponse>('/credentials/kiro/device/start', req)
+  return data
+}
+
+/** 轮询 Kiro 设备码授权结果 */
+export async function pollKiroDeviceLogin(
+  req: KiroDevicePollRequest
+): Promise<KiroDevicePollResponse> {
+  const { data } = await api.post<KiroDevicePollResponse>('/credentials/kiro/device/poll', req)
   return data
 }

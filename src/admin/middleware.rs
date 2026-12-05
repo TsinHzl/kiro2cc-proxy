@@ -26,6 +26,8 @@ use crate::model::throttle_log::ThrottleLogStore;
 use crate::model::ui_preferences::UiPreferencesStore;
 use crate::model::usage::UsageTracker;
 
+use super::kiro_login::KiroLoginSessions;
+
 /// Admin API 共享状态
 #[derive(Clone)]
 pub struct AdminState {
@@ -58,6 +60,8 @@ pub struct AdminState {
     /// config.json 持久化互斥锁：所有 persist_* 写回共享同一把锁，
     /// 防止并发 PUT（如同时改密钥与开关）的读改写互相覆盖导致字段丢失
     pub persist_lock: Arc<parking_lot::Mutex<()>>,
+    /// Kiro OAuth 登录会话（Social PKCE / 设备码），进程内存
+    pub kiro_login_sessions: Arc<KiroLoginSessions>,
 }
 
 impl AdminState {
@@ -77,6 +81,7 @@ impl AdminState {
             suggestion_mode: None,
             ui_preferences_store: None,
             persist_lock: Arc::new(parking_lot::Mutex::new(())),
+            kiro_login_sessions: Arc::new(KiroLoginSessions::new()),
         }
     }
 

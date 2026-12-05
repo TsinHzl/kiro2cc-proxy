@@ -34,6 +34,10 @@ use super::{
         set_runtime_config, set_show_session_credits, set_suggestion_mode, set_thinking_as_text,
         set_thinking_collapse, update_credential,
     },
+    kiro_login::{
+        finish_kiro_social_login, poll_kiro_device_login, start_kiro_device_login,
+        start_kiro_social_login,
+    },
     log_handler::{download_logs, snapshot_logs, stream_logs},
     middleware::{AdminState, admin_auth_middleware},
     ui_preferences_handler::{get_ui_preferences, update_ui_preferences},
@@ -53,6 +57,22 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route(
             "/credentials/{id}",
             delete(delete_credential).put(update_credential),
+        )
+        .route(
+            "/credentials/kiro/social/auth-url",
+            post(start_kiro_social_login),
+        )
+        .route(
+            "/credentials/kiro/social/exchange",
+            post(finish_kiro_social_login),
+        )
+        .route(
+            "/credentials/kiro/device/start",
+            post(start_kiro_device_login),
+        )
+        .route(
+            "/credentials/kiro/device/poll",
+            post(poll_kiro_device_login),
         )
         .route("/credentials/{id}/disabled", post(set_credential_disabled))
         .route("/credentials/{id}/priority", post(set_credential_priority))

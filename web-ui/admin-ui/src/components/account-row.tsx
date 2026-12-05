@@ -255,6 +255,14 @@ export function AccountRow({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-ink">
               <span className="truncate">{displayName}</span>
+              {credential.modelCount != null && (
+                <span
+                  title={t('credentials.modelCountTooltip')}
+                  className="flex-none whitespace-nowrap rounded-[4px] bg-warn-soft px-1 py-px font-mono text-[9.5px] font-semibold tracking-[0.02em] text-warn"
+                >
+                  {t('credentials.modelCountBadge', { count: credential.modelCount })}
+                </span>
+              )}
               <span
                 title={t('credentials.priorityLabel') + credential.priority}
                 className="flex-none rounded-[4px] bg-surface-3/80 px-1 py-px font-mono text-[9.5px] font-semibold tracking-[0.02em] text-ink-3"

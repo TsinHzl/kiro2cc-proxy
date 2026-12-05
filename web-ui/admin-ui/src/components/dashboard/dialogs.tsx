@@ -2,8 +2,10 @@
 // Dashboard 对话框群区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { BalanceDialog } from '@/components/balance-dialog'
 import { ModelsDialog } from '@/components/models-dialog'
-import { AddCredentialDialog } from '@/components/add-credential-dialog'
 import { BatchImportDialog } from '@/components/batch-import-dialog'
+import { ExportAccountsDialog } from '@/components/export-accounts-dialog'
+import { KiroSocialLoginDialog } from '@/components/kiro-social-login-dialog'
+import { KiroDeviceLoginDialog } from '@/components/kiro-device-login-dialog'
 import { BatchVerifyDialog } from '@/components/batch-verify-dialog'
 import type { VerifyResult } from '@/components/batch-verify-dialog'
 import type { CredentialStatusItem } from '@/types/api'
@@ -17,10 +19,15 @@ interface DashboardDialogsProps {
   modelsCredentialId: number | null
   modelsDialogOpen: boolean
   setModelsDialogOpen: (v: boolean) => void
-  addDialogOpen: boolean
-  setAddDialogOpen: (v: boolean) => void
+  kiroSocialDialogOpen: boolean
+  setKiroSocialDialogOpen: (v: boolean) => void
+  kiroDeviceDialogOpen: boolean
+  setKiroDeviceDialogOpen: (v: boolean) => void
   batchImportDialogOpen: boolean
   setBatchImportDialogOpen: (v: boolean) => void
+  exportDialogOpen: boolean
+  setExportDialogOpen: (v: boolean) => void
+  credentials: CredentialStatusItem[]
   verifyDialogOpen: boolean
   setVerifyDialogOpen: (v: boolean) => void
   verifying: boolean
@@ -37,10 +44,15 @@ export function DashboardDialogs({
   modelsCredentialId,
   modelsDialogOpen,
   setModelsDialogOpen,
-  addDialogOpen,
-  setAddDialogOpen,
+  kiroSocialDialogOpen,
+  setKiroSocialDialogOpen,
+  kiroDeviceDialogOpen,
+  setKiroDeviceDialogOpen,
   batchImportDialogOpen,
   setBatchImportDialogOpen,
+  exportDialogOpen,
+  setExportDialogOpen,
+  credentials,
   verifyDialogOpen,
   setVerifyDialogOpen,
   verifying,
@@ -50,6 +62,10 @@ export function DashboardDialogs({
 }: DashboardDialogsProps) {
   return (
     <>
+      {/* Kiro OAuth 登录对话框 */}
+      <KiroSocialLoginDialog open={kiroSocialDialogOpen} onOpenChange={setKiroSocialDialogOpen} />
+      <KiroDeviceLoginDialog open={kiroDeviceDialogOpen} onOpenChange={setKiroDeviceDialogOpen} />
+
       {/* 余额对话框 */}
       <BalanceDialog
         credentialId={selectedCredentialId}
@@ -66,15 +82,18 @@ export function DashboardDialogs({
       />
 
       {/* 添加凭据对话框 */}
-      <AddCredentialDialog
-        open={addDialogOpen}
-        onOpenChange={setAddDialogOpen}
-      />
 
       {/* 批量导入对话框 */}
       <BatchImportDialog
         open={batchImportDialogOpen}
         onOpenChange={setBatchImportDialogOpen}
+      />
+
+      {/* 导出账号对话框 */}
+      <ExportAccountsDialog
+        open={exportDialogOpen}
+        onOpenChange={setExportDialogOpen}
+        credentials={credentials}
       />
 
       {/* 批量验活对话框 */}

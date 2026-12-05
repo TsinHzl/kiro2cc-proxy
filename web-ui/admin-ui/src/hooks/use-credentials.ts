@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query'
 import {
   getCredentials,
+  refreshModelCounts,
   setCredentialDisabled,
   setCredentialPriority,
   resetCredentialFailure,
@@ -82,6 +83,17 @@ export function useCredentials() {
   return useQuery({
     queryKey: ['credentials'],
     queryFn: getCredentials,
+  })
+}
+
+// 批量刷新账号模型数（只处理缺失或已过期的账号，后端 30 分钟 TTL）
+export function useRefreshModelCounts() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: refreshModelCounts,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['credentials'] })
+    },
   })
 }
 

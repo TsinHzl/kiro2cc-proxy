@@ -25,6 +25,7 @@ mod chat_session_handler;
 mod dump_handler;
 mod error;
 mod handlers;
+mod kiro_login;
 mod log_handler;
 mod middleware;
 mod model_pricing;

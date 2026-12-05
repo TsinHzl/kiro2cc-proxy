@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: zh-CN
+reviews:
+  path_filters:
+    - "!target/**"
+    - "!**/node_modules/**"
+    - "!**/dist/**"
+    - "!Cargo.lock"
+    - "!**/pnpm-lock.yaml"
+    - "!**/package-lock.json"
+  auto_review:
+    drafts: false
+    base_branches:
+      - "^dev$"

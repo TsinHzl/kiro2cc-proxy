@@ -36,6 +36,7 @@ interface BatchImportDialogProps {
 interface CredentialInput {
   refreshToken: string
   email?: string
+  nickname?: string
   clientId?: string
   clientSecret?: string
   region?: string
@@ -44,6 +45,8 @@ interface CredentialInput {
   profileArn?: string
   priority?: number
   machineId?: string
+  tokenEndpoint?: string
+  scopes?: string
   /** 登录来源（仅 Google / GitHub 会被归一化后写入） */
   provider?: string
 }
@@ -72,11 +75,15 @@ function kamAccountToCredential(a: Record<string, any>): CredentialInput {
   return {
     refreshToken: a.credentials?.refreshToken,
     email: a.email || a.nickname,
+    nickname: a.nickname || undefined,
     machineId: a.machineId,
     authRegion: a.credentials?.region,
+    apiRegion: a.credentials?.apiRegion,
     authMethod: a.credentials?.authMethod,
     clientId: a.credentials?.clientId || undefined,
     clientSecret: a.credentials?.clientSecret || undefined,
+    tokenEndpoint: a.credentials?.tokenEndpoint || undefined,
+    scopes: a.credentials?.scopes || undefined,
     profileArn: a.credentials?.profileArn || a.profileArn || undefined,
     // 登录来源：KAM 在 credentials.provider 与顶层 idp 两处都可能带；
     // 归一化后仅 Google / GitHub / Enterprise 入库，其余（含 BuilderId）不写入；
@@ -218,6 +225,9 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
             refreshToken: token,
             authMethod,
             email: cred.email?.trim() || undefined,
+            nickname: cred.nickname?.trim() || undefined,
+            tokenEndpoint: cred.tokenEndpoint?.trim() || undefined,
+            scopes: cred.scopes?.trim() || undefined,
             authRegion: cred.authRegion?.trim() || cred.region?.trim() || undefined,
             apiRegion: cred.apiRegion?.trim() || undefined,
             clientId,

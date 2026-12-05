@@ -1,7 +1,13 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Dashboard 凭据操作条区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { useTranslation } from 'react-i18next'
-import { RefreshCw, CheckCircle2, Plus } from 'lucide-react'
+import { RefreshCw, CheckCircle2, Plus, Upload } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { ACTION_BTN, ACTION_BTN_PRIMARY } from '@/components/dashboard/panel-constants'
 
 interface CredentialActionBarProps {
@@ -10,11 +16,13 @@ interface CredentialActionBarProps {
   queryingInfo: boolean
   queryInfoProgress: { current: number; total: number }
   openBatchImport: () => void
+  openExportDialog: () => void
   verifying: boolean
   verifyDialogOpen: boolean
   openVerifyDialog: () => void
   verifyProgress: { current: number; total: number }
-  openAddDialog: () => void
+  openKiroSocialLogin: () => void
+  openKiroDeviceLogin: () => void
 }
 
 function BatchImportIcon() {
@@ -33,11 +41,13 @@ export function CredentialActionBar({
   queryingInfo,
   queryInfoProgress,
   openBatchImport,
+  openExportDialog,
   verifying,
   verifyDialogOpen,
   openVerifyDialog,
   verifyProgress,
-  openAddDialog,
+  openKiroSocialLogin,
+  openKiroDeviceLogin,
 }: CredentialActionBarProps) {
   const { t } = useTranslation()
 
@@ -61,22 +71,43 @@ export function CredentialActionBar({
               )}
               <button
                 type="button"
-                onClick={openAddDialog}
-                aria-label={t('dashboard.addAccount')}
-                className={ACTION_BTN}
-              >
-                <Plus />
-                <span className="hidden sm:inline">{t('dashboard.addAccount')}</span>
-              </button>
-              <button
-                type="button"
                 onClick={openBatchImport}
                 aria-label={t('dashboard.batchImport')}
-                className={`${ACTION_BTN_PRIMARY} ml-auto`}
+                className={ACTION_BTN}
               >
                 <BatchImportIcon />
                 <span className="hidden sm:inline">{t('dashboard.batchImport')}</span>
               </button>
+              <button
+                type="button"
+                onClick={openExportDialog}
+                disabled={allCredentials.length === 0}
+                aria-label={t('dashboard.exportAccounts')}
+                className={ACTION_BTN}
+              >
+                <Upload />
+                <span className="hidden sm:inline">{t('dashboard.exportAccounts')}</span>
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t('dashboard.kiroLoginMenu')}
+                    className={`${ACTION_BTN_PRIMARY} ml-auto`}
+                  >
+                    <Plus />
+                    <span className="hidden sm:inline">{t('dashboard.kiroLoginMenu')}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem onSelect={openKiroSocialLogin}>
+                    {t('credentials.kiroLoginSocial')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={openKiroDeviceLogin}>
+                    {t('credentials.kiroLoginDevice')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               {/* 验活进度浮动入口：设计稿无此项，为保留既有能力挂在主按钮左侧 */}
               {verifying && !verifyDialogOpen && (
                 <button type="button" onClick={openVerifyDialog} className={ACTION_BTN}>

@@ -1,0 +1,29 @@
+web-ui/admin-ui/src/components/kiro-social-login-dialog.tsx
+  335bf3d13de337b7 3,5,100,104-109
+web-ui/admin-ui/src/i18n/locales/zh.json
+  335bf3d13de337b7 418
+web-ui/admin-ui/src/components/kiro-device-login-dialog.tsx
+  335bf3d13de337b7 5,138
+web-ui/admin-ui/src/i18n/locales/en.json
+  335bf3d13de337b7 418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "ae86f79913516b41c91619f080f3dca07d594647",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 13,
+      "total_deletions": 8,
+      "accepted_lines": 13,
+      "overriden_lines": 0
+    }
+  }
+}

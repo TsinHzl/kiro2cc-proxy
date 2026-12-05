@@ -1,0 +1,298 @@
+Cargo.toml
+  c3a254e6296366d3 3
+src/admin/changelog_data.rs
+  c3a254e6296366d3 72-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "c21ce1cb695ea116abdcfe0f62beb401007ceaef",
+  "prompts": {
+    "0d00cc84ee5acdac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "554ed8ec-763e-4545-b72f-65bd1a8c9736",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 9,
+      "total_deletions": 1,
+      "accepted_lines": 9,
+      "overriden_lines": 0
+    },
+    "1e568bd979b8fd6e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65c512f7-bd27-4003-b6ce-11ac277d98b6",
+        "model": "glm-5.3"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 31,
+      "overriden_lines": 0
+    },
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    },
+    "40c2a5255d622481": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53ff83b2-511b-470e-8d9f-d0a509899d83",
+        "model": "claude-opus-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 30,
+      "total_deletions": 1,
+      "accepted_lines": 30,
+      "overriden_lines": 0
+    },
+    "42b4f72021b55a65": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "06d1ec2b-a1e4-45fe-b652-56bb85bac601",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 28,
+      "total_deletions": 7,
+      "accepted_lines": 46,
+      "overriden_lines": 0
+    },
+    "48b6e2de30fca9b5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e080491d-6c2f-4ef7-9ea2-1a16b90ff89a",
+        "model": "claude-sonnet-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 83,
+      "total_deletions": 51,
+      "accepted_lines": 18,
+      "overriden_lines": 0
+    },
+    "67d242d3c16d4297": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aaecb9f4-45e0-482e-bf63-b546b57a17e6",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 45,
+      "total_deletions": 1,
+      "accepted_lines": 42,
+      "overriden_lines": 1
+    },
+    "6d32ca8773b0a02b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8351d980-4fc7-4853-a74f-52287887f253",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 172,
+      "total_deletions": 2,
+      "accepted_lines": 172,
+      "overriden_lines": 0
+    },
+    "71263fa079e1dc86": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6014e045-53f3-478f-9d95-6a45418fb2dc",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 41,
+      "total_deletions": 1,
+      "accepted_lines": 41,
+      "overriden_lines": 0
+    },
+    "73e813189702e945": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67c89adf-fdc0-496a-9da9-6919d4104691",
+        "model": "deepseek-v4-1-flash-economy-261017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 10,
+      "total_deletions": 16,
+      "accepted_lines": 10,
+      "overriden_lines": 0
+    },
+    "75dbbdfbecbab90d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "550e122d-474d-47f2-af7d-b0391d6241a6",
+        "model": "glm_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 216,
+      "total_deletions": 97,
+      "accepted_lines": 130,
+      "overriden_lines": 0
+    },
+    "86619c897b190a19": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c5b6ebc-b495-4744-9dc5-35abd41064ee",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 14,
+      "total_deletions": 4,
+      "accepted_lines": 14,
+      "overriden_lines": 0
+    },
+    "99206fb8a1ba4aa1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e4cb1cd5-bafc-4b89-a1a0-4098bc6e6a5c",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 31,
+      "total_deletions": 1,
+      "accepted_lines": 15,
+      "overriden_lines": 0
+    },
+    "9ad99c14d60725f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9cb4a51e-9e86-48d2-85cb-54b1dde8c6f7",
+        "model": "claude-sonnet-4-6"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 138,
+      "total_deletions": 138,
+      "accepted_lines": 52,
+      "overriden_lines": 0
+    },
+    "c0d8ad39f6fdb0d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bde76c34-823e-4c23-9bc7-39d7d82f2a28",
+        "model": "claude-opus-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1171,
+      "overriden_lines": 0
+    },
+    "c3a254e6296366d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19506ef5-7c8c-4b0b-95c1-f5ee94fe03fd",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 29,
+      "total_deletions": 1,
+      "accepted_lines": 29,
+      "overriden_lines": 0
+    },
+    "cbd0c2220ce8ea05": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e72975e1-7106-4e68-b88e-486b7732e382",
+        "model": "gpt-5.6-terra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 9,
+      "total_deletions": 1,
+      "accepted_lines": 9,
+      "overriden_lines": 0
+    },
+    "db31a39159f3c55e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f8c9b573-e2cc-483d-aa9a-e3caf0695a20",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 15,
+      "total_deletions": 1,
+      "accepted_lines": 15,
+      "overriden_lines": 0
+    },
+    "e3876ad2a5183f0c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc9f21c-aaf7-42b4-8496-13fbb8491392",
+        "model": "glm_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 37,
+      "total_deletions": 18,
+      "accepted_lines": 6,
+      "overriden_lines": 0
+    },
+    "e592e8960753b044": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86f5e27c-3a96-4d0e-9e13-a14be7d8e093",
+        "model": "claude-sonnet-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 17,
+      "overriden_lines": 0
+    },
+    "f39c547dbf48596d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4916eaa6-909c-4e41-9d29-97d9b327985a",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 17,
+      "total_deletions": 1,
+      "accepted_lines": 17,
+      "overriden_lines": 0
+    },
+    "f65999269435d901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63d9b97b-0ca8-42a7-bd4a-9a1ff7dc9b77",
+        "model": "claude-sonnet-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 14,
+      "overriden_lines": 0
+    }
+  }
+}

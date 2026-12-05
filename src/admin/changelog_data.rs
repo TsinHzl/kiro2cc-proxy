@@ -69,6 +69,34 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.7".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "账号管理新增 Kiro OAuth 登录（Social / 设备码），重复账号按邮箱级去重",
+                        "Account management now supports Kiro OAuth login (social / device code), with duplicate accounts deduplicated by email",
+                    ),
+                    Bilingual::new(
+                        "新增账号导出功能，可输出格式化 KAM JSON",
+                        "Added account export, producing formatted KAM JSON",
+                    ),
+                    Bilingual::new(
+                        "账号表格新增「模型数」徽标，余额弹窗标题展示该账号支持的模型总数",
+                        "The account table now shows a model-count badge, and the balance dialog title displays the total number of models supported by each account",
+                    ),
+                ]),
+                improve_group(vec![Bilingual::new(
+                    "账号页移除手动粘贴添加账号入口，统一改用登录按钮",
+                    "The manual paste entry for adding accounts has been removed in favor of the login button",
+                )]),
+                fix_group(vec![Bilingual::new(
+                    "修复玻璃主题下导出弹窗复选框选中态不可见",
+                    "Fixed the export dialog checkboxes having an invisible selected state under the glass theme",
+                )]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.6".to_string(),
             is_latest: false,
             groups: vec![

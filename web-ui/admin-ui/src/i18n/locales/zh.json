@@ -133,7 +133,7 @@
     "updateAvailable": "有新版本可用，点击前往更新",
     "navTheme": "主题设置",
     "navDocs": "使用文档",
-    "kiroLoginMenu": "登录"
+    "kiroLoginMenu": "登录账号"
   },
   "credentials": {
     "metricPoolLabel": "账号池",
@@ -431,7 +431,9 @@
     "kiroDeviceWaiting": "请在打开的页面中确认下面的设备码",
     "kiroDevicePolling": "等待授权…",
     "kiroDeviceExpired": "设备授权已过期，请重新开始",
-    "kiroLoginDone": "登录成功"
+    "kiroLoginDone": "登录成功",
+    "colModels": "模型",
+    "modelCountTooltip": "该账号支持的模型数量"
   },
   "apiKeys": {
     "pageSubtitle": "管理访问凭据、配额与速率上限",

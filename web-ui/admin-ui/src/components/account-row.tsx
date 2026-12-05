@@ -370,6 +370,17 @@ export function AccountRow({
           )}
         </div>
       </td>
+      {/* 模型数：未知显示 —（与 RPM 空值口径一致），后台批量刷新后自动补全 */}
+      <td className={`${CELL} text-right`}>
+        <span
+          title={t('credentials.modelCountTooltip')}
+          className={`font-mono text-[12.5px] tabular-nums ${
+            credential.modelCount == null ? 'font-medium text-ink-3' : 'font-medium text-ink'
+          }`}
+        >
+          {credential.modelCount ?? '—'}
+        </span>
+      </td>
       {/* 调用（设计稿 .calls 两段）+ 限流第三段：失败与限流 > 0 时可点击进对应日志 */}
       <td className={`${CELL} text-right`}>
         <div className="flex items-center justify-end gap-[9px]">

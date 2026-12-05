@@ -139,6 +139,17 @@ pub async fn set_load_balancing_mode(
     }
 }
 
+/// POST /api/admin/credentials/model-counts
+/// 批量刷新账号模型数缓存（只处理缺失或已过期的账号），返回刷新结果统计
+pub async fn refresh_model_counts(State(state): State<AdminState>) -> impl IntoResponse {
+    let (updated, failed) = state.service.refresh_stale_model_counts().await;
+    Json(serde_json::json!({
+        "success": true,
+        "updated": updated,
+        "failed": failed,
+    }))
+}
+
 /// 将 API Key 脱敏显示（保留前半部分 + ***）
 fn mask_key(key: &str) -> String {
     let visible = key.chars().count() / 2;

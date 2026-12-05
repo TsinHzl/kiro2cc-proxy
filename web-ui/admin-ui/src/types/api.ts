@@ -9,6 +9,8 @@ export interface CredentialsStatusResponse {
 
 // 单个凭据状态
 export interface CredentialStatusItem {
+  /** 该账号支持的模型数量（后台缓存；未知时缺省） */
+  modelCount?: number
   id: number
   priority: number
   disabled: boolean

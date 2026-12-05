@@ -16,7 +16,7 @@ import { FailureLogPage } from '@/components/failure-log-page'
 import { SettingsPanel } from '@/components/settings-panel'
 import { LogViewerPage } from '@/components/log-viewer-page'
 import { DocsPage } from '@/components/docs-page'
-import { useCredentials, useApiKeys, useDeleteCredential, useResetFailure, useRpm, useDailyUsage, useServerInfo, useUiPreferences, useUpdateUiPreferences } from '@/hooks/use-credentials'
+import { useCredentials, useApiKeys, useDeleteCredential, useResetFailure, useRpm, useDailyUsage, useServerInfo, useUiPreferences, useUpdateUiPreferences, useRefreshModelCounts } from '@/hooks/use-credentials'
 import { useTheme } from '@/hooks/use-theme'
 import { useReturnRefresh } from '@/hooks/use-return-refresh'
 import type { CustomRange } from '@/components/daily-shared'
@@ -135,6 +135,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const { data: rpmData } = useRpm()
   const { mutate: deleteCredential } = useDeleteCredential()
   const { mutate: resetFailure } = useResetFailure()
+  const { mutate: refreshModelCounts } = useRefreshModelCounts()
   const { data: dailyUsageData } = useDailyUsage()
   const { data: uiPreferences } = useUiPreferences()
   const { mutate: saveUiPreferences } = useUpdateUiPreferences()
@@ -310,6 +311,15 @@ export function Dashboard({ onLogout }: DashboardProps) {
   useEffect(() => {
     setCurrentPage(1)
   }, [data?.credentials.length, searchQuery, statusFilter])
+
+  // 账号列表加载后触发一次模型数批量刷新：仅刷新缓存缺失/过期的账号（后端 30 分钟 TTL），
+  // 完成后 invalidate 列表让「模型」列自动补全。失败静默，列显示 —。
+  const modelCountRefreshStarted = useRef(false)
+  useEffect(() => {
+    if (modelCountRefreshStarted.current || !data?.credentials.length) return
+    modelCountRefreshStarted.current = true
+    refreshModelCounts()
+  }, [data?.credentials.length, refreshModelCounts])
 
 
   const handleViewBalance = (id: number) => {

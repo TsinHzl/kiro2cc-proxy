@@ -101,7 +101,12 @@ pub struct AdminService {
     throttle_log_store: Option<Arc<ThrottleLogStore>>,
     /// 模型首次出现日期自检（驱动模型页 NEW 徽章）
     model_release: super::model_release::ModelReleaseTracker,
+    /// 账号支持的模型数缓存（id → (缓存时刻 UTC 秒, 数量)），只缓存数量不缓存列表
+    model_count_cache: Mutex<HashMap<u64, (f64, u32)>>,
 }
+
+/// 模型数缓存有效期：30 分钟（`ListAvailableModels` 是上游实时调用，不宜过频）
+const MODEL_COUNT_TTL_SECS: f64 = 30.0 * 60.0;
 
 impl AdminService {
     pub fn new(token_manager: Arc<MultiTokenManager>) -> Self {
@@ -122,7 +127,58 @@ impl AdminService {
             cache_path,
             throttle_log_store: None,
             model_release,
+            model_count_cache: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// 读取缓存的模型数（未缓存或已过期返回 None）
+    fn cached_model_count(&self, id: u64) -> Option<u32> {
+        let now = Utc::now().timestamp() as f64;
+        let cache = self.model_count_cache.lock();
+        cache
+            .get(&id)
+            .filter(|(cached_at, _)| now - cached_at < MODEL_COUNT_TTL_SECS)
+            .map(|(_, count)| *count)
+    }
+
+    /// 刷新单个账号的模型数并写缓存；上游失败返回 None（不覆盖旧缓存以外的东西）
+    pub(crate) async fn refresh_model_count(&self, id: u64) -> Option<u32> {
+        match self.token_manager.list_available_models_for(id).await {
+            Ok(resp) => {
+                let count = resp.models.len() as u32;
+                self.model_count_cache
+                    .lock()
+                    .insert(id, (Utc::now().timestamp() as f64, count));
+                Some(count)
+            }
+            Err(e) => {
+                tracing::debug!("账号 #{} 模型数刷新失败: {}", id, e);
+                None
+            }
+        }
+    }
+
+    /// 批量刷新模型数（仅刷新缓存缺失或已过期的账号）
+    pub(crate) async fn refresh_stale_model_counts(&self) -> (usize, usize) {
+        let ids: Vec<u64> = self
+            .token_manager
+            .snapshot()
+            .entries
+            .into_iter()
+            .map(|e| e.id)
+            .filter(|id| self.cached_model_count(*id).is_none())
+            .collect();
+
+        let mut updated = 0;
+        let mut failed = 0;
+        for id in ids {
+            if self.refresh_model_count(id).await.is_some() {
+                updated += 1;
+            } else {
+                failed += 1;
+            }
+        }
+        (updated, failed)
     }
 
     /// 建号后异步拉取订阅等级/额度，失败仅记日志不阻断建号
@@ -194,6 +250,7 @@ impl AdminService {
                     .unwrap_or(0),
                 disabled_reason: entry.disabled_reason,
                 created_at: entry.created_at,
+                model_count: self.cached_model_count(entry.id),
             })
             .collect();
 

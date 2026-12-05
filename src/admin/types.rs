@@ -33,6 +33,9 @@ pub struct CredentialStatusItem {
     pub failure_count: u32,
     /// 是否为当前活跃账号
     pub is_current: bool,
+    /// 该账号支持的模型数量（后台缓存；未知为 None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_count: Option<u32>,
     /// Token 过期时间（RFC3339 格式）
     pub expires_at: Option<String>,
     /// 认证方式
@@ -226,6 +229,7 @@ mod tests {
             throttle_count: 0,
             disabled_reason: None,
             created_at: None,
+            model_count: None,
         }
     }
 

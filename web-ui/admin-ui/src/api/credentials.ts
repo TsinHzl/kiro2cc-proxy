@@ -630,3 +630,14 @@ export async function pollKiroDeviceLogin(
   const { data } = await api.post<KiroDevicePollResponse>('/credentials/kiro/device/poll', req)
   return data
 }
+
+// ============ 模型数 ============
+
+/** 批量刷新账号模型数缓存（只处理缺失或已过期的账号） */
+export async function refreshModelCounts(): Promise<{ success: boolean; updated: number; failed: number }> {
+  const { data } = await api.post<{ success: boolean; updated: number; failed: number }>(
+    '/credentials/model-counts',
+    {}
+  )
+  return data
+}

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Dashboard 凭据操作条区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { useTranslation } from 'react-i18next'
-import { RefreshCw, CheckCircle2, LogIn, Plus } from 'lucide-react'
+import { RefreshCw, CheckCircle2, Plus } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,7 +20,6 @@ interface CredentialActionBarProps {
   verifyDialogOpen: boolean
   openVerifyDialog: () => void
   verifyProgress: { current: number; total: number }
-  openAddDialog: () => void
   openKiroSocialLogin: () => void
   openKiroDeviceLogin: () => void
 }
@@ -45,7 +44,6 @@ export function CredentialActionBar({
   verifyDialogOpen,
   openVerifyDialog,
   verifyProgress,
-  openAddDialog,
   openKiroSocialLogin,
   openKiroDeviceLogin,
 }: CredentialActionBarProps) {
@@ -69,15 +67,6 @@ export function CredentialActionBar({
                   </span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={openAddDialog}
-                aria-label={t('dashboard.addAccount')}
-                className={ACTION_BTN}
-              >
-                <Plus />
-                <span className="hidden sm:inline">{t('dashboard.addAccount')}</span>
-              </button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -85,7 +74,7 @@ export function CredentialActionBar({
                     aria-label={t('dashboard.kiroLoginMenu')}
                     className={ACTION_BTN}
                   >
-                    <LogIn />
+                    <Plus />
                     <span className="hidden sm:inline">{t('dashboard.kiroLoginMenu')}</span>
                   </button>
                 </DropdownMenuTrigger>

@@ -21,7 +21,6 @@ interface CredentialListProps {
   verifyDialogOpen: boolean
   openVerifyDialog: () => void
   verifyProgress: { current: number; total: number }
-  openAddDialog: () => void
   openKiroSocialLogin: () => void
   openKiroDeviceLogin: () => void
   // 工具栏
@@ -73,7 +72,6 @@ export function CredentialList({
   verifyDialogOpen,
   openVerifyDialog,
   verifyProgress,
-  openAddDialog,
   openKiroSocialLogin,
   openKiroDeviceLogin,
   searchQuery,
@@ -127,7 +125,6 @@ export function CredentialList({
             verifyDialogOpen={verifyDialogOpen}
             openVerifyDialog={openVerifyDialog}
             verifyProgress={verifyProgress}
-            openAddDialog={openAddDialog}
             openKiroSocialLogin={openKiroSocialLogin}
             openKiroDeviceLogin={openKiroDeviceLogin}
           />

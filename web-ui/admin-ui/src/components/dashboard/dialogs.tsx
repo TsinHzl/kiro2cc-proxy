@@ -2,7 +2,6 @@
 // Dashboard 对话框群区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { BalanceDialog } from '@/components/balance-dialog'
 import { ModelsDialog } from '@/components/models-dialog'
-import { AddCredentialDialog } from '@/components/add-credential-dialog'
 import { BatchImportDialog } from '@/components/batch-import-dialog'
 import { KiroSocialLoginDialog } from '@/components/kiro-social-login-dialog'
 import { KiroDeviceLoginDialog } from '@/components/kiro-device-login-dialog'
@@ -19,8 +18,6 @@ interface DashboardDialogsProps {
   modelsCredentialId: number | null
   modelsDialogOpen: boolean
   setModelsDialogOpen: (v: boolean) => void
-  addDialogOpen: boolean
-  setAddDialogOpen: (v: boolean) => void
   kiroSocialDialogOpen: boolean
   setKiroSocialDialogOpen: (v: boolean) => void
   kiroDeviceDialogOpen: boolean
@@ -43,8 +40,6 @@ export function DashboardDialogs({
   modelsCredentialId,
   modelsDialogOpen,
   setModelsDialogOpen,
-  addDialogOpen,
-  setAddDialogOpen,
   kiroSocialDialogOpen,
   setKiroSocialDialogOpen,
   kiroDeviceDialogOpen,
@@ -80,10 +75,6 @@ export function DashboardDialogs({
       />
 
       {/* 添加凭据对话框 */}
-      <AddCredentialDialog
-        open={addDialogOpen}
-        onOpenChange={setAddDialogOpen}
-      />
 
       {/* 批量导入对话框 */}
       <BatchImportDialog

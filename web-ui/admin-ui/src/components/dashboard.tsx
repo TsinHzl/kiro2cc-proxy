@@ -92,7 +92,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [balanceDialogOpen, setBalanceDialogOpen] = useState(false)
   const [modelsDialogOpen, setModelsDialogOpen] = useState(false)
   const [modelsCredentialId, setModelsCredentialId] = useState<number | null>(null)
-  const [addDialogOpen, setAddDialogOpen] = useState(false)
   const [kiroSocialDialogOpen, setKiroSocialDialogOpen] = useState(false)
   const [kiroDeviceDialogOpen, setKiroDeviceDialogOpen] = useState(false)
   const [batchImportDialogOpen, setBatchImportDialogOpen] = useState(false)
@@ -931,7 +930,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
           verifyDialogOpen={verifyDialogOpen}
           openVerifyDialog={() => setVerifyDialogOpen(true)}
           verifyProgress={verifyProgress}
-          openAddDialog={() => setAddDialogOpen(true)}
           openKiroSocialLogin={() => setKiroSocialDialogOpen(true)}
           openKiroDeviceLogin={() => setKiroDeviceDialogOpen(true)}
           searchQuery={searchQuery}
@@ -988,8 +986,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
         modelsCredentialId={modelsCredentialId}
         modelsDialogOpen={modelsDialogOpen}
         setModelsDialogOpen={setModelsDialogOpen}
-        addDialogOpen={addDialogOpen}
-        setAddDialogOpen={setAddDialogOpen}
         kiroSocialDialogOpen={kiroSocialDialogOpen}
         setKiroSocialDialogOpen={setKiroSocialDialogOpen}
         kiroDeviceDialogOpen={kiroDeviceDialogOpen}

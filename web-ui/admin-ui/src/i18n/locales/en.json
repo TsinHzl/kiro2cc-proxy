@@ -114,6 +114,8 @@
     "verifyingProgress": "Verifying... {{current}}/{{total}}",
     "queryingProgress": "Refreshing... {{current}}/{{total}}",
     "batchImport": "KAM Account Import",
+    "exportAccounts": "Export accounts",
+    "batchExport": "Export",
     "noAccounts": "No accounts",
     "toastSelectToDelete": "Please select accounts to delete first",
     "confirmDeleteSelected": "Delete the {{count}} selected accounts? This cannot be undone.",
@@ -433,7 +435,15 @@
     "kiroDeviceExpired": "Device authorization expired. Please start over.",
     "kiroLoginDone": "Signed in successfully",
     "modelCountTooltip": "Number of models supported by this account",
-    "modelCountBadge": "{{count}} models"
+    "modelCountBadge": "{{count}} models",
+    "exportDialogTitle": "Export accounts",
+    "exportDialogDesc": "Select the accounts to export as a formatted KAM JSON file.",
+    "exportSelectAll": "Select all",
+    "exportSelectedCount": "{{selected}} / {{total}} selected",
+    "exportEmpty": "No accounts to export",
+    "exportSubmit": "Export",
+    "toastExportSuccess": "Exported {{count}} account(s)",
+    "toastExportFailed": "Export failed: {{message}}"
   },
   "apiKeys": {
     "pageSubtitle": "Manage access credentials, quota and rate limits",

@@ -17,6 +17,8 @@ interface CredentialListProps {
   queryingInfo: boolean
   queryInfoProgress: { current: number; total: number }
   openBatchImport: () => void
+  openExportDialog: () => void
+  handleBatchExport: () => void
   verifying: boolean
   verifyDialogOpen: boolean
   openVerifyDialog: () => void
@@ -68,6 +70,8 @@ export function CredentialList({
   queryingInfo,
   queryInfoProgress,
   openBatchImport,
+  openExportDialog,
+  handleBatchExport,
   verifying,
   verifyDialogOpen,
   openVerifyDialog,
@@ -121,6 +125,7 @@ export function CredentialList({
             queryingInfo={queryingInfo}
             queryInfoProgress={queryInfoProgress}
             openBatchImport={openBatchImport}
+            openExportDialog={openExportDialog}
             verifying={verifying}
             verifyDialogOpen={verifyDialogOpen}
             openVerifyDialog={openVerifyDialog}
@@ -160,6 +165,7 @@ export function CredentialList({
                 <AccountPanelFoot
                   selectedCount={selectedIds.size}
                   onBatchVerify={handleBatchVerify}
+                  onBatchExport={handleBatchExport}
                   onBatchRestore={handleBatchResetFailure}
                   onBatchDelete={handleBatchDelete}
                   onDeselectAll={deselectAll}

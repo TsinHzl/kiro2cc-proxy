@@ -7,6 +7,7 @@ export interface AccountPanelFootProps {
   /** 跨页累计的已选数量；0 时左区整体不渲染 */
   selectedCount: number
   onBatchVerify: () => void
+  onBatchExport: () => void
   onBatchRestore: () => void
   onBatchDelete: () => void
   onDeselectAll: () => void
@@ -24,6 +25,7 @@ export interface AccountPanelFootProps {
 export function AccountPanelFoot({
   selectedCount,
   onBatchVerify,
+  onBatchExport,
   onBatchRestore,
   onBatchDelete,
   onDeselectAll,
@@ -43,6 +45,9 @@ export function AccountPanelFoot({
           <span className="flex-none">{t('dashboard.selectedCount', { count: selectedCount })}</span>
           <button type="button" className={FOOT_BTN} onClick={onBatchVerify}>
             {t('dashboard.batchVerify')}
+          </button>
+          <button type="button" className={FOOT_BTN} onClick={onBatchExport}>
+            {t('dashboard.batchExport')}
           </button>
           <button type="button" className={FOOT_BTN} onClick={onBatchRestore}>
             {t('dashboard.batchRestore')}

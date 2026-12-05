@@ -359,6 +359,15 @@ export function downloadKeyUsageRecordsCsv(id: number): Promise<void> {
   return downloadFile(`/api/admin/api-keys/${id}/usage/records/download`, undefined, `usage-logs-key-${id}.csv`)
 }
 
+// 导出账号为 KAM JSON（ids 为空时导出全部）
+export function exportCredentials(ids?: number[]): Promise<void> {
+  return downloadFile(
+    '/api/admin/credentials/export',
+    ids && ids.length > 0 ? { ids: ids.join(',') } : undefined,
+    'kiro-account-manager-export.json'
+  )
+}
+
 // 获取单账号全部留存记录的用量汇总（不限日期）
 export async function getCredentialUsageSummary(
   id: number

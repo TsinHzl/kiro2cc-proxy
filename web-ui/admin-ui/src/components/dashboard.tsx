@@ -27,7 +27,7 @@ import { PlaygroundPage } from '@/components/playground/playground-page'
 import { ChangelogPage } from '@/components/changelog-page'
 import { ThemeSettingsPage } from '@/components/theme-settings-page'
 import { DailyDetailPage } from '@/components/daily-detail-page'
-import { getCredentialBalance } from '@/api/credentials'
+import { exportCredentials, getCredentialBalance } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import {
   accountLabel,
@@ -95,6 +95,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [kiroSocialDialogOpen, setKiroSocialDialogOpen] = useState(false)
   const [kiroDeviceDialogOpen, setKiroDeviceDialogOpen] = useState(false)
   const [batchImportDialogOpen, setBatchImportDialogOpen] = useState(false)
+  const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false)
   const [verifying, setVerifying] = useState(false)
@@ -424,6 +425,17 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   const deselectAll = () => {
     setSelectedIds(new Set())
+  }
+
+  // 批量导出选中的账号（与导出弹窗共用同一端点）
+  const handleBatchExport = () => {
+    if (selectedIds.size === 0) return
+    const count = selectedIds.size
+    void exportCredentials(Array.from(selectedIds))
+      .then(() => toast.success(t('credentials.toastExportSuccess', { count })))
+      .catch(error =>
+        toast.error(t('credentials.toastExportFailed', { message: extractErrorMessage(error) })),
+      )
   }
 
   const toggleSelectPage = () => {
@@ -941,6 +953,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
           queryingInfo={queryingInfo}
           queryInfoProgress={queryInfoProgress}
           openBatchImport={() => setBatchImportDialogOpen(true)}
+          openExportDialog={() => setExportDialogOpen(true)}
           verifying={verifying}
           verifyDialogOpen={verifyDialogOpen}
           openVerifyDialog={() => setVerifyDialogOpen(true)}
@@ -967,6 +980,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
           handleBatchVerify={handleBatchVerify}
           handleBatchResetFailure={handleBatchResetFailure}
           handleBatchDelete={handleBatchDelete}
+          handleBatchExport={handleBatchExport}
           deselectAll={deselectAll}
           page={page}
           totalPages={totalPages}
@@ -1007,6 +1021,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
         setKiroDeviceDialogOpen={setKiroDeviceDialogOpen}
         batchImportDialogOpen={batchImportDialogOpen}
         setBatchImportDialogOpen={setBatchImportDialogOpen}
+        exportDialogOpen={exportDialogOpen}
+        setExportDialogOpen={setExportDialogOpen}
+        credentials={allCredentials}
         verifyDialogOpen={verifyDialogOpen}
         setVerifyDialogOpen={setVerifyDialogOpen}
         verifying={verifying}

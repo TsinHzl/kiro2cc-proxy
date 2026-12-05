@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Dashboard 凭据操作条区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { useTranslation } from 'react-i18next'
-import { RefreshCw, CheckCircle2, Plus } from 'lucide-react'
+import { RefreshCw, CheckCircle2, Plus, Upload } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,6 +16,7 @@ interface CredentialActionBarProps {
   queryingInfo: boolean
   queryInfoProgress: { current: number; total: number }
   openBatchImport: () => void
+  openExportDialog: () => void
   verifying: boolean
   verifyDialogOpen: boolean
   openVerifyDialog: () => void
@@ -40,6 +41,7 @@ export function CredentialActionBar({
   queryingInfo,
   queryInfoProgress,
   openBatchImport,
+  openExportDialog,
   verifying,
   verifyDialogOpen,
   openVerifyDialog,
@@ -75,6 +77,16 @@ export function CredentialActionBar({
               >
                 <BatchImportIcon />
                 <span className="hidden sm:inline">{t('dashboard.batchImport')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={openExportDialog}
+                disabled={allCredentials.length === 0}
+                aria-label={t('dashboard.exportAccounts')}
+                className={ACTION_BTN}
+              >
+                <Upload />
+                <span className="hidden sm:inline">{t('dashboard.exportAccounts')}</span>
               </button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

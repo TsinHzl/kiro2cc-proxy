@@ -74,6 +74,7 @@ function kamAccountToCredential(a: Record<string, any>): CredentialInput {
     email: a.email || a.nickname,
     machineId: a.machineId,
     authRegion: a.credentials?.region,
+    apiRegion: a.credentials?.apiRegion,
     authMethod: a.credentials?.authMethod,
     clientId: a.credentials?.clientId || undefined,
     clientSecret: a.credentials?.clientSecret || undefined,

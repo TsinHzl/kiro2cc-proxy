@@ -185,6 +185,27 @@ impl AdminService {
         (updated, results.len() - updated)
     }
 
+    /// 导出账号为 KAM JSON 字符串（格式化，含敏感凭据，调用方须已完成 Admin 鉴权）
+    ///
+    /// `ids` 为 `None` 时导出全部。字段与「KAM 导入」读取的键对称，可重新导入。
+    pub fn export_credentials(&self, ids: Option<&[u64]>) -> String {
+        let accounts: Vec<serde_json::Value> = self
+            .token_manager
+            .export_credentials(ids)
+            .iter()
+            .map(kam_account_json)
+            .collect();
+        let payload = serde_json::json!({
+            "version": "1.0",
+            "exportedAt": Utc::now().timestamp_millis(),
+            "accounts": accounts,
+            "groups": [],
+            "tags": [],
+        });
+        // Value 序列化不会失败；格式化输出便于人工查看与 diff
+        serde_json::to_string_pretty(&payload).unwrap_or_default()
+    }
+
     /// 建号后异步拉取订阅等级/额度，失败仅记日志不阻断建号
     fn spawn_usage_limits_refresh(&self, credential_id: u64) {
         let tm = self.token_manager.clone();
@@ -915,6 +936,134 @@ fn build_balance_detail(usage: &UsageLimitsResponse) -> BalanceDetail {
     }
 }
 
+/// 写入非空字符串字段；空串 / 纯空白视为无值（与 KAM 导出的 compact 口径一致）
+fn insert_non_empty(
+    map: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    value: Option<&str>,
+) {
+    if let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) {
+        map.insert(key.to_string(), v.into());
+    }
+}
+
+/// RFC3339 时间串 → 毫秒时间戳；空值或非法值返回 None
+fn rfc3339_to_millis(value: Option<&str>) -> Option<i64> {
+    value
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+        .map(|dt| dt.timestamp_millis())
+}
+
+/// KAM 顶层 idp：provider 优先；否则按 authMethod 推导（idc → BuilderId；social 无来源时省略）
+fn kam_idp(cred: &KiroCredentials) -> Option<String> {
+    if let Some(provider) = cred
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        return Some(provider.to_string());
+    }
+    let method = cred.auth_method.as_deref().unwrap_or_default();
+    if method.eq_ignore_ascii_case("idc") || method.eq_ignore_ascii_case("builder-id") {
+        Some("BuilderId".to_string())
+    } else {
+        None
+    }
+}
+
+/// 由账号 ID 生成确定性的 UUID 形状字符串（KAM 的 id 字段要求该形状）
+///
+/// 不引入 uuid 依赖：取 SHA-256 前 16 字节并按 v4 的位置写入版本/变体位。
+fn kam_account_uuid(id: Option<u64>) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(format!("kiro2cc-kiro-{}", id.unwrap_or(0)));
+    let digest = hasher.finalize();
+    let mut bytes: [u8; 16] = match digest[..16].try_into() {
+        Ok(bytes) => bytes,
+        Err(_) => return String::new(),
+    };
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+/// `KiroCredentials` → KAM 导出条目（字段与「KAM 导入」读取的键对称）
+fn kam_account_json(cred: &KiroCredentials) -> serde_json::Value {
+    let mut credentials = serde_json::Map::new();
+    insert_non_empty(
+        &mut credentials,
+        "refreshToken",
+        cred.refresh_token.as_deref(),
+    );
+    insert_non_empty(
+        &mut credentials,
+        "accessToken",
+        cred.access_token.as_deref(),
+    );
+    insert_non_empty(&mut credentials, "authMethod", cred.auth_method.as_deref());
+    insert_non_empty(&mut credentials, "provider", cred.provider.as_deref());
+    insert_non_empty(&mut credentials, "clientId", cred.client_id.as_deref());
+    insert_non_empty(
+        &mut credentials,
+        "clientSecret",
+        cred.client_secret.as_deref(),
+    );
+    // 导入端把 credentials.region 写回 authRegion，故优先导出 auth_region
+    let auth_region = cred
+        .auth_region
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            cred.region
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        });
+    insert_non_empty(&mut credentials, "region", auth_region);
+    insert_non_empty(&mut credentials, "apiRegion", cred.api_region.as_deref());
+    insert_non_empty(&mut credentials, "profileArn", cred.profile_arn.as_deref());
+    insert_non_empty(
+        &mut credentials,
+        "tokenEndpoint",
+        cred.token_endpoint.as_deref(),
+    );
+    insert_non_empty(&mut credentials, "scopes", cred.scopes.as_deref());
+    if let Some(ms) = rfc3339_to_millis(cred.expires_at.as_deref()) {
+        credentials.insert("expiresAt".into(), ms.into());
+    }
+
+    let mut account = serde_json::Map::new();
+    account.insert("id".into(), kam_account_uuid(cred.id).into());
+    insert_non_empty(&mut account, "email", cred.email.as_deref());
+    insert_non_empty(&mut account, "nickname", cred.nickname.as_deref());
+    insert_non_empty(&mut account, "idp", kam_idp(cred).as_deref());
+    insert_non_empty(&mut account, "machineId", cred.machine_id.as_deref());
+    insert_non_empty(&mut account, "profileArn", cred.profile_arn.as_deref());
+    account.insert("credentials".into(), credentials.into());
+    account.insert(
+        "status".into(),
+        if cred.disabled { "disabled" } else { "active" }.into(),
+    );
+    account.insert("tags".into(), Vec::<String>::new().into());
+    if let Some(ms) = rfc3339_to_millis(cred.created_at.as_deref()) {
+        account.insert("createdAt".into(), ms.into());
+    }
+    serde_json::Value::Object(account)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -965,6 +1114,76 @@ mod tests {
         assert_eq!(service.cached_model_count(2), None);
         assert_eq!(service.cached_model_count(3), Some(9));
         assert_eq!(service.cached_model_count(99), None); // 未缓存
+    }
+
+    #[test]
+    fn test_kam_account_json_maps_core_fields() {
+        let cred = KiroCredentials {
+            id: Some(7),
+            refresh_token: Some("refresh".into()),
+            access_token: Some("access".into()),
+            auth_method: Some("idc".into()),
+            client_id: Some("client-id".into()),
+            client_secret: Some("client-secret".into()),
+            auth_region: Some("us-east-1".into()),
+            region: Some("eu-central-1".into()),
+            api_region: Some("us-west-2".into()),
+            machine_id: Some("machine".into()),
+            email: Some("user@example.com".into()),
+            nickname: Some("nick".into()),
+            profile_arn: Some("arn:aws:codewhisperer:profile/abc".into()),
+            created_at: Some("2026-01-02T03:04:05Z".into()),
+            expires_at: Some("2026-01-02T04:05:06Z".into()),
+            disabled: true,
+            ..Default::default()
+        };
+
+        let value = kam_account_json(&cred);
+        assert_eq!(value["email"], "user@example.com");
+        assert_eq!(value["nickname"], "nick");
+        assert_eq!(value["idp"], "BuilderId");
+        assert_eq!(value["machineId"], "machine");
+        assert_eq!(value["status"], "disabled");
+        assert_eq!(value["credentials"]["refreshToken"], "refresh");
+        assert_eq!(value["credentials"]["clientSecret"], "client-secret");
+        assert_eq!(value["credentials"]["region"], "us-east-1");
+        assert_eq!(value["credentials"]["apiRegion"], "us-west-2");
+        assert_eq!(value["credentials"]["authMethod"], "idc");
+        let expected_expiry = chrono::DateTime::parse_from_rfc3339("2026-01-02T04:05:06Z")
+            .unwrap()
+            .timestamp_millis();
+        assert_eq!(value["credentials"]["expiresAt"], expected_expiry);
+        let account_id = value["id"].as_str().expect("id 应为字符串");
+        assert_eq!(account_id.len(), 36);
+        assert_eq!(account_id.chars().filter(|c| *c == '-').count(), 4);
+    }
+
+    #[test]
+    fn test_kam_account_json_skips_empty_fields() {
+        let cred = KiroCredentials {
+            refresh_token: Some("refresh".into()),
+            ..Default::default()
+        };
+        let value = kam_account_json(&cred);
+        assert!(value.get("email").is_none());
+        assert!(value.get("idp").is_none());
+        assert!(value.get("createdAt").is_none());
+        assert!(value["credentials"].get("accessToken").is_none());
+        assert_eq!(value["credentials"]["refreshToken"], "refresh");
+        assert_eq!(value["status"], "active");
+    }
+
+    #[test]
+    fn test_export_credentials_outputs_pretty_json() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let service = AdminService::new(Arc::new(manager));
+
+        let json = service.export_credentials(None);
+
+        assert!(json.contains('\n'), "导出必须是格式化 JSON");
+        assert!(json.contains("  \"version\": \"1.0\""));
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("导出结果应可解析");
+        assert!(parsed["accounts"].as_array().unwrap().is_empty());
     }
 
     #[test]

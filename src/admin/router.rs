@@ -25,14 +25,15 @@ use super::{
     },
     dump_handler::{download_dump_archive, download_dump_file, list_dump_files_handler},
     handlers::{
-        add_credential, delete_credential, get_all_credentials, get_auth_keys, get_cli_protocol,
-        get_client_token_passthrough, get_credential_balance, get_debug_logs, get_dump_kiro_body,
-        get_geo_batch, get_load_balancing_mode, get_runtime_config, get_show_session_credits,
-        get_suggestion_mode, get_thinking_as_text, get_thinking_collapse, refresh_model_counts,
-        reset_failure_count, set_auth_keys, set_cli_protocol, set_client_token_passthrough,
-        set_credential_disabled, set_credential_priority, set_debug_logs, set_dump_kiro_body,
-        set_load_balancing_mode, set_runtime_config, set_show_session_credits, set_suggestion_mode,
-        set_thinking_as_text, set_thinking_collapse, update_credential,
+        add_credential, delete_credential, export_credentials, get_all_credentials, get_auth_keys,
+        get_cli_protocol, get_client_token_passthrough, get_credential_balance, get_debug_logs,
+        get_dump_kiro_body, get_geo_batch, get_load_balancing_mode, get_runtime_config,
+        get_show_session_credits, get_suggestion_mode, get_thinking_as_text, get_thinking_collapse,
+        refresh_model_counts, reset_failure_count, set_auth_keys, set_cli_protocol,
+        set_client_token_passthrough, set_credential_disabled, set_credential_priority,
+        set_debug_logs, set_dump_kiro_body, set_load_balancing_mode, set_runtime_config,
+        set_show_session_credits, set_suggestion_mode, set_thinking_as_text, set_thinking_collapse,
+        update_credential,
     },
     kiro_login::{
         finish_kiro_social_login, poll_kiro_device_login, start_kiro_device_login,
@@ -59,6 +60,7 @@ pub fn create_admin_router(state: AdminState) -> Router {
             delete(delete_credential).put(update_credential),
         )
         .route("/credentials/model-counts", post(refresh_model_counts))
+        .route("/credentials/export", get(export_credentials))
         .route(
             "/credentials/kiro/social/auth-url",
             post(start_kiro_social_login),
@@ -213,4 +215,19 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .with_state(state.clone());
 
     protected.merge(chat_routes).merge(log_routes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `/credentials/export` 是静态段，与 `/credentials/{id}` 动态段同层共存；
+    /// axum 在构建路由时校验冲突，构造不 panic 即表示注册合法。
+    #[test]
+    fn test_credentials_export_route_coexists_with_id_route() {
+        let _router = Router::<()>::new()
+            .route("/credentials/{id}", axum::routing::delete(|| async { "" }))
+            .route("/credentials/export", get(|| async { "" }))
+            .route("/credentials/model-counts", post(|| async { "" }));
+    }
 }

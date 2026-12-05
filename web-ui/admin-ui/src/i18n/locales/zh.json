@@ -114,6 +114,8 @@
     "verifyingProgress": "验活中... {{current}}/{{total}}",
     "queryingProgress": "刷新中... {{current}}/{{total}}",
     "batchImport": "KAM导入账号",
+    "exportAccounts": "导出账号",
+    "batchExport": "导出",
     "noAccounts": "暂无账号",
     "toastSelectToDelete": "请先选择要删除的账号",
     "confirmDeleteSelected": "确定要删除选中的 {{count}} 个账号吗？此操作无法撤销。",
@@ -433,7 +435,15 @@
     "kiroDeviceExpired": "设备授权已过期，请重新开始",
     "kiroLoginDone": "登录成功",
     "modelCountTooltip": "该账号支持的模型数量",
-    "modelCountBadge": "{{count}} 个模型"
+    "modelCountBadge": "{{count}} 个模型",
+    "exportDialogTitle": "导出账号",
+    "exportDialogDesc": "选择需要导出的账号，导出为格式化 KAM JSON 文件。",
+    "exportSelectAll": "全选",
+    "exportSelectedCount": "已选择 {{selected}} / {{total}} 个",
+    "exportEmpty": "没有可导出的账号",
+    "exportSubmit": "导出",
+    "toastExportSuccess": "已导出 {{count}} 个账号",
+    "toastExportFailed": "导出失败: {{message}}"
   },
   "apiKeys": {
     "pageSubtitle": "管理访问凭据、配额与速率上限",

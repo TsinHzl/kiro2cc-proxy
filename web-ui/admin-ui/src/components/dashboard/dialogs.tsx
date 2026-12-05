@@ -3,6 +3,7 @@
 import { BalanceDialog } from '@/components/balance-dialog'
 import { ModelsDialog } from '@/components/models-dialog'
 import { BatchImportDialog } from '@/components/batch-import-dialog'
+import { ExportAccountsDialog } from '@/components/export-accounts-dialog'
 import { KiroSocialLoginDialog } from '@/components/kiro-social-login-dialog'
 import { KiroDeviceLoginDialog } from '@/components/kiro-device-login-dialog'
 import { BatchVerifyDialog } from '@/components/batch-verify-dialog'
@@ -24,6 +25,9 @@ interface DashboardDialogsProps {
   setKiroDeviceDialogOpen: (v: boolean) => void
   batchImportDialogOpen: boolean
   setBatchImportDialogOpen: (v: boolean) => void
+  exportDialogOpen: boolean
+  setExportDialogOpen: (v: boolean) => void
+  credentials: CredentialStatusItem[]
   verifyDialogOpen: boolean
   setVerifyDialogOpen: (v: boolean) => void
   verifying: boolean
@@ -46,6 +50,9 @@ export function DashboardDialogs({
   setKiroDeviceDialogOpen,
   batchImportDialogOpen,
   setBatchImportDialogOpen,
+  exportDialogOpen,
+  setExportDialogOpen,
+  credentials,
   verifyDialogOpen,
   setVerifyDialogOpen,
   verifying,
@@ -80,6 +87,13 @@ export function DashboardDialogs({
       <BatchImportDialog
         open={batchImportDialogOpen}
         onOpenChange={setBatchImportDialogOpen}
+      />
+
+      {/* 导出账号对话框 */}
+      <ExportAccountsDialog
+        open={exportDialogOpen}
+        onOpenChange={setExportDialogOpen}
+        credentials={credentials}
       />
 
       {/* 批量验活对话框 */}

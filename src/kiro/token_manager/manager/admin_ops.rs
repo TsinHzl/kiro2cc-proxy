@@ -71,6 +71,24 @@ impl MultiTokenManager {
     // Admin API 方法
     // ========================================================================
 
+    /// 导出指定账号的完整凭据（含敏感 token）
+    ///
+    /// 仅供 Admin 鉴权后的导出端点调用。`ids` 为 `None` 时导出全部；
+    /// 未知 ID 静默忽略，输出顺序与内部账号顺序一致。
+    pub fn export_credentials(&self, ids: Option<&[u64]>) -> Vec<KiroCredentials> {
+        let entries = self.entries.lock();
+        entries
+            .iter()
+            .filter(|e| ids.is_none_or(|list| list.contains(&e.id)))
+            .map(|e| {
+                let mut cred = e.credentials.clone();
+                // 禁用态以条目为准（credentials.disabled 仅用于持久化快照）
+                cred.disabled = e.disabled;
+                cred
+            })
+            .collect()
+    }
+
     /// 获取管理器状态快照（用于 Admin API）
     pub fn snapshot(&self) -> ManagerSnapshot {
         let entries = self.entries.lock();

@@ -502,7 +502,9 @@
     border-color: var(--glass-border);
   }
 
-  :root.canvas-gradient .bg-glass-pop :where(.bg-surface):not(.bg-control-glass):not([class*="hover:bg-"]) {
+  /* 选中/半选态复选框保留 brand 填充：其 data-[state=checked]:bg-brand 特异性低于本规则，
+     不排除会被压成半透明，白色勾号在浅色背景上不可见 */
+  :root.canvas-gradient .bg-glass-pop :where(.bg-surface):not(.bg-control-glass):not([class*="hover:bg-"]):not([data-state="checked"]):not([data-state="indeterminate"]) {
     background-color: color-mix(in srgb, var(--surface) 45%, transparent);
   }
 

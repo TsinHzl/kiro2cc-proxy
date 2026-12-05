@@ -8,14 +8,14 @@
 
 use std::time::Duration;
 
-use chrono::{Duration as ChronoDuration, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use super::session::{KiroLoginSessions, PendingLogin, expires_after};
 use super::{
-    DEFAULT_DEVICE_INTERVAL_SECS, DEFAULT_TOKEN_EXPIRES_IN_SECS, DEVICE_MIN_EXPIRES_SECS,
-    KIRO_BUILDER_ID_START_URL, KIRO_DEFAULT_REGION, KIRO_OIDC_HOST_FMT, KIRO_OIDC_SCOPES,
-    KiroLoginError, truncate_upstream_body, validate_region,
+    DEFAULT_DEVICE_INTERVAL_SECS, DEVICE_MIN_EXPIRES_SECS, KIRO_BUILDER_ID_START_URL,
+    KIRO_DEFAULT_REGION, KIRO_OIDC_HOST_FMT, KIRO_OIDC_SCOPES, KiroLoginError,
+    truncate_upstream_body, validate_region,
 };
 use crate::admin::types::{
     KiroDevicePollResponse, KiroDevicePollStatus, StartKiroDeviceLoginRequest,
@@ -39,7 +39,7 @@ struct ClientRegisterRequest<'a> {
 }
 
 /// `client/register` 响应
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ClientRegisterResponse {
     client_id: String,
@@ -48,7 +48,7 @@ struct ClientRegisterResponse {
 }
 
 /// `device_authorization` 请求体
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceAuthorizationRequest<'a> {
     client_id: &'a str,
@@ -57,7 +57,7 @@ struct DeviceAuthorizationRequest<'a> {
 }
 
 /// `device_authorization` 响应
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceAuthorizationResponse {
     device_code: String,
@@ -71,7 +71,7 @@ struct DeviceAuthorizationResponse {
 }
 
 /// token 轮询请求体
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceTokenRequest<'a> {
     client_id: &'a str,
@@ -81,7 +81,7 @@ struct DeviceTokenRequest<'a> {
 }
 
 /// token 轮询成功响应（AWS SSO OIDC 风格）
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceTokenResponse {
     #[serde(default)]
@@ -347,8 +347,7 @@ fn build_device_credential(
     // idToken 是 JWT，payload 含 email；Builder ID 个人账号不支持 getUsageLimits，
     // 从这里取邮箱是唯一途径（同时供 email 级去重使用）
     let email = super::extract_email(&data_plane_token);
-    let expires_at = Utc::now()
-        + ChronoDuration::seconds(data.expires_in.unwrap_or(DEFAULT_TOKEN_EXPIRES_IN_SECS));
+    let expires_at = super::expires_at_from_secs(data.expires_in, "设备授权响应")?;
 
     Ok(KiroCredentials {
         id: None,

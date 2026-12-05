@@ -54,6 +54,30 @@ pub(crate) const DEFAULT_TOKEN_EXPIRES_IN_SECS: i64 = 3600;
 /// OAuth 错误响应中回显的上游响应体最大长度
 pub(crate) const UPSTREAM_ERROR_BODY_LIMIT: usize = 300;
 
+/// 由上游 `expiresIn`（秒）换算绝对过期时间。
+///
+/// 上游属于系统边界，异常值（非正数 / 溢出）一律按上游错误拒绝，
+/// 不走 chrono 的 panic 路径（`TimeDelta::seconds` 与 `DateTime + TimeDelta` 均会 panic）。
+pub(crate) fn expires_at_from_secs(
+    secs: Option<i64>,
+    label: &str,
+) -> Result<chrono::DateTime<chrono::Utc>, KiroLoginError> {
+    let secs = match secs {
+        Some(s) if s > 0 => s,
+        Some(bad) => {
+            return Err(KiroLoginError::Upstream(format!(
+                "{label} expiresIn 非法（必须为正数）: {bad}"
+            )));
+        }
+        None => DEFAULT_TOKEN_EXPIRES_IN_SECS,
+    };
+    let delta = chrono::Duration::try_seconds(secs)
+        .ok_or_else(|| KiroLoginError::Upstream(format!("{label} expiresIn 超出范围: {secs}")))?;
+    chrono::Utc::now()
+        .checked_add_signed(delta)
+        .ok_or_else(|| KiroLoginError::Upstream(format!("{label} expiresIn 超出范围: {secs}")))
+}
+
 /// 截断上游响应体，避免错误信息过长（按字符边界截断，不做字段级脱敏）
 pub(crate) fn truncate_upstream_body(body: &str) -> String {
     let trimmed = body.trim();

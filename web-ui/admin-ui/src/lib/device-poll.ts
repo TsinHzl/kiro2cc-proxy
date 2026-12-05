@@ -3,12 +3,10 @@
 /**
  * 设备码轮询节奏计算（纯函数，便于单测）。
  *
- * 全链路只在 {@link nextDelay} 中叠加一次增量：后端 `slow_down` 只透传标志，
- * 不修改 interval，避免前后端重复叠加导致间隔失控。
+ * `slow_down` 的 +5 秒增量由**后端**负责（`device.rs` 的 SlowDown 分支已把新
+ * interval 持久化并返回），前端只做最小间隔兜底，避免前后端重复叠加。
  */
 
-/** `slow_down` 时每次叠加的秒数 */
-const SLOW_DOWN_STEP_SECS = 5
 /** 慢速模式下的最小轮询间隔（秒） */
 const MIN_SLOW_DELAY_SECS = 10
 
@@ -20,8 +18,7 @@ const MIN_SLOW_DELAY_SECS = 10
  */
 export function nextDelay(interval: number, slowDown: boolean): number {
   const base = Number.isFinite(interval) && interval > 0 ? interval : 5
-  if (!slowDown) return base
-  return Math.max(base + SLOW_DOWN_STEP_SECS, MIN_SLOW_DELAY_SECS)
+  return slowDown ? Math.max(base, MIN_SLOW_DELAY_SECS) : base
 }
 
 /**

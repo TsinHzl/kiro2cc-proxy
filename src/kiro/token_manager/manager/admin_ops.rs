@@ -826,14 +826,38 @@ impl MultiTokenManager {
     ) -> Option<String> {
         let token = credentials.access_token.as_deref()?;
         let proxy = credentials.effective_proxy(self.proxy.as_ref());
-        let client = self.http_client_for(proxy.as_ref()).ok()?;
+        let client = match self.http_client_for(proxy.as_ref()) {
+            Ok(client) => client,
+            Err(e) => {
+                tracing::debug!(
+                    error = %e,
+                    "probe_identity_email: 构造 HTTP client 失败，跳过 email 探测"
+                );
+                return None;
+            }
+        };
         let usage = match get_usage_limits(credentials, &self.config, token, &client).await {
             Ok(usage) => usage,
             // 无真实 profileArn 的账号（如企业 IdC 占位 ARN）走不带 ARN 的查询兜底
-            Err(_) => {
-                get_usage_limits_without_profile_arn(credentials, &self.config, token, &client)
-                    .await
-                    .ok()?
+            Err(first_err) => {
+                match get_usage_limits_without_profile_arn(
+                    credentials,
+                    &self.config,
+                    token,
+                    &client,
+                )
+                .await
+                {
+                    Ok(usage) => usage,
+                    Err(e) => {
+                        tracing::debug!(
+                            error = %e,
+                            first_error = %first_err,
+                            "probe_identity_email: 额度查询失败（含无 profileArn 兜底），跳过 email 探测"
+                        );
+                        return None;
+                    }
+                }
             }
         };
         usage
@@ -900,18 +924,21 @@ impl MultiTokenManager {
     ) -> anyhow::Result<u64> {
         // email 级去重：同一 Kiro 账号经不同 OAuth 流程会得到不同 refreshToken，
         // 仅凭 refreshToken 无法识别；email 由上游 userInfo 提供，跨登录稳定。
-        if let Some(email) = validated_cred
-            .email
-            .as_deref()
-            .map(str::trim)
-            .filter(|e| !e.is_empty())
-            && let Some(existing_id) = self.find_duplicate_email(email)
-        {
-            anyhow::bail!(
-                "账号已存在（同一 Kiro 账号 {}，已有账号 #{}）",
-                email,
-                existing_id
-            );
+        //
+        // 以「最终入库的 email」为准：`add_credential` 路径下 validated_cred 是刷新结果
+        // （social/idc 刷新响应不带 email），用户或 KAM 填写的 email 在 new_cred 上；
+        // `add_credential_with_tokens` 路径下两者相同。两个候选都检查以免漏判。
+        for candidate in [new_cred.email.as_deref(), validated_cred.email.as_deref()] {
+            let Some(email) = candidate.map(str::trim).filter(|e| !e.is_empty()) else {
+                continue;
+            };
+            if let Some(existing_id) = self.find_duplicate_email(email) {
+                anyhow::bail!(
+                    "账号已存在（同一 Kiro 账号 {}，已有账号 #{}）",
+                    email,
+                    existing_id
+                );
+            }
         }
 
         // 4. 分配新 ID

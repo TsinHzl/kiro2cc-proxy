@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use chrono::{Duration as ChronoDuration, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use super::pkce::{PkcePair, generate_pkce};
@@ -261,11 +261,7 @@ pub(crate) async fn finish_social_login(
         .filter(|v| !v.is_empty())
         .ok_or_else(|| KiroLoginError::Upstream("兑换响应缺少 refreshToken".to_string()))?;
 
-    let expires_at = Utc::now()
-        + ChronoDuration::seconds(
-            data.expires_in
-                .unwrap_or(super::DEFAULT_TOKEN_EXPIRES_IN_SECS),
-        );
+    let expires_at = super::expires_at_from_secs(data.expires_in, "兑换响应")?;
 
     // login_option=github → Github，其余（含缺省）→ Google
     let provider = match callback.login_option.as_deref() {

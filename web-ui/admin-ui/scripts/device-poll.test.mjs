@@ -9,9 +9,11 @@ test('nextDelay 正常模式保持后端间隔', () => {
   assert.equal(nextDelay(12, false), 12)
 })
 
-test('nextDelay slowDown 叠加 5 秒', () => {
+test('nextDelay slowDown 只保下限（增量由后端负责）', () => {
+  // 后端已把 interval +5 并返回，前端不再叠加
   assert.equal(nextDelay(5, true), 10)
-  assert.equal(nextDelay(8, true), 13)
+  assert.equal(nextDelay(8, true), 10)
+  assert.equal(nextDelay(15, true), 15)
 })
 
 test('nextDelay slowDown 有 10 秒下限', () => {

@@ -312,15 +312,20 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setCurrentPage(1)
   }, [data?.credentials.length, searchQuery, statusFilter])
 
-  // 账号列表加载后触发一次模型数批量刷新：仅刷新缓存缺失/过期的账号（后端 30 分钟 TTL），
-  // 完成后 invalidate 列表让「模型」列自动补全。失败静默，列显示 —。
-  const modelCountRefreshStarted = useRef(false)
+  // 账号列表加载后触发模型数批量刷新：仅刷新缓存缺失/过期的账号（后端 30 分钟 TTL），
+  // 完成后 invalidate 列表让昵称右侧的模型数徽标自动补全。
+  // 以账号 id 签名而非一次性守卫：新增/登录账号后列表变化会再次触发，
+  // 后端按 TTL 去重，重复触发只多一次轻量 POST。
+  const lastRefreshedIdsRef = useRef('')
+  const credentialIds = useMemo(
+    () => (data?.credentials ?? []).map(c => c.id).join(','),
+    [data?.credentials],
+  )
   useEffect(() => {
-    if (modelCountRefreshStarted.current || !data?.credentials.length) return
-    modelCountRefreshStarted.current = true
+    if (!credentialIds || lastRefreshedIdsRef.current === credentialIds) return
+    lastRefreshedIdsRef.current = credentialIds
     refreshModelCounts()
-  }, [data?.credentials.length, refreshModelCounts])
-
+  }, [credentialIds, refreshModelCounts])
 
   const handleViewBalance = (id: number) => {
     setSelectedCredentialId(id)

@@ -142,7 +142,7 @@ impl AdminService {
     }
 
     /// 刷新单个账号的模型数并写缓存；上游失败返回 None（不覆盖旧缓存以外的东西）
-    pub(crate) async fn refresh_model_count(&self, id: u64) -> Option<u32> {
+    async fn refresh_model_count(&self, id: u64) -> Option<u32> {
         match self.token_manager.list_available_models_for(id).await {
             Ok(resp) => {
                 let count = resp.models.len() as u32;
@@ -158,27 +158,31 @@ impl AdminService {
         }
     }
 
-    /// 批量刷新模型数（仅刷新缓存缺失或已过期的账号）
+    /// 批量刷新模型数（仅刷新缓存缺失或已过期、且未禁用的账号）
+    ///
+    /// 跳过禁用账号：其 refreshToken 往往已失效，若仍参与刷新会每次页面加载都白打上游
+    /// 且失败不写缓存，永远无法收敛。口径与 `model_support::model_support_probe_targets`
+    /// 的 `Unhealthy | Disabled` 过滤一致。
     pub(crate) async fn refresh_stale_model_counts(&self) -> (usize, usize) {
         let ids: Vec<u64> = self
             .token_manager
             .snapshot()
             .entries
             .into_iter()
+            .filter(|e| !e.disabled)
             .map(|e| e.id)
             .filter(|id| self.cached_model_count(*id).is_none())
             .collect();
 
-        let mut updated = 0;
-        let mut failed = 0;
-        for id in ids {
-            if self.refresh_model_count(id).await.is_some() {
-                updated += 1;
-            } else {
-                failed += 1;
-            }
-        }
-        (updated, failed)
+        // 并发刷新：每个账号一轮 token 刷新 + 最长 15s 的 ListAvailableModels，
+        // 串行会让 N 个账号的耗时变成求和；与 model_support::probe_stale_models 同口径。
+        let results = futures::future::join_all(
+            ids.into_iter()
+                .map(|id| async move { self.refresh_model_count(id).await.is_some() }),
+        )
+        .await;
+        let updated = results.iter().filter(|ok| **ok).count();
+        (updated, results.len() - updated)
     }
 
     /// 建号后异步拉取订阅等级/额度，失败仅记日志不阻断建号
@@ -943,6 +947,24 @@ mod tests {
             },
             additional_model_request_fields_schema: None,
         }
+    }
+
+    #[test]
+    fn test_cached_model_count_respects_ttl() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let service = AdminService::new(Arc::new(manager));
+        let now = Utc::now().timestamp() as f64;
+        {
+            let mut cache = service.model_count_cache.lock();
+            cache.insert(1, (now, 7)); // 新鲜
+            cache.insert(2, (now - MODEL_COUNT_TTL_SECS, 7)); // 恰好过期
+            cache.insert(3, (now - MODEL_COUNT_TTL_SECS + 1.0, 9)); // 差 1 秒未过期
+        }
+
+        assert_eq!(service.cached_model_count(1), Some(7));
+        assert_eq!(service.cached_model_count(2), None);
+        assert_eq!(service.cached_model_count(3), Some(9));
+        assert_eq!(service.cached_model_count(99), None); // 未缓存
     }
 
     #[test]

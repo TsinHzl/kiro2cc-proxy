@@ -966,6 +966,18 @@ print(resp.choices[0].message.content)
 
 模型名可填 `gpt-6.2-astra` / `gpt-6-luna` / `gpt-5.6-terra` / `gpt-5.6-luna` / `gpt-5.6-sol`，也可直接填 `claude-*` 系模型名（原样透传给上游）。Codex CLI 自带的 `gpt-5-codex` / `gpt-5.1-codex` 会自动映射到 `gpt-5.6-terra`，`gpt-5.1-codex-max` 映射到 `gpt-5.6-luna`。
 
+### 会话标识与推理强度
+
+**会话标识。** 代理需要一个跨轮稳定的会话 ID，才能让同一对话的连续请求命中上游 prompt cache。按以下顺序取第一个可用的值，都没有时才按「system + 工具名 + 首条消息」派生（首条消息相同的两个会话会被折叠成同一个会话）：
+
+1. 请求体里已有的可解析会话：Claude Code 的 `metadata.user_id`；OpenAI 端点的 `prompt_cache_key`（优先）或 `user`
+2. 请求头 `X-Session-Id`，其次 `X-Conversation-Id`（适用于 Anthropic 与 OpenAI 端点；不带 metadata 的第三方客户端用这个）
+3. 按首条消息派生（原有行为）
+
+标识可以是任意字符串：本身是 UUID 则直接采用，否则由 SHA-256 稳定派生为 UUID，无需服务端存状态。Codex CLI 默认把线程 ID 放进 `prompt_cache_key`，无需额外配置。
+
+**推理强度。** OpenAI 的 `reasoning_effort`（Chat）/ `reasoning.effort`（Responses）取 `low` / `medium` / `high` 时，除映射为 thinking 预算外，还会原样作为强度传给上游：Claude 系写入 `output_config.effort`，GPT 系写入 `reasoning.effort`；4.5 代际及第三方模型的上游不接受该字段，仍整体跳过。不带该字段时沿用原有兜底（Claude 为 `low`，GPT 为 `high`）。`minimal` / `none` / `xhigh` 等其他取值不透传。
+
 ### 已知限制
 
 - **不支持 `previous_response_id`** —— 代理无状态，不保存历史响应。带该字段的请求直接返回 400 且不产生上游调用；请在 `input` 中回传完整对话历史（Codex CLI 默认即如此，无需额外配置）。

@@ -5,7 +5,8 @@ use super::super::convert::{
     convert_request, determine_agent_task_type, determine_chat_trigger_type,
 };
 use super::super::session::{
-    derive_fallback_conversation_id, extract_session_id, is_compact_request, is_valid_uuid,
+    derive_fallback_conversation_id, explicit_session_uuid, extract_session_id,
+    fill_session_if_absent, is_compact_request, is_valid_uuid,
 };
 use super::fallback_req;
 #[allow(unused_imports)]
@@ -665,4 +666,123 @@ fn test_is_compact_request_only_checks_last_user_turn() {
 fn test_is_compact_request_empty_messages() {
     let messages: Vec<crate::anthropic::types::Message> = vec![];
     assert!(!is_compact_request(&messages));
+}
+
+// ===== 显式会话标识（X-Session-Id / prompt_cache_key）=====
+
+#[test]
+fn explicit_session_uuid_passes_valid_uuid_through_normalized() {
+    // 合法 UUID 与纯 UUID 直通同口径：只归一版本位并转小写，输入大小写不影响结果
+    let upper = "0B4445E1-F5BE-49E1-87CE-62BBC28AD705";
+    let id = explicit_session_uuid(upper).unwrap();
+    assert_eq!(id, extract_session_id(upper).unwrap());
+    assert_eq!(id, id.to_lowercase());
+    assert_eq!(
+        explicit_session_uuid(" 0b4445e1-f5be-49e1-87ce-62bbc28ad705 ").unwrap(),
+        id,
+        "首尾空白不影响结果"
+    );
+}
+
+#[test]
+fn explicit_session_uuid_hashes_arbitrary_strings_stably() {
+    let a = explicit_session_uuid("review:thread-42").unwrap();
+    let b = explicit_session_uuid("review:thread-42").unwrap();
+    let c = explicit_session_uuid("review:thread-43").unwrap();
+    assert_eq!(a, b, "同一输入必须得到同一 UUID（无状态、跨请求稳定）");
+    assert_ne!(a, c, "不同输入必须得到不同 UUID");
+    // 产物必须是上游严格解析器接受的 v4 形态，且能被会话提取链路识别
+    assert!(is_valid_uuid(&a));
+    let parsed = uuid::Uuid::parse_str(&a).unwrap();
+    assert_eq!(parsed.get_version_num(), 4);
+    assert_eq!(extract_session_id(&a).as_deref(), Some(a.as_str()));
+}
+
+#[test]
+fn explicit_session_uuid_rejects_blank() {
+    assert_eq!(explicit_session_uuid(""), None);
+    assert_eq!(explicit_session_uuid("   \t\n"), None);
+}
+
+#[test]
+fn explicit_session_uuid_caps_length() {
+    // 超长输入只取前 256 字符参与哈希：不 panic、结果稳定
+    let long = "x".repeat(10_000);
+    let id = explicit_session_uuid(&long).unwrap();
+    assert_eq!(id, explicit_session_uuid(&"x".repeat(256)).unwrap());
+}
+
+#[test]
+fn fill_session_if_absent_fills_when_metadata_missing() {
+    let mut req = fallback_req(Some("sys"), &[], &[("user", "hi")]);
+    assert!(req.metadata.is_none());
+    assert!(fill_session_if_absent(&mut req, Some("my-thread")));
+    let user_id = req.metadata.unwrap().user_id.unwrap();
+    assert_eq!(user_id, explicit_session_uuid("my-thread").unwrap());
+}
+
+#[test]
+fn fill_session_if_absent_replaces_unparseable_user_id() {
+    // OpenAI `user: "user-123"` 这类无法解析为会话的值：与「没有 metadata」等价，应被补上
+    use crate::anthropic::types::Metadata;
+    let mut req = fallback_req(None, &[], &[("user", "hi")]);
+    req.metadata = Some(Metadata {
+        user_id: Some("user-123".to_string()),
+    });
+    assert!(fill_session_if_absent(&mut req, Some("my-thread")));
+    assert_eq!(
+        req.metadata.unwrap().user_id.unwrap(),
+        explicit_session_uuid("my-thread").unwrap()
+    );
+}
+
+#[test]
+fn fill_session_if_absent_keeps_existing_parseable_session() {
+    // 已有可解析会话（Claude Code 标准格式）时请求头不得覆盖：对既有客户端严格无变化
+    use crate::anthropic::types::Metadata;
+    let existing = "user_abc_account__session_0b4445e1-f5be-49e1-87ce-62bbc28ad705";
+    let mut req = fallback_req(None, &[], &[("user", "hi")]);
+    req.metadata = Some(Metadata {
+        user_id: Some(existing.to_string()),
+    });
+    assert!(!fill_session_if_absent(&mut req, Some("my-thread")));
+    assert_eq!(req.metadata.unwrap().user_id.as_deref(), Some(existing));
+}
+
+#[test]
+fn fill_session_if_absent_noop_without_raw() {
+    let mut req = fallback_req(None, &[], &[("user", "hi")]);
+    assert!(!fill_session_if_absent(&mut req, None));
+    assert!(!fill_session_if_absent(&mut req, Some("  ")));
+    assert!(req.metadata.is_none());
+}
+
+#[test]
+fn explicit_session_separates_conversations_sharing_first_message() {
+    // 动机用例：两个会话首条消息相同。仅靠 fallback 派生会折叠成同一 conversationId；
+    // 显式标识不同则必须分开，且同一标识跨轮保持不变。
+    let build = |raw: Option<&str>, extra: &[(&str, &str)]| {
+        let mut messages = vec![("user", "hello")];
+        messages.extend_from_slice(extra);
+        let mut req = fallback_req(Some("sys"), &[], &messages);
+        fill_session_if_absent(&mut req, raw);
+        convert_request(&req)
+            .unwrap()
+            .conversation_state
+            .conversation_id
+    };
+
+    let no_id_a = build(None, &[]);
+    let no_id_b = build(None, &[("assistant", "hi"), ("user", "more")]);
+    assert_eq!(
+        no_id_a, no_id_b,
+        "对照：无显式标识时按首条消息折叠（既有行为）"
+    );
+
+    let a1 = build(Some("thread-a"), &[]);
+    let a2 = build(Some("thread-a"), &[("assistant", "hi"), ("user", "more")]);
+    let b1 = build(Some("thread-b"), &[]);
+    assert_eq!(a1, a2, "同一显式标识跨轮必须稳定");
+    assert_ne!(a1, b1, "首条消息相同但显式标识不同，必须分成两个会话");
+    assert_ne!(a1, no_id_a, "显式标识应取代 fallback 派生");
 }

@@ -931,6 +931,18 @@ print(resp.choices[0].message.content)
 
 Model name can be `gpt-6.2-astra` / `gpt-6-luna` / `gpt-5.6-terra` / `gpt-5.6-luna` / `gpt-5.6-sol`, or any `claude-*` model name (passed through as-is to upstream). Codex CLI's built-in `gpt-5-codex` / `gpt-5.1-codex` auto-map to `gpt-5.6-terra`, and `gpt-5.1-codex-max` maps to `gpt-5.6-luna`.
 
+### Session Identity and Reasoning Effort
+
+**Session identity.** The proxy needs a session ID that stays stable across turns so that consecutive requests of one conversation can hit the upstream prompt cache. It uses the first available value below, and only derives one from "system + tool names + first message" when none exists (two sessions with the same first message get folded into one):
+
+1. A parseable session already in the request body: Claude Code's `metadata.user_id`; on OpenAI endpoints, `prompt_cache_key` (preferred) or `user`
+2. The `X-Session-Id` header, then `X-Conversation-Id` (works on both Anthropic and OpenAI endpoints; meant for third-party clients that send no metadata)
+3. Derived from the first message (previous behavior)
+
+The identifier can be any string: a UUID is used as-is, anything else is deterministically derived into a UUID via SHA-256, so the server keeps no state. Codex CLI puts its thread ID in `prompt_cache_key` by default, so no extra configuration is needed.
+
+**Reasoning effort.** When OpenAI's `reasoning_effort` (Chat) / `reasoning.effort` (Responses) is `low` / `medium` / `high`, it is now also forwarded upstream as the effort level, in addition to the thinking-budget mapping: `output_config.effort` for Claude models, `reasoning.effort` for GPT models. Generation 4.5 and third-party models don't accept the field upstream and still skip it. Without the field, the previous defaults apply (`low` for Claude, `high` for GPT). Other values such as `minimal` / `none` / `xhigh` are not forwarded.
+
 ### Known Limitations
 
 - **`previous_response_id` is not supported** — the proxy is stateless and doesn't persist prior responses. Requests containing this field return 400 immediately without an upstream call; send the full conversation history in `input` instead (Codex CLI already does this by default, no extra config needed).

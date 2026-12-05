@@ -42,6 +42,28 @@ pub(crate) fn is_structured_output_format(format: Option<&serde_json::Value>) ->
     )
 }
 
+/// 把 OpenAI 请求里的会话身份透传为 Anthropic `metadata.user_id`
+///
+/// 优先级：`prompt_cache_key` > `user`。
+/// - `prompt_cache_key` 是会话粒度的缓存路由键（Codex 默认取线程 ID），经
+///   [`crate::anthropic::converter::explicit_session_uuid`] 归一为稳定 UUID，
+///   能让 Codex 等不带 metadata 的客户端稳定命中上游 prompt cache；
+/// - `user` 是终端用户粒度，同一用户的多个会话会共用同一标识，因此只在没有
+///   `prompt_cache_key` 时回退使用（原有行为）。
+pub(crate) fn pass_through_session_identity(
+    body: &serde_json::Value,
+    anthropic: &mut serde_json::Value,
+) {
+    let session = body
+        .get("prompt_cache_key")
+        .and_then(serde_json::Value::as_str)
+        .and_then(crate::anthropic::converter::explicit_session_uuid);
+    match session {
+        Some(id) => anthropic["metadata"] = serde_json::json!({"user_id": id}),
+        None => pass_through_user(body, anthropic),
+    }
+}
+
 /// `user` 字段长度上限：客户端可控值，截断防止异常客户端传入超大字符串
 const MAX_USER_FIELD_LEN: usize = 256;
 
@@ -61,7 +83,7 @@ pub(crate) fn pass_through_user(body: &serde_json::Value, anthropic: &mut serde_
 
 #[cfg(test)]
 mod tests {
-    use super::is_structured_output_format;
+    use super::{is_structured_output_format, pass_through_session_identity};
     use serde_json::json;
 
     #[test]
@@ -77,5 +99,60 @@ mod tests {
         assert!(!is_structured_output_format(Some(&json!({}))));
         assert!(!is_structured_output_format(Some(&json!("json_schema"))));
         assert!(!is_structured_output_format(None));
+    }
+
+    fn identity_of(body: serde_json::Value) -> serde_json::Value {
+        let mut anthropic = json!({"model": "x"});
+        pass_through_session_identity(&body, &mut anthropic);
+        anthropic["metadata"]["user_id"].clone()
+    }
+
+    #[test]
+    fn prompt_cache_key_becomes_stable_session_uuid() {
+        let a = identity_of(json!({"prompt_cache_key": "thread-1"}));
+        let b = identity_of(json!({"prompt_cache_key": "thread-1"}));
+        let c = identity_of(json!({"prompt_cache_key": "thread-2"}));
+        assert!(a.is_string());
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        // 产物必须能被下游会话提取识别，否则会静默退回 fallback 派生
+        let id = a.as_str().unwrap();
+        assert!(uuid::Uuid::parse_str(id).is_ok());
+    }
+
+    #[test]
+    fn uuid_prompt_cache_key_passes_through_like_user_uuid() {
+        // Codex 默认的 prompt_cache_key 就是线程 UUID：应与纯 UUID 直通同口径
+        let uuid = "0b4445e1-f5be-49e1-87ce-62bbc28ad705";
+        assert_eq!(identity_of(json!({"prompt_cache_key": uuid})), json!(uuid));
+    }
+
+    #[test]
+    fn prompt_cache_key_takes_precedence_over_user() {
+        let with_both = identity_of(json!({"prompt_cache_key": "thread-1", "user": "u-1"}));
+        let key_only = identity_of(json!({"prompt_cache_key": "thread-1"}));
+        assert_eq!(with_both, key_only);
+    }
+
+    #[test]
+    fn falls_back_to_user_when_prompt_cache_key_absent_or_unusable() {
+        // 回退行为必须与原 pass_through_user 完全一致
+        assert_eq!(identity_of(json!({"user": "user-123"})), json!("user-123"));
+        assert_eq!(
+            identity_of(json!({"prompt_cache_key": "  ", "user": "user-123"})),
+            json!("user-123")
+        );
+        assert_eq!(
+            identity_of(json!({"prompt_cache_key": 42, "user": "user-123"})),
+            json!("user-123"),
+            "非字符串的 prompt_cache_key 视为未携带"
+        );
+    }
+
+    #[test]
+    fn no_identity_leaves_body_untouched() {
+        let mut anthropic = json!({"model": "x"});
+        pass_through_session_identity(&json!({}), &mut anthropic);
+        assert!(anthropic.get("metadata").is_none());
     }
 }

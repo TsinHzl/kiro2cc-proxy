@@ -650,6 +650,47 @@ fn reasoning_effort_maps_to_thinking() {
 }
 
 #[test]
+fn reasoning_effort_passes_native_output_config_effort() {
+    for effort in ["low", "medium", "high"] {
+        let r = convert_ok(json!({
+            "model": "claude-sonnet-5.5",
+            "input": "hi",
+            "reasoning": {"effort": effort},
+        }));
+        assert_eq!(
+            r.anthropic_body["output_config"],
+            json!({"effort": effort}),
+            "effort={effort}"
+        );
+    }
+
+    // minimal / 缺省不透传
+    let minimal = convert_ok(json!({
+        "model": "claude-sonnet-5.5",
+        "input": "hi",
+        "reasoning": {"effort": "minimal"},
+    }));
+    assert!(minimal.anthropic_body.get("output_config").is_none());
+    let absent = convert_ok(json!({"model": "claude-sonnet-5.5", "input": "hi"}));
+    assert!(absent.anthropic_body.get("output_config").is_none());
+}
+
+#[test]
+fn prompt_cache_key_maps_to_session_in_responses_request() {
+    // Codex 的 Responses 请求默认带线程 UUID 作为 prompt_cache_key
+    let uuid = "0b4445e1-f5be-49e1-87ce-62bbc28ad705";
+    let r = convert_ok(json!({
+        "model": "gpt-5-codex",
+        "input": "hi",
+        "prompt_cache_key": uuid,
+    }));
+    assert_eq!(r.anthropic_body["metadata"]["user_id"], json!(uuid));
+
+    let none = convert_ok(json!({"model": "gpt-5-codex", "input": "hi"}));
+    assert!(none.anthropic_body.get("metadata").is_none());
+}
+
+#[test]
 fn encrypted_content_include_is_ignored() {
     let r = convert_ok(json!({
         "model": "gpt-5-codex",

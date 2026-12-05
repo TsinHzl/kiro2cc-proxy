@@ -1,0 +1,35 @@
+web-ui/admin-ui/src/components/dashboard.tsx
+  335bf3d13de337b7 97,991,1051-1052
+web-ui/admin-ui/src/i18n/locales/en.json
+  335bf3d13de337b7 419-424
+web-ui/admin-ui/src/components/kiro-login-choice-dialog.tsx
+  335bf3d13de337b7 1-80
+web-ui/admin-ui/src/i18n/locales/zh.json
+  335bf3d13de337b7 419-424
+web-ui/admin-ui/src/components/dashboard/credential-list.tsx
+  335bf3d13de337b7 26,78,131
+web-ui/admin-ui/src/components/dashboard/dialogs.tsx
+  335bf3d13de337b7 7,27-28,54-55,70-83
+web-ui/admin-ui/src/components/dashboard/credential-action-bar.tsx
+  335bf3d13de337b7 4,18,32,73-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "ccd8f1c430d8a8179c652b9a9e0a0bfc2993f278",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 131,
+      "total_deletions": 44,
+      "accepted_lines": 130,
+      "overriden_lines": 0
+    }
+  }
+}

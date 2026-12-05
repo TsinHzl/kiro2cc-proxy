@@ -63,8 +63,10 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "us-west-2".to_string();
 
-        let mut credentials = KiroCredentials::default();
-        credentials.region = Some("eu-west-1".to_string());
+        let credentials = KiroCredentials {
+            region: Some("eu-west-1".to_string()),
+            ..Default::default()
+        };
 
         // 账号.region 不参与 api_region 回退链
         let api_region = credentials.effective_api_region(&config);
@@ -79,8 +81,10 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "us-west-2".to_string();
 
-        let mut credentials = KiroCredentials::default();
-        credentials.api_region = Some("eu-central-1".to_string());
+        let credentials = KiroCredentials {
+            api_region: Some("eu-central-1".to_string()),
+            ..Default::default()
+        };
 
         let api_region = credentials.effective_api_region(&config);
         let api_host = format!("q.{}.amazonaws.com", api_region);
@@ -94,8 +98,10 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "us-west-2".to_string();
 
-        let mut credentials = KiroCredentials::default();
-        credentials.auth_region = Some("".to_string());
+        let credentials = KiroCredentials {
+            auth_region: Some("".to_string()),
+            ..Default::default()
+        };
 
         let region = credentials.effective_auth_region(&config);
         // 空字符串被视为已设置，不会回退到 config
@@ -108,9 +114,11 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "default".to_string();
 
-        let mut credentials = KiroCredentials::default();
-        credentials.auth_region = Some("auth-only".to_string());
-        credentials.api_region = Some("api-only".to_string());
+        let credentials = KiroCredentials {
+            auth_region: Some("auth-only".to_string()),
+            api_region: Some("api-only".to_string()),
+            ..Default::default()
+        };
 
         assert_eq!(credentials.effective_auth_region(&config), "auth-only");
         assert_eq!(credentials.effective_api_region(&config), "api-only");

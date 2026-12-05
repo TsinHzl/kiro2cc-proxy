@@ -1500,10 +1500,11 @@ mod tests {
     /// inline 测试 helper：构造一个有效 access_token/expires_at 的 KiroCredentials
     /// （替代 token_manager.rs 内私有的 make_valid_cred）
     fn make_valid_cred(token: &str) -> KiroCredentials {
-        let mut c = KiroCredentials::default();
-        c.access_token = Some(token.to_string());
-        c.expires_at = Some((Utc::now() + Duration::hours(1)).to_rfc3339());
-        c
+        KiroCredentials {
+            access_token: Some(token.to_string()),
+            expires_at: Some((Utc::now() + Duration::hours(1)).to_rfc3339()),
+            ..Default::default()
+        }
     }
 
     /// 验证 `get_all_credentials` 返回的 `throttle_count` 取自 store 的 7 天窗口计数

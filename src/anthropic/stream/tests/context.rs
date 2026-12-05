@@ -837,12 +837,16 @@ mod tests {
             }],
         };
 
-        let mut c1 = KiroCredentials::default();
-        c1.id = Some(1);
-        c1.reserve_credits = Some(1_000.0);
-        let mut c2 = KiroCredentials::default();
-        c2.id = Some(2);
-        c2.reserve_credits = Some(1_000.0);
+        let c1 = KiroCredentials {
+            id: Some(1),
+            reserve_credits: Some(1_000.0),
+            ..Default::default()
+        };
+        let c2 = KiroCredentials {
+            id: Some(2),
+            reserve_credits: Some(1_000.0),
+            ..Default::default()
+        };
 
         let manager = Arc::new(
             MultiTokenManager::new(Config::default(), vec![c1, c2], None, None, true).unwrap(),

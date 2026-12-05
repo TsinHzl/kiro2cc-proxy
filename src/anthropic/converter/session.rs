@@ -66,8 +66,12 @@ pub(super) fn extract_session_id(user_id: &str) -> Option<String> {
     None
 }
 
-/// 客户端显式声明的会话标识（请求头 / `prompt_cache_key`）长度上限：
-/// 客户端可控值，截断防止异常客户端传入超大字符串拖慢哈希
+/// 客户端显式声明的会话标识（请求头 / `prompt_cache_key`）参与派生的长度上限（字符数）。
+///
+/// 截断发生在哈希之前，超出部分被丢弃：仅在前 256 个字符之后才不同的两个标识会得到
+/// 同一个 session UUID，从而共享上游 prompt cache 与 sticky 账号绑定。
+/// 正常的线程 ID / UUID 远短于该值，只有不守协议的异常客户端才会碰到；
+/// 取值与 `openai::MAX_USER_FIELD_LEN` 一致，目的是限制客户端可控输入的规模，不是为了哈希性能。
 const MAX_EXPLICIT_SESSION_LEN: usize = 256;
 
 /// 把客户端显式声明的会话标识归一为稳定的 v4 UUID。

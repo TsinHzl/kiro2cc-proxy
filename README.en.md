@@ -941,6 +941,8 @@ Model name can be `gpt-6.2-astra` / `gpt-6-luna` / `gpt-5.6-terra` / `gpt-5.6-lu
 
 The identifier can be any string: a UUID is used as-is, anything else is deterministically derived into a UUID via SHA-256, so the server keeps no state. Codex CLI puts its thread ID in `prompt_cache_key` by default, so no extra configuration is needed.
 
+> **Upgrade note**: earlier versions ignored `prompt_cache_key`, so clients that send it (Codex by default) had their session derived from the first message. After upgrading, the session is derived from `prompt_cache_key` instead. The session ID changes once, the upstream prompt cache misses on that turn, and it is stable again afterwards.
+
 **Reasoning effort.** When OpenAI's `reasoning_effort` (Chat) / `reasoning.effort` (Responses) is `low` / `medium` / `high`, it is now also forwarded upstream as the effort level, in addition to the thinking-budget mapping: `output_config.effort` for Claude models, `reasoning.effort` for GPT models. Generation 4.5 and third-party models don't accept the field upstream and still skip it. Without the field, the previous defaults apply (`low` for Claude, `high` for GPT). Other values such as `minimal` / `none` / `xhigh` are not forwarded.
 
 ### Known Limitations

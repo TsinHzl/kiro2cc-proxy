@@ -799,6 +799,19 @@ mod tests {
     }
 
     #[test]
+    fn explicit_session_header_falls_back_to_conversation_id_when_session_id_blank() {
+        // X-Session-Id 存在但为空白：应继续尝试 X-Conversation-Id，而非整体视为未携带
+        let mut req = bare_request();
+        apply_explicit_session_header(
+            &mut req,
+            &headers_with(&[("x-session-id", "   "), ("x-conversation-id", "conv-9")]),
+        );
+        let expected = crate::anthropic::converter::explicit_session_uuid("conv-9");
+        assert!(expected.is_some());
+        assert_eq!(session_of(&req), expected);
+    }
+
+    #[test]
     fn explicit_session_header_ignores_missing_blank_and_non_ascii() {
         for headers in [
             axum::http::HeaderMap::new(),

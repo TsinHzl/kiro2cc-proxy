@@ -976,6 +976,8 @@ print(resp.choices[0].message.content)
 
 标识可以是任意字符串：本身是 UUID 则直接采用，否则由 SHA-256 稳定派生为 UUID，无需服务端存状态。Codex CLI 默认把线程 ID 放进 `prompt_cache_key`，无需额外配置。
 
+> **升级提示**：此前版本不读取 `prompt_cache_key`，带该字段的客户端（Codex 默认）按首条消息派生会话。升级后改由 `prompt_cache_key` 派生，会话 ID 会变化一次，当轮上游 prompt cache 不会命中，之后恢复稳定。
+
 **推理强度。** OpenAI 的 `reasoning_effort`（Chat）/ `reasoning.effort`（Responses）取 `low` / `medium` / `high` 时，除映射为 thinking 预算外，还会原样作为强度传给上游：Claude 系写入 `output_config.effort`，GPT 系写入 `reasoning.effort`；4.5 代际及第三方模型的上游不接受该字段，仍整体跳过。不带该字段时沿用原有兜底（Claude 为 `low`，GPT 为 `high`）。`minimal` / `none` / `xhigh` 等其他取值不透传。
 
 ### 已知限制

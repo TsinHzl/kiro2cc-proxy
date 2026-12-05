@@ -26,7 +26,7 @@ cd web-ui/admin-ui && npm install && npm run build
 #                 pnpm check:contrast（python3 scripts/theme-contrast.py --check，CI 必过）
 cd web-ui/user-ui  && npm install && npm run build
 
-# 测试（当前约 1330 个 #[test] / #[tokio::test]；模块内 #[cfg(test)] mod tests，大型模块用例放 tests/ 子目录）
+# 测试（当前约 1400 个 #[test] / #[tokio::test]；模块内 #[cfg(test)] mod tests，大型模块用例放 tests/ 子目录）
 cargo test                                        # 全部
 cargo test <name-substring>                       # 单个/一组，如 cargo test additional_model_request_fields
 cargo llvm-cov --lcov --output-path lcov.info     # CI 覆盖率跑法（须先构建两套前端）
@@ -56,6 +56,7 @@ cargo run -- --config app/config/config.json --credentials app/config/credential
 - `src/cache/` — prompt cache 记账：`mod.rs`（四层降级链 `select_final_usage`）、`fingerprint.rs`（账号级前缀指纹）、`breakpoint.rs`（cache_control 断点模拟）、`simulation.rs`（比例兜底）、`cache_miss_diag.rs`（credits 反推命中率 <80% 时的失配诊断）
 - `src/model/` — 配置、API Key、用量、RPM、限流/失败日志、geo、chat_session；`usage/` 子模块拆 `accounting`/`aggregate`/`daily`/`export`/`pricing`/`pagination`
 - `src/admin/` + `src/admin_ui/` → `/api/admin`、`/admin`；`src/user/` + `src/user_ui/` → `/api/user`、`/user`
+  - `admin/kiro_login/` — Kiro OAuth 登录双链路：Social（Google / GitHub）PKCE 授权 + AWS Builder ID / Enterprise 设备码授权。产物只有 accessToken / refreshToken，落库后由既有 `token_manager::refresh` 接管，本模块不参与后续刷新
 - `src/token.rs`（tiktoken 计数）、`src/http_client.rs`（reqwest Client/代理）、`src/logging.rs` + `src/log_capture.rs`（可热重载 tracing 与内存日志环）、`src/common/`
 - `web-ui/admin-ui`、`web-ui/user-ui` — React + Vite + Tailwind 源码，dist 由 rust-embed 内嵌
 
@@ -111,10 +112,11 @@ Client (Anthropic SSE format)
 
 ### 运行时行为开关（`Config` + `main.rs` 全局 setter）
 
-这些开关由 `main.rs` 启动时注入 `anthropic::set_*` 全局变量，改相关逻辑前先确认开关语义，别把 opt-in 行为当默认：
+这些开关多数由 `main.rs` 启动时注入 `anthropic::set_*` 全局变量（`cliProtocol` 例外：存于凭据/管理器层，设置页热切换），改相关逻辑前先确认开关语义，别把 opt-in 行为当默认：
 
 | 字段（camelCase JSON） | 默认 | 作用 |
 |---|---|---|
+| `cliProtocol` | `true` | 上游请求改用 CLI 形态：`application/x-amz-json-1.0` + aws-sdk-rust UA、body origin 置 `KIRO_CLI`、剔除 history 中的 `modelId`（保留 `agentContinuationId` 以维持缓存稳定）；MCP 请求不受影响 |
 | `clientTokenPassthrough` | `true` | usage 1:1 上报真实值，绕过 `CLIENT_TOKEN_DISPLAY_SCALE` 缩放 |
 | `outputTokensIncludeThinking` | `false` | 客户端 output_tokens 是否含 thinking（Anthropic 官方口径为包含） |
 | `thinkingAsText` / `thinkingCollapse` | `false` | 出站 thinking 改写为 text 块 / 结束后折叠为可折叠块（仅 Claude Code 入口） |

@@ -1,0 +1,36 @@
+src/kiro/token_manager/manager/admin_ops.rs
+  335bf3d13de337b7 829-838,842-860,927-941
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "fda315917fdfa121438449412109ab5c36d28fb6",
+  "prompts": {
+    "217dc182d1a39cab": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ab5be6bc-2c4b-4876-a7e3-86538579ed89",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 882,
+      "total_deletions": 0,
+      "accepted_lines": 882,
+      "overriden_lines": 0
+    },
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 49,
+      "total_deletions": 18,
+      "accepted_lines": 48,
+      "overriden_lines": 0
+    }
+  }
+}

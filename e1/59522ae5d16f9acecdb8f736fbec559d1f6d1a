@@ -1,0 +1,29 @@
+web-ui/admin-ui/src/i18n/locales/zh.json
+  335bf3d13de337b7 435-436
+web-ui/admin-ui/src/components/account-table.tsx
+  335bf3d13de337b7 9
+web-ui/admin-ui/src/i18n/locales/en.json
+  335bf3d13de337b7 435-436
+web-ui/admin-ui/src/components/account-row.tsx
+  335bf3d13de337b7 258-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "e159522ae5d16f9acecdb8f736fbec559d1f6d1a",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 13,
+      "total_deletions": 17,
+      "accepted_lines": 13,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -94,6 +94,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [modelsCredentialId, setModelsCredentialId] = useState<number | null>(null)
   const [kiroSocialDialogOpen, setKiroSocialDialogOpen] = useState(false)
   const [kiroDeviceDialogOpen, setKiroDeviceDialogOpen] = useState(false)
+  const [kiroLoginChoiceOpen, setKiroLoginChoiceOpen] = useState(false)
   const [batchImportDialogOpen, setBatchImportDialogOpen] = useState(false)
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
@@ -987,8 +988,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
           verifyDialogOpen={verifyDialogOpen}
           openVerifyDialog={() => setVerifyDialogOpen(true)}
           verifyProgress={verifyProgress}
-          openKiroSocialLogin={() => setKiroSocialDialogOpen(true)}
-          openKiroDeviceLogin={() => setKiroDeviceDialogOpen(true)}
+          openKiroLoginChoice={() => setKiroLoginChoiceOpen(true)}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           statusFilter={statusFilter}
@@ -1048,6 +1048,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
         setKiroSocialDialogOpen={setKiroSocialDialogOpen}
         kiroDeviceDialogOpen={kiroDeviceDialogOpen}
         setKiroDeviceDialogOpen={setKiroDeviceDialogOpen}
+        kiroLoginChoiceOpen={kiroLoginChoiceOpen}
+        setKiroLoginChoiceOpen={setKiroLoginChoiceOpen}
         batchImportDialogOpen={batchImportDialogOpen}
         setBatchImportDialogOpen={setBatchImportDialogOpen}
         exportDialogOpen={exportDialogOpen}

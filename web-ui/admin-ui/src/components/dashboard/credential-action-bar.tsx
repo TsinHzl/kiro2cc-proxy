@@ -1,13 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Dashboard 凭据操作条区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { useTranslation } from 'react-i18next'
-import { RefreshCw, CheckCircle2, Plus, Upload, Download } from 'lucide-react'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { RefreshCw, CheckCircle2, UserRoundPlus, Upload, Download } from 'lucide-react'
 import { ACTION_BTN, ACTION_BTN_PRIMARY } from '@/components/dashboard/panel-constants'
 
 interface CredentialActionBarProps {
@@ -21,8 +15,7 @@ interface CredentialActionBarProps {
   verifyDialogOpen: boolean
   openVerifyDialog: () => void
   verifyProgress: { current: number; total: number }
-  openKiroSocialLogin: () => void
-  openKiroDeviceLogin: () => void
+  openKiroLoginChoice: () => void
 }
 
 export function CredentialActionBar({
@@ -36,8 +29,7 @@ export function CredentialActionBar({
   verifyDialogOpen,
   openVerifyDialog,
   verifyProgress,
-  openKiroSocialLogin,
-  openKiroDeviceLogin,
+  openKiroLoginChoice,
 }: CredentialActionBarProps) {
   const { t } = useTranslation()
 
@@ -78,26 +70,15 @@ export function CredentialActionBar({
                 <Upload />
                 <span className="hidden sm:inline">{t('dashboard.exportAccounts')}</span>
               </button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={t('dashboard.kiroLoginMenu')}
-                    className={`${ACTION_BTN_PRIMARY} ml-auto`}
-                  >
-                    <Plus />
-                    <span className="hidden sm:inline">{t('dashboard.kiroLoginMenu')}</span>
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <DropdownMenuItem onSelect={openKiroSocialLogin}>
-                    {t('credentials.kiroLoginSocial')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={openKiroDeviceLogin}>
-                    {t('credentials.kiroLoginDevice')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <button
+                type="button"
+                onClick={openKiroLoginChoice}
+                aria-label={t('dashboard.kiroLoginMenu')}
+                className={`${ACTION_BTN_PRIMARY} ml-auto`}
+              >
+                <UserRoundPlus />
+                <span className="hidden sm:inline">{t('dashboard.kiroLoginMenu')}</span>
+              </button>
               {/* 验活进度浮动入口：设计稿无此项，为保留既有能力挂在主按钮左侧 */}
               {verifying && !verifyDialogOpen && (
                 <button type="button" onClick={openVerifyDialog} className={ACTION_BTN}>

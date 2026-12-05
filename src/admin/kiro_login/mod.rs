@@ -6,6 +6,7 @@
 
 mod device;
 mod handlers;
+mod jwt;
 mod pkce;
 mod session;
 mod social;
@@ -17,6 +18,7 @@ pub(crate) use handlers::{
     finish_kiro_social_login, poll_kiro_device_login, start_kiro_device_login,
     start_kiro_social_login,
 };
+pub(crate) use jwt::extract_email;
 pub(crate) use session::KiroLoginSessions;
 pub(crate) use social::{finish_social_login, start_social_login};
 

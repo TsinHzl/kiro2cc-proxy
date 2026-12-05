@@ -344,6 +344,9 @@ fn build_device_credential(
         .id_token
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| data.access_token.clone());
+    // idToken 是 JWT，payload 含 email；Builder ID 个人账号不支持 getUsageLimits，
+    // 从这里取邮箱是唯一途径（同时供 email 级去重使用）
+    let email = super::extract_email(&data_plane_token);
     let expires_at = Utc::now()
         + ChronoDuration::seconds(data.expires_in.unwrap_or(DEFAULT_TOKEN_EXPIRES_IN_SECS));
 
@@ -367,7 +370,7 @@ fn build_device_credential(
         auth_region: None,
         api_region: None,
         machine_id: None,
-        email: None,
+        email,
         nickname: None,
         subscription_title: None,
         proxy_url: None,

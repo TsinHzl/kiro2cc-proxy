@@ -58,6 +58,14 @@ const QUICK_STEP_KEYS = ['step1', 'step2', 'step3'] as const
 const QUICK_STEP_ANCHORS = ['qs-step-1', 'qs-step-2', 'qs-step-3'] as const
 const QUICK_STEP_ICONS = [Server, KeyRound, Terminal] as const
 
+/** STEP 01 的账号添加方式：三种入口与账号管理页工具栏一一对应 */
+const QUICK_ACCOUNT_CARDS = ['social', 'device', 'import'] as const
+const ACCOUNT_STEPS: Record<(typeof QUICK_ACCOUNT_CARDS)[number], string[]> = {
+  social: ['step1', 'step2', 'step3', 'step4'],
+  device: ['step1', 'step2', 'step3'],
+  import: ['step1', 'step2', 'step3'],
+}
+
 /** macOS 交通灯三色：用户已确认照搬设计稿固定值，不随主题变化（本页唯一硬编码色值） */
 const TRAFFIC_LIGHTS = ['#FF5F57', '#FEBC2E', '#28C840'] as const
 
@@ -219,6 +227,7 @@ export function DocsPage({ onBack }: { onBack?: () => void }) {
     () => [
       ...sections.map((s) => ({ id: s.id, section: s.id, title: s.label })),
       { id: 'qs-step-1', section: 'quick-start', title: t('docs.tocQuick.accounts') },
+      { id: 'qs-accounts', section: 'quick-start', title: t('docs.tocQuick.accountSetup') },
       { id: 'qs-step-2', section: 'quick-start', title: t('docs.tocQuick.key') },
       { id: 'qs-step-3', section: 'quick-start', title: t('docs.tocQuick.service') },
       { id: 'qs-workbench', section: 'quick-start', title: t('docs.tocQuick.workbench') },
@@ -307,6 +316,7 @@ export function DocsPage({ onBack }: { onBack?: () => void }) {
           activeSection === 'quick-start'
             ? [
                 { id: 'qs-step-1', label: t('docs.tocQuick.accounts') },
+                { id: 'qs-accounts', label: t('docs.tocQuick.accountSetup') },
                 { id: 'qs-step-2', label: t('docs.tocQuick.key') },
                 { id: 'qs-step-3', label: t('docs.tocQuick.service') },
                 { id: 'qs-workbench', label: t('docs.tocQuick.workbench') },
@@ -607,6 +617,45 @@ print(resp.choices[0].message.content)`
                   )
                 })}
               </div>
+
+              <section
+                id="qs-accounts"
+                data-toc-id="qs-accounts"
+                className="mt-4 scroll-mt-32 rounded-[11px] border-[0.5px] border-hairline bg-chat-canvas p-4 shadow-panel"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center rounded-[5px] bg-surface-3/80 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-[.12em] text-ink-3">
+                    {t('docs.accountSetup.badge')}
+                  </span>
+                  <h4 className="text-[13px] font-semibold text-ink">{t('docs.accountSetup.title')}</h4>
+                </div>
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-2">{t('docs.accountSetup.detail')}</p>
+                <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+                  {QUICK_ACCOUNT_CARDS.map((card) => (
+                    <article
+                      key={card}
+                      className="rounded-[9px] border-[0.5px] border-hairline bg-surface-2/40 p-3"
+                    >
+                      <h5 className="text-[12px] font-semibold text-ink">
+                        {t(`docs.accountSetup.${card}.title`)}
+                      </h5>
+                      <p className="mt-0.5 text-[10.5px] text-ink-3">
+                        {t(`docs.accountSetup.${card}.subtitle`)}
+                      </p>
+                      <ol className="mt-2 space-y-1.5">
+                        {ACCOUNT_STEPS[card].map((step, i) => (
+                          <li key={step} className="flex gap-2 text-[11.5px] leading-relaxed text-ink-2">
+                            <span className="mt-px grid size-4 shrink-0 place-items-center rounded-[4px] bg-brand-soft font-mono text-[10px] font-bold text-brand">
+                              {i + 1}
+                            </span>
+                            <span>{t(`docs.accountSetup.${card}.${step}`)}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </article>
+                  ))}
+                </div>
+              </section>
 
               <div id="qs-workbench" data-toc-id="qs-workbench" className="mt-6 scroll-mt-32">
                 <h4 className="docs-group-title">{t('docs.workbenchTitle')}</h4>

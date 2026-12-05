@@ -1086,10 +1086,38 @@
     "ccSwitchTitle": "One-click import via CC Switch",
     "tocQuick": {
       "accounts": "01 Account setup",
+      "accountSetup": "01.1 Where accounts come from",
       "key": "02 Credential selection",
       "service": "03 Service config",
       "workbench": "Code workbench",
       "curl": "cURL pipeline check"
+    },
+    "accountSetup": {
+      "badge": "STEP 01.1",
+      "title": "Where accounts come from",
+      "detail": "The toolbar at the top right of the Accounts page offers three ways to add an account. Pick one based on the credentials you already have.",
+      "social": {
+        "title": "Social login",
+        "subtitle": "Google / GitHub",
+        "step1": "Accounts → Log in account → Social login, then click Open sign-in page",
+        "step2": "Finish the Google or GitHub authorization in the new window",
+        "step3": "The browser ends up on a localhost callback URL (the page will not load — that is expected). Copy the full URL from the address bar",
+        "step4": "Paste the callback URL back into the dialog and click Finish login"
+      },
+      "device": {
+        "title": "Device code login",
+        "subtitle": "AWS Builder ID / Enterprise",
+        "step1": "Accounts → Log in account → Device code login, then choose the login type",
+        "step2": "Enterprise requires Start URL and Region; Builder ID can continue directly",
+        "step3": "Click Get device code, confirm the authorization in the new window — this page keeps polling until it completes"
+      },
+      "import": {
+        "title": "KAM import",
+        "subtitle": "Bulk migration from KAM",
+        "step1": "Accounts → KAM import, paste the exported JSON or drop the file onto the dialog",
+        "step2": "Imported accounts are created disabled and enabled only after the quota check passes",
+        "step3": "Accounts that fail the check are kept disabled; edit the configuration and retry"
+      }
     },
     "sectionQuickStart": "Quick start",
     "sectionDevelopment": "Development",

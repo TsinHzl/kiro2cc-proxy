@@ -1084,10 +1084,38 @@
     "ccSwitchTitle": "支持 CC Switch 专属协议一键导入",
     "tocQuick": {
       "accounts": "01 账号准备",
+      "accountSetup": "01.1 账号怎么来",
       "key": "02 凭证选择",
       "service": "03 服务配置",
       "workbench": "代码工作台",
       "curl": "cURL 链路验证"
+    },
+    "accountSetup": {
+      "badge": "STEP 01.1",
+      "title": "账号怎么来",
+      "detail": "账号管理页右上角工具栏提供三种添加方式，按手上已有的凭据类型选择。",
+      "social": {
+        "title": "Social 登录",
+        "subtitle": "Google / GitHub",
+        "step1": "账号管理 → 登录账号 → Social 登录，点「打开登录页」",
+        "step2": "在新窗口用 Google 或 GitHub 完成授权",
+        "step3": "浏览器会跳到一个 localhost 回调地址（页面打不开是正常的），复制地址栏完整 URL",
+        "step4": "回到弹窗粘贴回调 URL，点「完成登录」"
+      },
+      "device": {
+        "title": "设备码登录",
+        "subtitle": "AWS Builder ID / Enterprise",
+        "step1": "账号管理 → 登录账号 → 设备码登录，选择登录类型",
+        "step2": "Enterprise 需填 Start URL 与 Region；Builder ID 可直接下一步",
+        "step3": "点「获取设备码」，在新窗口确认授权，本页自动轮询直到完成"
+      },
+      "import": {
+        "title": "KAM 导入账号",
+        "subtitle": "从 KAM 批量迁移",
+        "step1": "账号管理 → KAM导入账号，粘贴导出的 JSON 或直接拖拽文件",
+        "step2": "导入的账号先以禁用状态创建，额度验活通过后自动启用",
+        "step3": "验活失败的账号会保留并保持禁用，可编辑修正配置后重试"
+      }
     },
     "sectionQuickStart": "快速接入",
     "sectionDevelopment": "开发指南",

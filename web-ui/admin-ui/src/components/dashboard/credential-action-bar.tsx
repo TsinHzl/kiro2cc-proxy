@@ -67,12 +67,21 @@ export function CredentialActionBar({
                   </span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={openBatchImport}
+                aria-label={t('dashboard.batchImport')}
+                className={ACTION_BTN}
+              >
+                <BatchImportIcon />
+                <span className="hidden sm:inline">{t('dashboard.batchImport')}</span>
+              </button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
                     aria-label={t('dashboard.kiroLoginMenu')}
-                    className={ACTION_BTN}
+                    className={`${ACTION_BTN_PRIMARY} ml-auto`}
                   >
                     <Plus />
                     <span className="hidden sm:inline">{t('dashboard.kiroLoginMenu')}</span>
@@ -87,15 +96,6 @@ export function CredentialActionBar({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <button
-                type="button"
-                onClick={openBatchImport}
-                aria-label={t('dashboard.batchImport')}
-                className={`${ACTION_BTN_PRIMARY} ml-auto`}
-              >
-                <BatchImportIcon />
-                <span className="hidden sm:inline">{t('dashboard.batchImport')}</span>
-              </button>
               {/* 验活进度浮动入口：设计稿无此项，为保留既有能力挂在主按钮左侧 */}
               {verifying && !verifyDialogOpen && (
                 <button type="button" onClick={openVerifyDialog} className={ACTION_BTN}>

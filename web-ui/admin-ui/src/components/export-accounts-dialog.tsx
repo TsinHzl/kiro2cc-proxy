@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Download } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -127,7 +127,7 @@ export function ExportAccountsDialog({ open, onOpenChange, credentials }: Export
             {t('common.cancel')}
           </Button>
           <Button onClick={handleExport} disabled={exporting || selected.size === 0}>
-            <Download className="size-3.5" />
+            <Upload className="size-3.5" />
             {t('credentials.exportSubmit')}
           </Button>
         </DialogFooter>

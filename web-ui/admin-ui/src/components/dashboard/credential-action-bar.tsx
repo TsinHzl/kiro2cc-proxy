@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Dashboard 凭据操作条区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { useTranslation } from 'react-i18next'
-import { RefreshCw, CheckCircle2, Plus, Download } from 'lucide-react'
+import { RefreshCw, CheckCircle2, Plus, Upload } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -85,7 +85,7 @@ export function CredentialActionBar({
                 aria-label={t('dashboard.exportAccounts')}
                 className={ACTION_BTN}
               >
-                <Download />
+                <Upload />
                 <span className="hidden sm:inline">{t('dashboard.exportAccounts')}</span>
               </button>
               <DropdownMenu>

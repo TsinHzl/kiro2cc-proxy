@@ -432,8 +432,8 @@
     "kiroDevicePolling": "Waiting for approval…",
     "kiroDeviceExpired": "Device authorization expired. Please start over.",
     "kiroLoginDone": "Signed in successfully",
-    "colModels": "Models",
-    "modelCountTooltip": "Number of models supported by this account"
+    "modelCountTooltip": "Number of models supported by this account",
+    "modelCountBadge": "{{count}} models"
   },
   "apiKeys": {
     "pageSubtitle": "Manage access credentials, quota and rate limits",

@@ -255,6 +255,14 @@ export function AccountRow({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-ink">
               <span className="truncate">{displayName}</span>
+              {credential.modelCount != null && (
+                <span
+                  title={t('credentials.modelCountTooltip')}
+                  className="flex-none whitespace-nowrap rounded-[4px] bg-warn-soft px-1 py-px font-mono text-[9.5px] font-semibold tracking-[0.02em] text-warn"
+                >
+                  {t('credentials.modelCountBadge', { count: credential.modelCount })}
+                </span>
+              )}
               <span
                 title={t('credentials.priorityLabel') + credential.priority}
                 className="flex-none rounded-[4px] bg-surface-3/80 px-1 py-px font-mono text-[9.5px] font-semibold tracking-[0.02em] text-ink-3"
@@ -369,17 +377,6 @@ export function AccountRow({
             </div>
           )}
         </div>
-      </td>
-      {/* 模型数：未知显示 —（与 RPM 空值口径一致），后台批量刷新后自动补全 */}
-      <td className={`${CELL} text-right`}>
-        <span
-          title={t('credentials.modelCountTooltip')}
-          className={`font-mono text-[12.5px] tabular-nums ${
-            credential.modelCount == null ? 'font-medium text-ink-3' : 'font-medium text-ink'
-          }`}
-        >
-          {credential.modelCount ?? '—'}
-        </span>
       </td>
       {/* 调用（设计稿 .calls 两段）+ 限流第三段：失败与限流 > 0 时可点击进对应日志 */}
       <td className={`${CELL} text-right`}>

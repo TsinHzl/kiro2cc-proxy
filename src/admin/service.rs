@@ -187,7 +187,8 @@ impl AdminService {
 
     /// 导出账号为 KAM JSON 字符串（格式化，含敏感凭据，调用方须已完成 Admin 鉴权）
     ///
-    /// `ids` 为 `None` 时导出全部。字段与「KAM 导入」读取的键对称，可重新导入。
+    /// `ids` 为 `None` 时导出全部。字段覆盖「KAM 导入」当前读取的全部键。
+    /// `status` 表示导出时的真实禁用态；导入流程会先禁用再验活启用，不保留该状态。
     pub fn export_credentials(&self, ids: Option<&[u64]>) -> String {
         let accounts: Vec<serde_json::Value> = self
             .token_manager
@@ -203,7 +204,7 @@ impl AdminService {
             "tags": [],
         });
         // Value 序列化不会失败；格式化输出便于人工查看与 diff
-        serde_json::to_string_pretty(&payload).unwrap_or_default()
+        serde_json::to_string_pretty(&payload).expect("serde_json::Value 序列化不会失败")
     }
 
     /// 建号后异步拉取订阅等级/额度，失败仅记日志不阻断建号
@@ -976,31 +977,22 @@ fn kam_idp(cred: &KiroCredentials) -> Option<String> {
 
 /// 由账号 ID 生成确定性的 UUID 形状字符串（KAM 的 id 字段要求该形状）
 ///
-/// 不引入 uuid 依赖：取 SHA-256 前 16 字节并按 v4 的位置写入版本/变体位。
+/// 取 SHA-256 前 16 字节并按 v4 的位置写入版本/变体位。
 fn kam_account_uuid(id: Option<u64>) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(format!("kiro2cc-kiro-{}", id.unwrap_or(0)));
     let digest = hasher.finalize();
-    let mut bytes: [u8; 16] = match digest[..16].try_into() {
-        Ok(bytes) => bytes,
-        Err(_) => return String::new(),
-    };
+    let mut bytes: [u8; 16] = digest[..16]
+        .try_into()
+        .expect("SHA-256 摘要为 32 字节，取前 16 字节不会失败");
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
+    uuid::Uuid::from_bytes(bytes).to_string()
 }
 
-/// `KiroCredentials` → KAM 导出条目（字段与「KAM 导入」读取的键对称）
-fn kam_account_json(cred: &KiroCredentials) -> serde_json::Value {
+/// `KiroCredentials` → KAM `credentials` 子对象
+fn kam_credentials_json(cred: &KiroCredentials) -> serde_json::Value {
     let mut credentials = serde_json::Map::new();
     insert_non_empty(
         &mut credentials,
@@ -1044,7 +1036,11 @@ fn kam_account_json(cred: &KiroCredentials) -> serde_json::Value {
     if let Some(ms) = rfc3339_to_millis(cred.expires_at.as_deref()) {
         credentials.insert("expiresAt".into(), ms.into());
     }
+    credentials.into()
+}
 
+/// `KiroCredentials` → KAM 导出条目（字段覆盖「KAM 导入」读取的全部键）
+fn kam_account_json(cred: &KiroCredentials) -> serde_json::Value {
     let mut account = serde_json::Map::new();
     account.insert("id".into(), kam_account_uuid(cred.id).into());
     insert_non_empty(&mut account, "email", cred.email.as_deref());
@@ -1052,7 +1048,7 @@ fn kam_account_json(cred: &KiroCredentials) -> serde_json::Value {
     insert_non_empty(&mut account, "idp", kam_idp(cred).as_deref());
     insert_non_empty(&mut account, "machineId", cred.machine_id.as_deref());
     insert_non_empty(&mut account, "profileArn", cred.profile_arn.as_deref());
-    account.insert("credentials".into(), credentials.into());
+    account.insert("credentials".into(), kam_credentials_json(cred));
     account.insert(
         "status".into(),
         if cred.disabled { "disabled" } else { "active" }.into(),

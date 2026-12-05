@@ -438,6 +438,7 @@
     "modelCountBadge": "{{count}} models",
     "exportDialogTitle": "Export accounts",
     "exportDialogDesc": "Select the accounts to export as a formatted KAM JSON file.",
+    "exportSensitiveHint": "The exported file contains plaintext credentials (refreshToken / clientSecret). Keep it safe and never upload it to a public location.",
     "exportSelectAll": "Select all",
     "exportSelectedCount": "{{selected}} / {{total}} selected",
     "exportEmpty": "No accounts to export",

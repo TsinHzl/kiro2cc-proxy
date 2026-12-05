@@ -438,6 +438,7 @@
     "modelCountBadge": "{{count}} 个模型",
     "exportDialogTitle": "导出账号",
     "exportDialogDesc": "选择需要导出的账号，导出为格式化 KAM JSON 文件。",
+    "exportSensitiveHint": "导出文件包含明文凭据（refreshToken / clientSecret），请妥善保管，勿上传到公共位置。",
     "exportSelectAll": "全选",
     "exportSelectedCount": "已选择 {{selected}} / {{total}} 个",
     "exportEmpty": "没有可导出的账号",

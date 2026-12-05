@@ -147,6 +147,10 @@ export interface AddCredentialRequest {
   proxyUrl?: string
   proxyUsername?: string
   proxyPassword?: string
+  /** external_idp 账号的 token 刷新端点 */
+  tokenEndpoint?: string
+  /** external_idp 账号的 OAuth2 scope（需含 offline_access） */
+  scopes?: string
   /** 登录来源 / IdP 标识（social 账号：Google / GitHub） */
   provider?: string
 }

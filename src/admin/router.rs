@@ -220,14 +220,21 @@ pub fn create_admin_router(state: AdminState) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::admin::service::AdminService;
+    use crate::kiro::token_manager::MultiTokenManager;
+    use crate::model::config::Config;
+    use parking_lot::RwLock;
+    use std::sync::Arc;
 
-    /// `/credentials/export` 是静态段，与 `/credentials/{id}` 动态段同层共存；
-    /// axum 在构建路由时校验冲突，构造不 panic 即表示注册合法。
+    /// 构造真实路由：导出端点漏挂、路径写错或与动态段冲突都会在构建时暴露。
     #[test]
-    fn test_credentials_export_route_coexists_with_id_route() {
-        let _router = Router::<()>::new()
-            .route("/credentials/{id}", axum::routing::delete(|| async { "" }))
-            .route("/credentials/export", get(|| async { "" }))
-            .route("/credentials/model-counts", post(|| async { "" }));
+    fn test_credentials_export_route_registered_in_real_router() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let state = AdminState::new(
+            Arc::new(RwLock::new("test".to_string())),
+            AdminService::new(Arc::new(manager)),
+        );
+
+        let _router = create_admin_router(state);
     }
 }

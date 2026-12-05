@@ -75,6 +75,7 @@ export function ExportAccountsDialog({ open, onOpenChange, credentials }: Export
         <DialogHeader>
           <DialogTitle>{t('credentials.exportDialogTitle')}</DialogTitle>
           <DialogDescription>{t('credentials.exportDialogDesc')}</DialogDescription>
+          <p className="text-[11.5px] text-danger">{t('credentials.exportSensitiveHint')}</p>
         </DialogHeader>
 
         <div className="flex items-center justify-between gap-3 border-b border-hairline pb-2">

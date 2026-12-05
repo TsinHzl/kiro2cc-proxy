@@ -134,7 +134,7 @@
     "toastVerifyDone": "验活完成：成功 {{success}}/{{total}}",
     "updateAvailable": "有新版本可用，点击前往更新",
     "navTheme": "主题设置",
-    "navDocs": "使用文档",
+    "navDocs": "使用指南",
     "kiroLoginMenu": "登录账号"
   },
   "credentials": {

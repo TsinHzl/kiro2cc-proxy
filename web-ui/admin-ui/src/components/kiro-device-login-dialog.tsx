@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, KeyRound, RefreshCw } from 'lucide-react'
+import { ExternalLink, KeyRound, RefreshCw, UserRoundPlus } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -135,7 +135,7 @@ export function KiroDeviceLoginDialog({ open, onOpenChange }: KiroDeviceLoginDia
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-brand-soft text-brand">
-              <KeyRound className="size-4" aria-hidden="true" />
+              <UserRoundPlus className="size-4" aria-hidden="true" />
             </span>
             <DialogTitle>{t('credentials.kiroDeviceDialogTitle')}</DialogTitle>
           </div>

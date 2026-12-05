@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, LogIn, RefreshCw } from 'lucide-react'
+import { ExternalLink, LogIn, RefreshCw, UserRoundPlus } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -97,11 +97,16 @@ export function KiroSocialLoginDialog({ open, onOpenChange }: KiroSocialLoginDia
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-brand-soft text-brand">
-              <LogIn className="size-4" aria-hidden="true" />
+              <UserRoundPlus className="size-4" aria-hidden="true" />
             </span>
             <DialogTitle>{t('credentials.kiroSocialDialogTitle')}</DialogTitle>
           </div>
-          <DialogDescription>{t('credentials.kiroSocialHint')}</DialogDescription>
+          <DialogDescription>
+            <Trans
+              i18nKey="credentials.kiroSocialHint"
+              components={{ strong: <strong className="font-semibold text-ink" /> }}
+            />
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">

@@ -415,7 +415,7 @@
     "kiroLoginSocial": "Social 登录（Google / GitHub）",
     "kiroLoginDevice": "设备码登录（Builder ID / Enterprise）",
     "kiroSocialDialogTitle": "Kiro Social 登录",
-    "kiroSocialHint": "在新窗口完成 Google 或 GitHub 登录。浏览器最后会跳到一个 localhost 回调地址（页面打不开是正常的），把地址栏里的完整 URL 粘贴到下面。",
+    "kiroSocialHint": "在新窗口完成 Google 或 GitHub 登录。<strong>浏览器最后会跳到一个 localhost 回调地址（页面打不开是正常的），把地址栏里的完整 URL 粘贴到下面。</strong>",
     "kiroSocialStepOpen": "第一步：打开登录页",
     "kiroSocialOpenPage": "打开登录页",
     "kiroSocialStepCallback": "第二步：粘贴回调地址",

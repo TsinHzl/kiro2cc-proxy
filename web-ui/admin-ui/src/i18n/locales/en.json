@@ -415,7 +415,7 @@
     "kiroLoginSocial": "Social sign-in (Google / GitHub)",
     "kiroLoginDevice": "Device code sign-in (Builder ID / Enterprise)",
     "kiroSocialDialogTitle": "Kiro social sign-in",
-    "kiroSocialHint": "Sign in with Google or GitHub in the new window. The browser ends on a localhost callback address (it is expected not to load); paste the full URL from the address bar below.",
+    "kiroSocialHint": "Sign in with Google or GitHub in the new window. <strong>The browser ends on a localhost callback address (it is expected not to load); paste the full URL from the address bar below.</strong>",
     "kiroSocialStepOpen": "Step 1: open the sign-in page",
     "kiroSocialOpenPage": "Open sign-in page",
     "kiroSocialStepCallback": "Step 2: paste the callback URL",

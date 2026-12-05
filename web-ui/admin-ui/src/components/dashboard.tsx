@@ -16,7 +16,7 @@ import { FailureLogPage } from '@/components/failure-log-page'
 import { SettingsPanel } from '@/components/settings-panel'
 import { LogViewerPage } from '@/components/log-viewer-page'
 import { DocsPage } from '@/components/docs-page'
-import { useCredentials, useApiKeys, useDeleteCredential, useResetFailure, useRpm, useDailyUsage, useServerInfo, useUiPreferences, useUpdateUiPreferences } from '@/hooks/use-credentials'
+import { useCredentials, useApiKeys, useDeleteCredential, useResetFailure, useRpm, useDailyUsage, useServerInfo, useUiPreferences, useUpdateUiPreferences, useRefreshModelCounts } from '@/hooks/use-credentials'
 import { useTheme } from '@/hooks/use-theme'
 import { useReturnRefresh } from '@/hooks/use-return-refresh'
 import type { CustomRange } from '@/components/daily-shared'
@@ -27,7 +27,7 @@ import { PlaygroundPage } from '@/components/playground/playground-page'
 import { ChangelogPage } from '@/components/changelog-page'
 import { ThemeSettingsPage } from '@/components/theme-settings-page'
 import { DailyDetailPage } from '@/components/daily-detail-page'
-import { getCredentialBalance } from '@/api/credentials'
+import { exportCredentials, getCredentialBalance } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import {
   accountLabel,
@@ -92,8 +92,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [balanceDialogOpen, setBalanceDialogOpen] = useState(false)
   const [modelsDialogOpen, setModelsDialogOpen] = useState(false)
   const [modelsCredentialId, setModelsCredentialId] = useState<number | null>(null)
-  const [addDialogOpen, setAddDialogOpen] = useState(false)
+  const [kiroSocialDialogOpen, setKiroSocialDialogOpen] = useState(false)
+  const [kiroDeviceDialogOpen, setKiroDeviceDialogOpen] = useState(false)
   const [batchImportDialogOpen, setBatchImportDialogOpen] = useState(false)
+  const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false)
   const [verifying, setVerifying] = useState(false)
@@ -134,6 +136,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const { data: rpmData } = useRpm()
   const { mutate: deleteCredential } = useDeleteCredential()
   const { mutate: resetFailure } = useResetFailure()
+  const { mutate: refreshModelCounts } = useRefreshModelCounts()
   const { data: dailyUsageData } = useDailyUsage()
   const { data: uiPreferences } = useUiPreferences()
   const { mutate: saveUiPreferences } = useUpdateUiPreferences()
@@ -310,6 +313,20 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setCurrentPage(1)
   }, [data?.credentials.length, searchQuery, statusFilter])
 
+  // 账号列表加载后触发模型数批量刷新：仅刷新缓存缺失/过期的账号（后端 30 分钟 TTL），
+  // 完成后 invalidate 列表让昵称右侧的模型数徽标自动补全。
+  // 以账号 id 签名而非一次性守卫：新增/登录账号后列表变化会再次触发，
+  // 后端按 TTL 去重，重复触发只多一次轻量 POST。
+  const lastRefreshedIdsRef = useRef('')
+  const credentialIds = useMemo(
+    () => (data?.credentials ?? []).map(c => c.id).join(','),
+    [data?.credentials],
+  )
+  useEffect(() => {
+    if (!credentialIds || lastRefreshedIdsRef.current === credentialIds) return
+    lastRefreshedIdsRef.current = credentialIds
+    refreshModelCounts()
+  }, [credentialIds, refreshModelCounts])
 
   const handleViewBalance = (id: number) => {
     setSelectedCredentialId(id)
@@ -408,6 +425,17 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   const deselectAll = () => {
     setSelectedIds(new Set())
+  }
+
+  // 批量导出选中的账号（与导出弹窗共用同一端点）
+  const handleBatchExport = () => {
+    if (selectedIds.size === 0) return
+    const count = selectedIds.size
+    void exportCredentials(Array.from(selectedIds))
+      .then(() => toast.success(t('credentials.toastExportSuccess', { count })))
+      .catch(error =>
+        toast.error(t('credentials.toastExportFailed', { message: extractErrorMessage(error) })),
+      )
   }
 
   const toggleSelectPage = () => {
@@ -925,11 +953,13 @@ export function Dashboard({ onLogout }: DashboardProps) {
           queryingInfo={queryingInfo}
           queryInfoProgress={queryInfoProgress}
           openBatchImport={() => setBatchImportDialogOpen(true)}
+          openExportDialog={() => setExportDialogOpen(true)}
           verifying={verifying}
           verifyDialogOpen={verifyDialogOpen}
           openVerifyDialog={() => setVerifyDialogOpen(true)}
           verifyProgress={verifyProgress}
-          openAddDialog={() => setAddDialogOpen(true)}
+          openKiroSocialLogin={() => setKiroSocialDialogOpen(true)}
+          openKiroDeviceLogin={() => setKiroDeviceDialogOpen(true)}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           statusFilter={statusFilter}
@@ -950,6 +980,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
           handleBatchVerify={handleBatchVerify}
           handleBatchResetFailure={handleBatchResetFailure}
           handleBatchDelete={handleBatchDelete}
+          handleBatchExport={handleBatchExport}
           deselectAll={deselectAll}
           page={page}
           totalPages={totalPages}
@@ -984,10 +1015,15 @@ export function Dashboard({ onLogout }: DashboardProps) {
         modelsCredentialId={modelsCredentialId}
         modelsDialogOpen={modelsDialogOpen}
         setModelsDialogOpen={setModelsDialogOpen}
-        addDialogOpen={addDialogOpen}
-        setAddDialogOpen={setAddDialogOpen}
+        kiroSocialDialogOpen={kiroSocialDialogOpen}
+        setKiroSocialDialogOpen={setKiroSocialDialogOpen}
+        kiroDeviceDialogOpen={kiroDeviceDialogOpen}
+        setKiroDeviceDialogOpen={setKiroDeviceDialogOpen}
         batchImportDialogOpen={batchImportDialogOpen}
         setBatchImportDialogOpen={setBatchImportDialogOpen}
+        exportDialogOpen={exportDialogOpen}
+        setExportDialogOpen={setExportDialogOpen}
+        credentials={allCredentials}
         verifyDialogOpen={verifyDialogOpen}
         setVerifyDialogOpen={setVerifyDialogOpen}
         verifying={verifying}

@@ -33,6 +33,9 @@ pub struct CredentialStatusItem {
     pub failure_count: u32,
     /// 是否为当前活跃账号
     pub is_current: bool,
+    /// 该账号支持的模型数量（后台缓存；未知为 None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_count: Option<u32>,
     /// Token 过期时间（RFC3339 格式）
     pub expires_at: Option<String>,
     /// 认证方式
@@ -226,6 +229,7 @@ mod tests {
             throttle_count: 0,
             disabled_reason: None,
             created_at: None,
+            model_count: None,
         }
     }
 
@@ -967,4 +971,88 @@ pub struct AdminReleaseNote {
 pub struct AdminReleaseNotesResponse {
     pub object: String,
     pub data: Vec<AdminReleaseNote>,
+}
+
+// ============ Kiro OAuth 登录 ============
+
+/// Social 登录发起响应
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartKiroSocialLoginResponse {
+    /// 门户授权链接
+    pub auth_url: String,
+    /// 会话标识（即 state）
+    pub session: String,
+    /// 授权请求使用的 redirect_uri
+    pub redirect_uri: String,
+}
+
+/// Social 登录完成请求
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishKiroSocialLoginRequest {
+    /// 用户从地址栏粘贴的完整回调 URL
+    pub callback_url: String,
+}
+
+/// 设备码登录发起请求
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartKiroDeviceLoginRequest {
+    /// Enterprise 的 startUrl；为空时使用 Builder ID 默认值
+    #[serde(default)]
+    pub start_url: Option<String>,
+    /// OIDC region；为空时使用 us-east-1
+    #[serde(default)]
+    pub region: Option<String>,
+}
+
+/// 设备码登录发起响应
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartKiroDeviceLoginResponse {
+    /// 会话标识
+    pub session: String,
+    /// 展示给用户的设备码
+    pub user_code: String,
+    /// 授权验证页地址
+    pub verification_uri_complete: String,
+    /// 建议轮询间隔（秒）
+    pub interval: u64,
+    /// 剩余有效期（秒，字符串形式保持与前端既有类型一致）
+    pub expires_at: String,
+}
+
+/// 设备码轮询请求
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KiroDevicePollRequest {
+    pub session: String,
+}
+
+/// 设备码轮询状态
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum KiroDevicePollStatus {
+    /// 用户尚未批准
+    Pending,
+    /// 已批准并完成建号
+    Completed,
+}
+
+/// 设备码轮询响应
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KiroDevicePollResponse {
+    pub status: KiroDevicePollStatus,
+    /// 建议轮询间隔（秒）
+    pub interval: u64,
+    /// 上游要求降低轮询频率（增量由前端计算）
+    pub slow_down: bool,
+    /// 完成时的新账号 ID
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credential_id: Option<u64>,
+    /// 完成时的成功消息
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }

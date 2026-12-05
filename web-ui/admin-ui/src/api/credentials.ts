@@ -10,6 +10,12 @@ import type {
   SetPriorityRequest,
   AddCredentialRequest,
   AddCredentialResponse,
+  StartKiroSocialLoginResponse,
+  FinishKiroSocialLoginRequest,
+  StartKiroDeviceLoginRequest,
+  StartKiroDeviceLoginResponse,
+  KiroDevicePollRequest,
+  KiroDevicePollResponse,
   UpdateCredentialRequest,
   ApiKeyItem,
   CreateApiKeyRequest,
@@ -353,6 +359,15 @@ export function downloadKeyUsageRecordsCsv(id: number): Promise<void> {
   return downloadFile(`/api/admin/api-keys/${id}/usage/records/download`, undefined, `usage-logs-key-${id}.csv`)
 }
 
+// 导出账号为 KAM JSON（ids 为空时导出全部）
+export function exportCredentials(ids?: number[]): Promise<void> {
+  return downloadFile(
+    '/api/admin/credentials/export',
+    ids && ids.length > 0 ? { ids: ids.join(',') } : undefined,
+    'kiro-account-manager-export.json'
+  )
+}
+
 // 获取单账号全部留存记录的用量汇总（不限日期）
 export async function getCredentialUsageSummary(
   id: number
@@ -587,5 +602,51 @@ export async function getUiPreferences(): Promise<UiPreferences> {
 
 export async function updateUiPreferences(payload: UpdateUiPreferencesRequest): Promise<UiPreferences> {
   const { data } = await api.put<UiPreferences>('/ui-preferences', payload)
+  return data
+}
+
+// ============ Kiro OAuth 登录 ============
+
+/** 生成 Kiro Social 登录授权链接 */
+export async function startKiroSocialLogin(): Promise<StartKiroSocialLoginResponse> {
+  const { data } = await api.post<StartKiroSocialLoginResponse>(
+    '/credentials/kiro/social/auth-url',
+    {}
+  )
+  return data
+}
+
+/** 用粘贴的回调 URL 完成 Kiro Social 登录 */
+export async function finishKiroSocialLogin(
+  req: FinishKiroSocialLoginRequest
+): Promise<AddCredentialResponse> {
+  const { data } = await api.post<AddCredentialResponse>('/credentials/kiro/social/exchange', req)
+  return data
+}
+
+/** 发起 Kiro 设备码登录 */
+export async function startKiroDeviceLogin(
+  req: StartKiroDeviceLoginRequest
+): Promise<StartKiroDeviceLoginResponse> {
+  const { data } = await api.post<StartKiroDeviceLoginResponse>('/credentials/kiro/device/start', req)
+  return data
+}
+
+/** 轮询 Kiro 设备码授权结果 */
+export async function pollKiroDeviceLogin(
+  req: KiroDevicePollRequest
+): Promise<KiroDevicePollResponse> {
+  const { data } = await api.post<KiroDevicePollResponse>('/credentials/kiro/device/poll', req)
+  return data
+}
+
+// ============ 模型数 ============
+
+/** 批量刷新账号模型数缓存（只处理缺失或已过期的账号） */
+export async function refreshModelCounts(): Promise<{ success: boolean; updated: number; failed: number }> {
+  const { data } = await api.post<{ success: boolean; updated: number; failed: number }>(
+    '/credentials/model-counts',
+    {}
+  )
   return data
 }

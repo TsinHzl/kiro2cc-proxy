@@ -129,8 +129,9 @@ EOF
 
 ### Step 4: Add Kiro Accounts
 
-- Option 1: start the service, open `http://127.0.0.1:8080/admin`, and use "KAM Import" to paste or drop the JSON exported by KAM.
-- Option 2: create `credentials.json` directly — see [credentials.json Format](#credentialsjson-format).
+- Option 1 (recommended): start the service, open `http://127.0.0.1:8080/admin`, click **Sign in** on the accounts page, then choose **Social sign-in (Google / GitHub)** or **Device code sign-in (AWS Builder ID / Enterprise)** and complete the browser authorization. The account is added automatically — no extra tools and no token copying required.
+- Option 2: use **KAM Import** to paste or drop the JSON exported by KAM (for existing KAM files or bulk migration).
+- Option 3: create `credentials.json` directly — see [credentials.json Format](#credentialsjson-format).
 
 ### Step 5: Start and Connect Your Client
 
@@ -250,7 +251,12 @@ After setup, `app/config/config.json` is generated, the service starts, and the 
 
 ### Step 5: Add Kiro Accounts
 
-After the service starts, open the admin panel at `http://127.0.0.1:5678/admin` and click **KAM Account Import** on the accounts management page. This entry supports both single-account and multi-account KAM export JSON. Paste JSON text or drag in a `.json` file. After you click **Import**, accounts are created disabled and quota verification runs automatically; successfully verified accounts are enabled, while accounts that fail verification remain retained and disabled.
+After the service starts, open the admin panel at `http://127.0.0.1:5678/admin` and click **Sign in** on the accounts management page (**recommended**):
+
+- **Social sign-in (Google / GitHub)**: click **Sign in** → **Social sign-in**. The Kiro authorization page opens in a new tab. After signing in, the browser lands on a `127.0.0.1:3128` address (it is expected not to load); paste the full URL from the address bar back into the dialog.
+- **Device code sign-in (AWS Builder ID / Enterprise)**: click **Sign in** → **Device code sign-in**, pick the type and request a device code, then approve it on the page that opens. The dialog polls until sign-in completes.
+
+You can also click **KAM Account Import** to import a KAM export (single- or multi-account JSON, paste or drag in a file; accounts are created disabled and verified automatically).
 
 Alternatively, create `app/config/credentials.json` directly — see the "Getting Kiro Accounts" section.
 
@@ -351,7 +357,14 @@ After setup, `app\config\config.json` is generated, the service starts, and the 
 
 ### Step 5: Add Kiro Accounts
 
-After the service starts, open the admin panel at `http://127.0.0.1:5678/admin` and click **KAM Account Import** on the accounts management page. This entry supports both single-account and multi-account KAM export JSON. Paste JSON text or drag in a `.json` file. After you click **Import**, accounts are created disabled and quota verification runs automatically; successfully verified accounts are enabled, while accounts that fail verification remain retained and disabled.
+After the service starts, open the admin panel at `http://127.0.0.1:5678/admin` and click **Sign in** on the accounts management page (**recommended**):
+
+- **Social sign-in (Google / GitHub)**: click **Sign in** → **Social sign-in**. The Kiro authorization page opens in a new tab. After signing in, the browser lands on a `127.0.0.1:3128` address (it is expected not to load); paste the full URL from the address bar back into the dialog.
+- **Device code sign-in (AWS Builder ID / Enterprise)**: click **Sign in** → **Device code sign-in**, pick the type and request a device code, then approve it on the page that opens. The dialog polls until sign-in completes.
+
+You can also click **KAM Account Import** to import a KAM export (single- or multi-account JSON, paste or drag in a file; accounts are created disabled and verified automatically).
+
+Alternatively, create `app/config/credentials.json` directly — see the "Getting Kiro Accounts" section.
 
 ### Stop the Service
 
@@ -567,7 +580,22 @@ Using an overseas server is recommended — no proxy needed.
 
 ## 🔑 Getting Kiro Accounts
 
-### Full Flow: Export from Kiro Account Manager → Import via Admin Panel
+### Option 1: Sign in Directly from the Admin Panel (recommended)
+
+This is the shortest path — no Kiro IDE or KAM installation, and no token copying:
+
+1. Open the admin panel and sign in with your `adminPsw`
+2. Open the accounts page and click **Sign in** in the toolbar
+3. Choose the sign-in method:
+   - **Social sign-in (Google / GitHub)**: complete the sign-in on the Kiro authorization page. The browser then lands on `http://127.0.0.1:3128/oauth/callback?code=...&state=...` (**the page not loading is expected**); paste the full URL from the address bar into the dialog and click **Finish sign-in**
+   - **Device code sign-in (AWS Builder ID / Enterprise)**: pick the type (Enterprise requires Start URL and Region), click **Get device code**, and approve it on the page that opens. The dialog polls at the interval given by upstream and the account is added once approved
+4. After the account is created, the email (parsed from the idToken for device code sign-in), subscription tier, and quota are fetched automatically
+
+> 💡 Signing in twice with the same Kiro account is rejected with "account already exists" — accounts are deduplicated by both refreshToken and email.
+
+### Option 2: Export from Kiro Account Manager → Import via Admin Panel
+
+> Suited for existing KAM export files or migrating many accounts at once. For day-to-day single-account setup, prefer the **Sign in** feature above.
 
 **Step 1: Export account JSON from Kiro Account Manager**
 
@@ -580,7 +608,7 @@ Using an overseas server is recommended — no proxy needed.
 
 Follow the "Local Deployment" or "Server Deployment" section to start the service and confirm it is running.
 
-**Step 3: Import accounts with KAM Account Import (recommended)**
+**Step 3: Import accounts with KAM Account Import**
 
 1. Open the admin panel: `http://127.0.0.1:5678/admin` (**replace with your server IP for server deployments**)
 2. **Log in with the `adminPsw` (Admin Password) configured in `config.json`**

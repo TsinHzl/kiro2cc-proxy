@@ -124,7 +124,7 @@ export function ApiKeyRow({
       {/* 名称（设计稿 .acct）：28px 图钥头像 + 名称 + 副行序号；.pri 优先级徽章无对应字段，不渲染 */}
       <td className={CELL}>
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-7 flex-none place-items-center rounded-[8px] border border-transparent bg-surface-3 text-ink-2 ring-[0.5px] ring-inset ring-hairline">
+          <span className="grid size-7 flex-none place-items-center rounded-[8px] border border-transparent bg-brand-soft text-brand ring-[0.5px] ring-inset ring-hairline">
             <KeyRound className="size-[13px]" strokeWidth={1.7} />
           </span>
           <div className="min-w-0">

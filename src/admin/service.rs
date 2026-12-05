@@ -101,7 +101,12 @@ pub struct AdminService {
     throttle_log_store: Option<Arc<ThrottleLogStore>>,
     /// 模型首次出现日期自检（驱动模型页 NEW 徽章）
     model_release: super::model_release::ModelReleaseTracker,
+    /// 账号支持的模型数缓存（id → (缓存时刻 UTC 秒, 数量)），只缓存数量不缓存列表
+    model_count_cache: Mutex<HashMap<u64, (f64, u32)>>,
 }
+
+/// 模型数缓存有效期：30 分钟（`ListAvailableModels` 是上游实时调用，不宜过频）
+const MODEL_COUNT_TTL_SECS: f64 = 30.0 * 60.0;
 
 impl AdminService {
     pub fn new(token_manager: Arc<MultiTokenManager>) -> Self {
@@ -122,7 +127,106 @@ impl AdminService {
             cache_path,
             throttle_log_store: None,
             model_release,
+            model_count_cache: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// 读取缓存的模型数（未缓存或已过期返回 None）
+    fn cached_model_count(&self, id: u64) -> Option<u32> {
+        let now = Utc::now().timestamp() as f64;
+        let cache = self.model_count_cache.lock();
+        cache
+            .get(&id)
+            .filter(|(cached_at, _)| now - cached_at < MODEL_COUNT_TTL_SECS)
+            .map(|(_, count)| *count)
+    }
+
+    /// 刷新单个账号的模型数并写缓存；上游失败返回 None（不覆盖旧缓存以外的东西）
+    async fn refresh_model_count(&self, id: u64) -> Option<u32> {
+        match self.token_manager.list_available_models_for(id).await {
+            Ok(resp) => {
+                let count = resp.models.len() as u32;
+                self.model_count_cache
+                    .lock()
+                    .insert(id, (Utc::now().timestamp() as f64, count));
+                Some(count)
+            }
+            Err(e) => {
+                tracing::debug!("账号 #{} 模型数刷新失败: {}", id, e);
+                None
+            }
+        }
+    }
+
+    /// 批量刷新模型数（仅刷新缓存缺失或已过期、且未禁用的账号）
+    ///
+    /// 跳过禁用账号：其 refreshToken 往往已失效，若仍参与刷新会每次页面加载都白打上游
+    /// 且失败不写缓存，永远无法收敛。口径与 `model_support::model_support_probe_targets`
+    /// 的 `Unhealthy | Disabled` 过滤一致。
+    pub(crate) async fn refresh_stale_model_counts(&self) -> (usize, usize) {
+        let ids: Vec<u64> = self
+            .token_manager
+            .snapshot()
+            .entries
+            .into_iter()
+            .filter(|e| !e.disabled)
+            .map(|e| e.id)
+            .filter(|id| self.cached_model_count(*id).is_none())
+            .collect();
+
+        // 并发刷新：每个账号一轮 token 刷新 + 最长 15s 的 ListAvailableModels，
+        // 串行会让 N 个账号的耗时变成求和；与 model_support::probe_stale_models 同口径。
+        let results = futures::future::join_all(
+            ids.into_iter()
+                .map(|id| async move { self.refresh_model_count(id).await.is_some() }),
+        )
+        .await;
+        let updated = results.iter().filter(|ok| **ok).count();
+        (updated, results.len() - updated)
+    }
+
+    /// 导出账号为 KAM JSON 字符串（格式化，含敏感凭据，调用方须已完成 Admin 鉴权）
+    ///
+    /// `ids` 为 `None` 时导出全部。字段覆盖「KAM 导入」当前读取的全部键。
+    /// `status` 表示导出时的真实禁用态；导入流程会先禁用再验活启用，不保留该状态。
+    pub fn export_credentials(&self, ids: Option<&[u64]>) -> String {
+        let accounts: Vec<serde_json::Value> = self
+            .token_manager
+            .export_credentials(ids)
+            .iter()
+            .map(kam_account_json)
+            .collect();
+        let payload = serde_json::json!({
+            "version": "1.0",
+            "exportedAt": Utc::now().timestamp_millis(),
+            "accounts": accounts,
+            "groups": [],
+            "tags": [],
+        });
+        // Value 序列化不会失败；格式化输出便于人工查看与 diff
+        serde_json::to_string_pretty(&payload).expect("serde_json::Value 序列化不会失败")
+    }
+
+    /// 建号后异步拉取订阅等级/额度，失败仅记日志不阻断建号
+    fn spawn_usage_limits_refresh(&self, credential_id: u64) {
+        let tm = self.token_manager.clone();
+        tokio::spawn(async move {
+            if let Err(e) = tm.get_usage_limits_for(credential_id).await {
+                if e.downcast_ref::<UsageLimitsUnsupportedError>().is_some() {
+                    tracing::debug!(
+                        "账号 #{} 不支持 getUsageLimits 查询（BuilderId 个人账号），跳过订阅等级获取",
+                        credential_id
+                    );
+                } else {
+                    tracing::warn!("建号后获取订阅等级失败（不影响账号添加）: {}", e);
+                }
+            }
+        });
+    }
+
+    /// 取 token_manager 引用（OAuth 登录需要复用其 HTTP client 与凭据入库能力）
+    pub(crate) fn token_manager(&self) -> &Arc<MultiTokenManager> {
+        &self.token_manager
     }
 
     /// 注入 throttle log store，使 AdminService 能访问最近 7 天限流计数。
@@ -172,6 +276,7 @@ impl AdminService {
                     .unwrap_or(0),
                 disabled_reason: entry.disabled_reason,
                 created_at: entry.created_at,
+                model_count: self.cached_model_count(entry.id),
             })
             .collect();
 
@@ -404,19 +509,7 @@ impl AdminService {
 
         // 导入流程会自行验活禁用账号，避免重复请求额度接口
         if !initially_disabled {
-            let tm = self.token_manager.clone();
-            tokio::spawn(async move {
-                if let Err(e) = tm.get_usage_limits_for(credential_id).await {
-                    if e.downcast_ref::<UsageLimitsUnsupportedError>().is_some() {
-                        tracing::debug!(
-                            "账号 #{} 不支持 getUsageLimits 查询（BuilderId 个人账号），跳过订阅等级获取",
-                            credential_id
-                        );
-                    } else {
-                        tracing::warn!("添加账号后获取订阅等级失败（不影响账号添加）: {}", e);
-                    }
-                }
-            });
+            self.spawn_usage_limits_refresh(credential_id);
         }
 
         Ok(AddCredentialResponse {
@@ -424,6 +517,47 @@ impl AdminService {
             // social/idc 账号缺 profileArn 已由 add_credential 自动补全并持久化；
             // external_idp（企业 IdC）真实 ARN 因租户而异，无法代填，缺失时由数据面
             // 400 → ProfileArnMissing 首即禁用兜底，无需在此重复提示
+            message: format!("账号添加成功，ID: {}", credential_id),
+            credential_id,
+            email,
+        })
+    }
+
+    /// 添加 OAuth 已持有完整 token 的账号（Social 登录 / 设备码登录）。
+    ///
+    /// 与 [`Self::add_credential`] 的差别仅是跳过刷新验证，其余（去重、ID 分配、
+    /// profileArn 补全、持久化、建号后额度拉取）完全一致。
+    pub(crate) async fn add_credential_with_tokens(
+        &self,
+        cred: KiroCredentials,
+    ) -> Result<AddCredentialResponse, AdminServiceError> {
+        let mut cred = cred;
+        // OAuth 兑换响应不含 email；建号前向上游探测一次，供身份去重使用。
+        // 探测失败不阻断建号（BuilderId 等不支持 getUsageLimits 的账号会返回 None）。
+        if cred
+            .email
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+            && let Some(email) = self.token_manager.probe_identity_email(&cred).await
+        {
+            cred.email = Some(email);
+        }
+        let email = cred.email.clone();
+        let initially_disabled = cred.disabled;
+
+        let credential_id = self
+            .token_manager
+            .add_credential_with_tokens(cred)
+            .await
+            .map_err(|e| self.classify_add_error(e))?;
+
+        if !initially_disabled {
+            self.spawn_usage_limits_refresh(credential_id);
+        }
+
+        Ok(AddCredentialResponse {
+            success: true,
             message: format!("账号添加成功，ID: {}", credential_id),
             credential_id,
             email,
@@ -803,6 +937,129 @@ fn build_balance_detail(usage: &UsageLimitsResponse) -> BalanceDetail {
     }
 }
 
+/// 写入非空字符串字段；空串 / 纯空白视为无值（与 KAM 导出的 compact 口径一致）
+fn insert_non_empty(
+    map: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    value: Option<&str>,
+) {
+    if let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) {
+        map.insert(key.to_string(), v.into());
+    }
+}
+
+/// RFC3339 时间串 → 毫秒时间戳；空值或非法值返回 None
+fn rfc3339_to_millis(value: Option<&str>) -> Option<i64> {
+    value
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+        .map(|dt| dt.timestamp_millis())
+}
+
+/// KAM 顶层 idp：provider 优先；否则按 authMethod 推导（idc → BuilderId；social 无来源时省略）
+fn kam_idp(cred: &KiroCredentials) -> Option<String> {
+    if let Some(provider) = cred
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        return Some(provider.to_string());
+    }
+    let method = cred.auth_method.as_deref().unwrap_or_default();
+    if method.eq_ignore_ascii_case("idc") || method.eq_ignore_ascii_case("builder-id") {
+        Some("BuilderId".to_string())
+    } else {
+        None
+    }
+}
+
+/// 由账号 ID 生成确定性的 UUID 形状字符串（KAM 的 id 字段要求该形状）
+///
+/// 取 SHA-256 前 16 字节并按 v4 的位置写入版本/变体位。
+fn kam_account_uuid(id: Option<u64>) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(format!("kiro2cc-kiro-{}", id.unwrap_or(0)));
+    let digest = hasher.finalize();
+    let mut bytes: [u8; 16] = digest[..16]
+        .try_into()
+        .expect("SHA-256 摘要为 32 字节，取前 16 字节不会失败");
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    uuid::Uuid::from_bytes(bytes).to_string()
+}
+
+/// `KiroCredentials` → KAM `credentials` 子对象
+fn kam_credentials_json(cred: &KiroCredentials) -> serde_json::Value {
+    let mut credentials = serde_json::Map::new();
+    insert_non_empty(
+        &mut credentials,
+        "refreshToken",
+        cred.refresh_token.as_deref(),
+    );
+    insert_non_empty(
+        &mut credentials,
+        "accessToken",
+        cred.access_token.as_deref(),
+    );
+    insert_non_empty(&mut credentials, "authMethod", cred.auth_method.as_deref());
+    insert_non_empty(&mut credentials, "provider", cred.provider.as_deref());
+    insert_non_empty(&mut credentials, "clientId", cred.client_id.as_deref());
+    insert_non_empty(
+        &mut credentials,
+        "clientSecret",
+        cred.client_secret.as_deref(),
+    );
+    // 导入端把 credentials.region 写回 authRegion，故优先导出 auth_region
+    let auth_region = cred
+        .auth_region
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            cred.region
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        });
+    insert_non_empty(&mut credentials, "region", auth_region);
+    insert_non_empty(&mut credentials, "apiRegion", cred.api_region.as_deref());
+    insert_non_empty(&mut credentials, "profileArn", cred.profile_arn.as_deref());
+    insert_non_empty(
+        &mut credentials,
+        "tokenEndpoint",
+        cred.token_endpoint.as_deref(),
+    );
+    insert_non_empty(&mut credentials, "scopes", cred.scopes.as_deref());
+    if let Some(ms) = rfc3339_to_millis(cred.expires_at.as_deref()) {
+        credentials.insert("expiresAt".into(), ms.into());
+    }
+    credentials.into()
+}
+
+/// `KiroCredentials` → KAM 导出条目（字段覆盖「KAM 导入」读取的全部键）
+fn kam_account_json(cred: &KiroCredentials) -> serde_json::Value {
+    let mut account = serde_json::Map::new();
+    account.insert("id".into(), kam_account_uuid(cred.id).into());
+    insert_non_empty(&mut account, "email", cred.email.as_deref());
+    insert_non_empty(&mut account, "nickname", cred.nickname.as_deref());
+    insert_non_empty(&mut account, "idp", kam_idp(cred).as_deref());
+    insert_non_empty(&mut account, "machineId", cred.machine_id.as_deref());
+    insert_non_empty(&mut account, "profileArn", cred.profile_arn.as_deref());
+    account.insert("credentials".into(), kam_credentials_json(cred));
+    account.insert(
+        "status".into(),
+        if cred.disabled { "disabled" } else { "active" }.into(),
+    );
+    account.insert("tags".into(), Vec::<String>::new().into());
+    if let Some(ms) = rfc3339_to_millis(cred.created_at.as_deref()) {
+        account.insert("createdAt".into(), ms.into());
+    }
+    serde_json::Value::Object(account)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -835,6 +1092,94 @@ mod tests {
             },
             additional_model_request_fields_schema: None,
         }
+    }
+
+    #[test]
+    fn test_cached_model_count_respects_ttl() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let service = AdminService::new(Arc::new(manager));
+        let now = Utc::now().timestamp() as f64;
+        {
+            let mut cache = service.model_count_cache.lock();
+            cache.insert(1, (now, 7)); // 新鲜
+            cache.insert(2, (now - MODEL_COUNT_TTL_SECS, 7)); // 恰好过期
+            cache.insert(3, (now - MODEL_COUNT_TTL_SECS + 1.0, 9)); // 差 1 秒未过期
+        }
+
+        assert_eq!(service.cached_model_count(1), Some(7));
+        assert_eq!(service.cached_model_count(2), None);
+        assert_eq!(service.cached_model_count(3), Some(9));
+        assert_eq!(service.cached_model_count(99), None); // 未缓存
+    }
+
+    #[test]
+    fn test_kam_account_json_maps_core_fields() {
+        let cred = KiroCredentials {
+            id: Some(7),
+            refresh_token: Some("refresh".into()),
+            access_token: Some("access".into()),
+            auth_method: Some("idc".into()),
+            client_id: Some("client-id".into()),
+            client_secret: Some("client-secret".into()),
+            auth_region: Some("us-east-1".into()),
+            region: Some("eu-central-1".into()),
+            api_region: Some("us-west-2".into()),
+            machine_id: Some("machine".into()),
+            email: Some("user@example.com".into()),
+            nickname: Some("nick".into()),
+            profile_arn: Some("arn:aws:codewhisperer:profile/abc".into()),
+            created_at: Some("2026-01-02T03:04:05Z".into()),
+            expires_at: Some("2026-01-02T04:05:06Z".into()),
+            disabled: true,
+            ..Default::default()
+        };
+
+        let value = kam_account_json(&cred);
+        assert_eq!(value["email"], "user@example.com");
+        assert_eq!(value["nickname"], "nick");
+        assert_eq!(value["idp"], "BuilderId");
+        assert_eq!(value["machineId"], "machine");
+        assert_eq!(value["status"], "disabled");
+        assert_eq!(value["credentials"]["refreshToken"], "refresh");
+        assert_eq!(value["credentials"]["clientSecret"], "client-secret");
+        assert_eq!(value["credentials"]["region"], "us-east-1");
+        assert_eq!(value["credentials"]["apiRegion"], "us-west-2");
+        assert_eq!(value["credentials"]["authMethod"], "idc");
+        let expected_expiry = chrono::DateTime::parse_from_rfc3339("2026-01-02T04:05:06Z")
+            .unwrap()
+            .timestamp_millis();
+        assert_eq!(value["credentials"]["expiresAt"], expected_expiry);
+        let account_id = value["id"].as_str().expect("id 应为字符串");
+        assert_eq!(account_id.len(), 36);
+        assert_eq!(account_id.chars().filter(|c| *c == '-').count(), 4);
+    }
+
+    #[test]
+    fn test_kam_account_json_skips_empty_fields() {
+        let cred = KiroCredentials {
+            refresh_token: Some("refresh".into()),
+            ..Default::default()
+        };
+        let value = kam_account_json(&cred);
+        assert!(value.get("email").is_none());
+        assert!(value.get("idp").is_none());
+        assert!(value.get("createdAt").is_none());
+        assert!(value["credentials"].get("accessToken").is_none());
+        assert_eq!(value["credentials"]["refreshToken"], "refresh");
+        assert_eq!(value["status"], "active");
+    }
+
+    #[test]
+    fn test_export_credentials_outputs_pretty_json() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let service = AdminService::new(Arc::new(manager));
+
+        let json = service.export_credentials(None);
+
+        assert!(json.contains('\n'), "导出必须是格式化 JSON");
+        assert!(json.contains("  \"version\": \"1.0\""));
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("导出结果应可解析");
+        assert!(parsed["accounts"].as_array().unwrap().is_empty());
     }
 
     #[test]

@@ -371,3 +371,197 @@ pub(crate) mod tests {
 
     // MultiTokenManager 测试
 }
+
+#[cfg(test)]
+pub(crate) mod with_tokens_tests {
+    use super::super::super::types::MultiTokenManager;
+    use crate::kiro::model::credentials::KiroCredentials;
+    use crate::model::config::Config;
+
+    /// 构造一个带完整 token 的 social 凭据（模拟 OAuth 兑换产物）
+    fn social_cred(token: &str) -> KiroCredentials {
+        KiroCredentials {
+            access_token: Some("access-token-value".to_string()),
+            refresh_token: Some(token.to_string()),
+            expires_at: Some("2030-01-01T00:00:00Z".to_string()),
+            auth_method: Some("social".to_string()),
+            provider: Some("Google".to_string()),
+            ..KiroCredentials::default()
+        }
+    }
+
+    fn find_entry(
+        manager: &MultiTokenManager,
+        id: u64,
+    ) -> crate::kiro::token_manager::types::CredentialEntrySnapshot {
+        manager
+            .snapshot()
+            .entries
+            .into_iter()
+            .find(|e| e.id == id)
+            .expect("账号应已入库")
+    }
+
+    /// 跳过刷新：无网络环境下也能入库，且 expires_at 原样保留
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_skips_refresh() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let id = manager
+            .add_credential_with_tokens(social_cred(&"r".repeat(150)))
+            .await
+            .expect("不应触发刷新，应直接入库");
+
+        let entry = find_entry(&manager, id);
+        assert_eq!(entry.auth_method.as_deref(), Some("social"));
+        assert_eq!(entry.expires_at.as_deref(), Some("2030-01-01T00:00:00Z"));
+    }
+
+    /// 去重仍然生效
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_rejects_duplicate() {
+        let token = "d".repeat(150);
+        let manager = MultiTokenManager::new(
+            Config::default(),
+            vec![social_cred(&token)],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+
+        let err = manager
+            .add_credential_with_tokens(social_cred(&token))
+            .await
+            .expect_err("重复 refreshToken 应被拒绝");
+        assert!(err.to_string().contains("账号已存在"));
+    }
+
+    /// machine_id 在入库时补全（与启动加载路径一致）
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_generates_machine_id() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let id = manager
+            .add_credential_with_tokens(social_cred(&"m".repeat(150)))
+            .await
+            .unwrap();
+
+        let entry = find_entry(&manager, id);
+        let machine_id = entry.machine_id.expect("入库时应补全 machine_id");
+        assert_eq!(machine_id.len(), 64);
+        assert!(machine_id.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    /// 显式填写的 machine_id 优先于自动派生
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_keeps_explicit_machine_id() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let mut cred = social_cred(&"e".repeat(150));
+        cred.machine_id = Some("f".repeat(64));
+        let id = manager.add_credential_with_tokens(cred).await.unwrap();
+
+        let entry = find_entry(&manager, id);
+        assert_eq!(
+            entry.machine_id.as_deref(),
+            Some("f".repeat(64).as_str()),
+            "用户显式填写的 machine_id 不应被自动派生覆盖"
+        );
+    }
+
+    /// 同一 refreshToken 派生的 machine_id 跨 manager 实例一致（进程重启后不漂移）
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_machine_id_is_deterministic() {
+        let token = "z".repeat(150);
+        let first = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let id1 = first
+            .add_credential_with_tokens(social_cred(&token))
+            .await
+            .unwrap();
+        let mid1 = find_entry(&first, id1).machine_id;
+
+        let second = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let id2 = second
+            .add_credential_with_tokens(social_cred(&token))
+            .await
+            .unwrap();
+        let mid2 = find_entry(&second, id2).machine_id;
+
+        assert_eq!(mid1, mid2, "machine_id 派生必须确定，重启后不应漂移");
+    }
+
+    /// social 账号缺 profileArn 时按 fallback 补全
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_fills_social_profile_arn() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let id = manager
+            .add_credential_with_tokens(social_cred(&"p".repeat(150)))
+            .await
+            .unwrap();
+
+        let entry = find_entry(&manager, id);
+        assert!(entry.has_profile_arn, "social 账号应补全 fallback ARN");
+    }
+
+    /// 同 email 但不同 refreshToken 的账号应被拒绝（同一 Kiro 账号经不同 OAuth 流程）
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_rejects_duplicate_email() {
+        let manager = MultiTokenManager::new(
+            Config::default(),
+            vec![KiroCredentials {
+                email: Some("user@example.com".to_string()),
+                ..social_cred(&"a".repeat(150))
+            }],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+
+        // 不同 refreshToken，但 email 相同（大小写不同也应命中）
+        let mut incoming = social_cred(&"b".repeat(150));
+        incoming.email = Some("USER@Example.com".to_string());
+
+        let err = manager
+            .add_credential_with_tokens(incoming)
+            .await
+            .expect_err("同一 email 的账号应被拒绝");
+        let msg = err.to_string();
+        assert!(msg.contains("账号已存在"), "错误信息应说明已存在: {msg}");
+        assert!(
+            msg.to_ascii_lowercase().contains("user@example.com"),
+            "错误信息应含 email: {msg}"
+        );
+    }
+
+    /// email 为空时不做 email 去重（保持既有行为）
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_allows_empty_email() {
+        let manager = MultiTokenManager::new(
+            Config::default(),
+            vec![KiroCredentials {
+                email: None,
+                ..social_cred(&"a".repeat(150))
+            }],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+
+        let id = manager
+            .add_credential_with_tokens(social_cred(&"b".repeat(150)))
+            .await
+            .expect("无 email 的账号不应被 email 去重拦截");
+        assert!(find_entry(&manager, id).machine_id.is_some());
+    }
+
+    /// 格式非法的 refreshToken 仍被拒绝
+    #[tokio::test]
+    async fn test_add_credential_with_tokens_rejects_short_token() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let err = manager
+            .add_credential_with_tokens(social_cred("short"))
+            .await
+            .expect_err("过短的 refreshToken 应被拒绝");
+        assert!(err.to_string().contains("refreshToken"));
+    }
+}

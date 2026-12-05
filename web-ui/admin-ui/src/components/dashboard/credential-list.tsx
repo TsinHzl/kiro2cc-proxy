@@ -17,11 +17,14 @@ interface CredentialListProps {
   queryingInfo: boolean
   queryInfoProgress: { current: number; total: number }
   openBatchImport: () => void
+  openExportDialog: () => void
+  handleBatchExport: () => void
   verifying: boolean
   verifyDialogOpen: boolean
   openVerifyDialog: () => void
   verifyProgress: { current: number; total: number }
-  openAddDialog: () => void
+  openKiroSocialLogin: () => void
+  openKiroDeviceLogin: () => void
   // 工具栏
   searchQuery: string
   onSearchChange: (v: string) => void
@@ -67,11 +70,14 @@ export function CredentialList({
   queryingInfo,
   queryInfoProgress,
   openBatchImport,
+  openExportDialog,
+  handleBatchExport,
   verifying,
   verifyDialogOpen,
   openVerifyDialog,
   verifyProgress,
-  openAddDialog,
+  openKiroSocialLogin,
+  openKiroDeviceLogin,
   searchQuery,
   onSearchChange,
   statusFilter,
@@ -119,11 +125,13 @@ export function CredentialList({
             queryingInfo={queryingInfo}
             queryInfoProgress={queryInfoProgress}
             openBatchImport={openBatchImport}
+            openExportDialog={openExportDialog}
             verifying={verifying}
             verifyDialogOpen={verifyDialogOpen}
             openVerifyDialog={openVerifyDialog}
             verifyProgress={verifyProgress}
-            openAddDialog={openAddDialog}
+            openKiroSocialLogin={openKiroSocialLogin}
+            openKiroDeviceLogin={openKiroDeviceLogin}
           />
 
           {/* 工具栏（设计稿 .toolbar）：搜索 + 状态分段筛选 + 更新时间 */}
@@ -157,6 +165,7 @@ export function CredentialList({
                 <AccountPanelFoot
                   selectedCount={selectedIds.size}
                   onBatchVerify={handleBatchVerify}
+                  onBatchExport={handleBatchExport}
                   onBatchRestore={handleBatchResetFailure}
                   onBatchDelete={handleBatchDelete}
                   onDeselectAll={deselectAll}

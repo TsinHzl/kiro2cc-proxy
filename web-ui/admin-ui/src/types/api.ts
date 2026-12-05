@@ -9,6 +9,8 @@ export interface CredentialsStatusResponse {
 
 // 单个凭据状态
 export interface CredentialStatusItem {
+  /** 该账号支持的模型数量（后台缓存；未知时缺省） */
+  modelCount?: number
   id: number
   priority: number
   disabled: boolean
@@ -145,6 +147,10 @@ export interface AddCredentialRequest {
   proxyUrl?: string
   proxyUsername?: string
   proxyPassword?: string
+  /** external_idp 账号的 token 刷新端点 */
+  tokenEndpoint?: string
+  /** external_idp 账号的 OAuth2 scope（需含 offline_access） */
+  scopes?: string
   /** 登录来源 / IdP 标识（social 账号：Google / GitHub） */
   provider?: string
 }
@@ -462,4 +468,50 @@ export interface UiPreferences {
 export interface UpdateUiPreferencesRequest {
   adminSidebarCollapsed?: boolean
   chatSidebarOpen?: boolean
+}
+
+// ============ Kiro OAuth 登录 ============
+
+/** Social 登录发起响应 */
+export interface StartKiroSocialLoginResponse {
+  authUrl: string
+  session: string
+  redirectUri: string
+}
+
+/** Social 登录完成请求 */
+export interface FinishKiroSocialLoginRequest {
+  callbackUrl: string
+}
+
+/** 设备码登录发起请求 */
+export interface StartKiroDeviceLoginRequest {
+  startUrl?: string
+  region?: string
+}
+
+/** 设备码登录发起响应 */
+export interface StartKiroDeviceLoginResponse {
+  session: string
+  userCode: string
+  verificationUriComplete: string
+  /** 建议轮询间隔（秒） */
+  interval: number
+  /** 剩余有效期（秒，字符串） */
+  expiresAt: string
+}
+
+/** 设备码轮询请求 */
+export interface KiroDevicePollRequest {
+  session: string
+}
+
+/** 设备码轮询响应 */
+export interface KiroDevicePollResponse {
+  status: 'pending' | 'completed'
+  interval: number
+  /** 上游要求降低轮询频率（增量由前端计算） */
+  slowDown: boolean
+  credentialId?: number
+  message?: string
 }

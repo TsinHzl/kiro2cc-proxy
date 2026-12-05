@@ -16,11 +16,14 @@ export function CredentialModelsCard({ credentialId, enabled }: CredentialModels
   const { t } = useTranslation()
   const { data, isLoading, error } = useCredentialModels(enabled ? credentialId : null)
   const groups = data ? groupByFamily(data.data) : []
+  // 模型总数展示在卡片标题后；加载中或失败时 data 为空，不显示数字
+  const total = data?.data.length
+  const title = t('credentials.modelsSectionTitle')
 
   return (
     <div className="space-y-2.5 rounded-lg border border-transparent bg-surface-2 p-3 px-3.5">
       <CardHeader
-        label={t('credentials.modelsSectionTitle')}
+        label={total == null ? title : `${title} · ${total}`}
         icon={
           <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />

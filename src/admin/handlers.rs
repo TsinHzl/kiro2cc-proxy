@@ -4,14 +4,15 @@
 use axum::{
     Json,
     extract::{Path, State},
-    response::IntoResponse,
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 
 use super::{
     middleware::AdminState,
     types::{
-        AddCredentialRequest, SetDisabledRequest, SetLoadBalancingModeRequest, SetPriorityRequest,
-        SuccessResponse, UpdateCredentialRequest,
+        AddCredentialRequest, AdminErrorResponse, SetDisabledRequest, SetLoadBalancingModeRequest,
+        SetPriorityRequest, SuccessResponse, UpdateCredentialRequest,
     },
 };
 
@@ -137,6 +138,89 @@ pub async fn set_load_balancing_mode(
         Ok(response) => Json(response).into_response(),
         Err(e) => (e.status_code(), Json(e.into_response())).into_response(),
     }
+}
+
+/// POST /api/admin/credentials/model-counts
+/// 批量刷新账号模型数缓存（只处理缺失或已过期的账号），返回刷新结果统计
+pub async fn refresh_model_counts(State(state): State<AdminState>) -> impl IntoResponse {
+    let (updated, failed) = state.service.refresh_stale_model_counts().await;
+    Json(serde_json::json!({
+        "success": true,
+        "updated": updated,
+        "failed": failed,
+    }))
+}
+
+/// GET /api/admin/credentials/export?ids=1,2
+/// 导出账号为格式化 KAM JSON；ids 缺省导出全部
+pub async fn export_credentials(
+    State(state): State<AdminState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let ids = match parse_export_ids(params.get("ids").map(String::as_str)) {
+        Ok(ids) => ids,
+        Err(message) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(AdminErrorResponse::invalid_request(message)),
+            )
+                .into_response();
+        }
+    };
+    let body = state.service.export_credentials(ids.as_deref());
+    let filename = format!(
+        "kiro-account-manager-export-{}.json",
+        chrono::Utc::now().format("%Y-%m-%d_%H-%M-%S")
+    );
+    json_attachment_response(body, &filename)
+}
+
+/// 解析 `ids` 查询参数：缺省 → 导出全部；存在但为空或含非法值 → 错误
+fn parse_export_ids(raw: Option<&str>) -> Result<Option<Vec<u64>>, String> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("ids 不能为空（缺省表示导出全部）".to_string());
+    }
+    let mut ids = Vec::new();
+    for item in raw.split(',') {
+        let item = item.trim();
+        let id = item
+            .parse::<u64>()
+            .map_err(|_| format!("ids 只能包含正整数账号 ID：{item}"))?;
+        if id == 0 {
+            return Err(format!("ids 只能包含正整数账号 ID：{item}"));
+        }
+        ids.push(id);
+    }
+    Ok(Some(ids))
+}
+
+/// 敏感数据下载响应：不缓存 + 不嗅探，文件名固定 ASCII 时间戳
+fn json_attachment_response(body: String, filename: &str) -> Response {
+    let mut response = body.into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+            .unwrap_or_else(|_| HeaderValue::from_static("attachment")),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, max-age=0"),
+    );
+    headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response
 }
 
 /// 将 API Key 脱敏显示（保留前半部分 + ***）
@@ -771,6 +855,39 @@ mod tests {
     /// 每个测试用独立子目录，避免并行测试共享同一 temp 目录互删
     fn temp_config_dir(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("kiro-admin-test-{}-{}", tag, std::process::id()))
+    }
+
+    #[test]
+    fn test_json_attachment_response_sets_download_headers() {
+        let response = json_attachment_response("{}".to_string(), "export.json");
+        let headers = response.headers();
+        assert_eq!(
+            headers[header::CONTENT_TYPE],
+            "application/json; charset=utf-8"
+        );
+        assert_eq!(
+            headers[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"export.json\""
+        );
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store, max-age=0");
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
+
+    #[test]
+    fn test_parse_export_ids_none_means_all() {
+        assert_eq!(parse_export_ids(None), Ok(None));
+    }
+
+    #[test]
+    fn test_parse_export_ids_accepts_list() {
+        assert_eq!(parse_export_ids(Some("1, 2,3")), Ok(Some(vec![1, 2, 3])));
+    }
+
+    #[test]
+    fn test_parse_export_ids_rejects_invalid() {
+        assert!(parse_export_ids(Some("")).is_err());
+        assert!(parse_export_ids(Some("1,abc")).is_err());
+        assert!(parse_export_ids(Some("0")).is_err());
     }
 
     #[test]

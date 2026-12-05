@@ -71,6 +71,24 @@ impl MultiTokenManager {
     // Admin API 方法
     // ========================================================================
 
+    /// 导出指定账号的完整凭据（含敏感 token）
+    ///
+    /// 仅供 Admin 鉴权后的导出端点调用。`ids` 为 `None` 时导出全部；
+    /// 未知 ID 静默忽略，输出顺序与内部账号顺序一致。
+    pub fn export_credentials(&self, ids: Option<&[u64]>) -> Vec<KiroCredentials> {
+        let entries = self.entries.lock();
+        entries
+            .iter()
+            .filter(|e| ids.is_none_or(|list| list.contains(&e.id)))
+            .map(|e| {
+                let mut cred = e.credentials.clone();
+                // 禁用态以条目为准（credentials.disabled 仅用于持久化快照）
+                cred.disabled = e.disabled;
+                cred
+            })
+            .collect()
+    }
+
     /// 获取管理器状态快照（用于 Admin API）
     pub fn snapshot(&self) -> ManagerSnapshot {
         let entries = self.entries.lock();
@@ -777,12 +795,123 @@ impl MultiTokenManager {
         let initially_disabled = new_cred.disabled;
 
         // 2. 基于 refreshToken 的 SHA-256 哈希检测重复
-        let new_refresh_token = new_cred
+        self.ensure_not_duplicate(&new_cred)?;
+
+        // 3. 尝试刷新 Token 验证账号有效性
+        let validated_cred = self.refresh_with_cached_client(&new_cred).await?;
+
+        // 4–7. 入库（ID 分配 / 元数据覆盖 / profileArn 补全 / 持久化）
+        self.finalize_new_entry(validated_cred, &new_cred, initially_disabled)
+            .await
+    }
+
+    /// 添加已持有完整 token 的账号（OAuth 登录路径）。
+    ///
+    /// 与 [`Self::add_credential`] 的唯一差别是**跳过刷新验证**：OAuth 兑换/设备码轮询
+    /// 已从上游拿到 accessToken / refreshToken / expiresAt，再刷一次既浪费一次上游调用，
+    /// 也可能触发 refreshToken 轮换而让刚拿到的凭据失效。
+    ///
+    /// 其余步骤（格式校验、去重、ID 分配、profileArn 补全、持久化）与 `add_credential` 完全一致。
+    pub async fn add_credential_with_tokens(
+        &self,
+        new_cred: KiroCredentials,
+    ) -> anyhow::Result<u64> {
+        let _operation_guard = self.credential_admin_lock.lock().await;
+
+        // 1. 基本验证
+        validate_refresh_token(&new_cred)?;
+        let initially_disabled = new_cred.disabled;
+
+        // 2. 基于 refreshToken 的 SHA-256 哈希检测重复
+        self.ensure_not_duplicate(&new_cred)?;
+
+        // 3（跳过）：不再刷新验证，凭据直接进入入库流程
+
+        // 4–7. 入库（克隆一份作为元数据来源，避免移动后借用）
+        let meta = new_cred.clone();
+        self.finalize_new_entry(new_cred, &meta, initially_disabled)
+            .await
+    }
+
+    /// 用给定凭据探测上游 Kiro 账号的 email（`getUsageLimits` 的 `userInfo.email`）。
+    ///
+    /// 用于 OAuth 建号前的身份去重：同一 Kiro 账号经不同 OAuth 流程会拿到不同
+    /// refreshToken，仅凭 refreshToken 无法识别重复，需借助上游返回的稳定身份字段。
+    /// 探测失败（网络异常、BuilderId 不支持额度查询等）返回 `None`，由调用方按无 email 处理。
+    pub(crate) async fn probe_identity_email(
+        &self,
+        credentials: &KiroCredentials,
+    ) -> Option<String> {
+        let token = credentials.access_token.as_deref()?;
+        let proxy = credentials.effective_proxy(self.proxy.as_ref());
+        let client = match self.http_client_for(proxy.as_ref()) {
+            Ok(client) => client,
+            Err(e) => {
+                tracing::debug!(
+                    error = %e,
+                    "probe_identity_email: 构造 HTTP client 失败，跳过 email 探测"
+                );
+                return None;
+            }
+        };
+        let usage = match get_usage_limits(credentials, &self.config, token, &client).await {
+            Ok(usage) => usage,
+            // 无真实 profileArn 的账号（如企业 IdC 占位 ARN）走不带 ARN 的查询兜底
+            Err(first_err) => {
+                match get_usage_limits_without_profile_arn(
+                    credentials,
+                    &self.config,
+                    token,
+                    &client,
+                )
+                .await
+                {
+                    Ok(usage) => usage,
+                    Err(e) => {
+                        tracing::debug!(
+                            error = %e,
+                            first_error = %first_err,
+                            "probe_identity_email: 额度查询失败（含无 profileArn 兜底），跳过 email 探测"
+                        );
+                        return None;
+                    }
+                }
+            }
+        };
+        usage
+            .user_info
+            .and_then(|u| u.email)
+            .map(|e| e.trim().to_ascii_lowercase())
+            .filter(|e| !e.is_empty())
+    }
+
+    /// 池中是否已存在同 email 的账号（大小写不敏感），返回该账号 ID
+    fn find_duplicate_email(&self, email: &str) -> Option<u64> {
+        let target = email.trim().to_ascii_lowercase();
+        if target.is_empty() {
+            return None;
+        }
+        let entries = self.entries.lock();
+        entries
+            .iter()
+            .find(|e| {
+                e.credentials
+                    .email
+                    .as_deref()
+                    .map(|v| v.trim().to_ascii_lowercase())
+                    .is_some_and(|v| v == target)
+            })
+            .map(|e| e.id)
+    }
+
+    /// 校验待入库凭据的 refreshToken 未与现有账号重复
+    fn ensure_not_duplicate(&self, cred: &KiroCredentials) -> anyhow::Result<()> {
+        let token = cred
             .refresh_token
             .as_deref()
             .ok_or_else(|| anyhow::anyhow!("缺少 refreshToken"))?;
-        let new_refresh_token_hash = sha256_hex(new_refresh_token);
-        let duplicate_exists = {
+        let target = sha256_hex(token);
+        let duplicate = {
             let entries = self.entries.lock();
             entries.iter().any(|entry| {
                 entry
@@ -791,15 +920,44 @@ impl MultiTokenManager {
                     .as_deref()
                     .map(sha256_hex)
                     .as_deref()
-                    == Some(new_refresh_token_hash.as_str())
+                    == Some(target.as_str())
             })
         };
-        if duplicate_exists {
+        if duplicate {
             anyhow::bail!("账号已存在（refreshToken 重复）");
         }
+        Ok(())
+    }
 
-        // 3. 尝试刷新 Token 验证账号有效性
-        let mut validated_cred = self.refresh_with_cached_client(&new_cred).await?;
+    /// 账号入库公共尾部：ID 分配、元数据覆盖、profileArn 补全、入表与持久化。
+    ///
+    /// `validated_cred` 是最终要写入的凭据（`add_credential` 传入刷新结果，
+    /// `add_credential_with_tokens` 传入原始凭据）；`new_cred` 是用户显式提供的元数据来源，
+    /// 其中用户显式填写的字段优先。
+    async fn finalize_new_entry(
+        &self,
+        mut validated_cred: KiroCredentials,
+        new_cred: &KiroCredentials,
+        initially_disabled: bool,
+    ) -> anyhow::Result<u64> {
+        // email 级去重：同一 Kiro 账号经不同 OAuth 流程会得到不同 refreshToken，
+        // 仅凭 refreshToken 无法识别；email 由上游 userInfo 提供，跨登录稳定。
+        //
+        // 以「最终入库的 email」为准：`add_credential` 路径下 validated_cred 是刷新结果
+        // （social/idc 刷新响应不带 email），用户或 KAM 填写的 email 在 new_cred 上；
+        // `add_credential_with_tokens` 路径下两者相同。两个候选都检查以免漏判。
+        for candidate in [new_cred.email.as_deref(), validated_cred.email.as_deref()] {
+            let Some(email) = candidate.map(str::trim).filter(|e| !e.is_empty()) else {
+                continue;
+            };
+            if let Some(existing_id) = self.find_duplicate_email(email) {
+                anyhow::bail!(
+                    "账号已存在（同一 Kiro 账号 {}，已有账号 #{}）",
+                    email,
+                    existing_id
+                );
+            }
+        }
 
         // 4. 分配新 ID
         //
@@ -812,23 +970,31 @@ impl MultiTokenManager {
         // 用户显式填写的 profileArn 优先；否则保留刷新响应中自动获取到的值
         // （企业版 IdC 刷新通常不返回 profileArn，必须由用户手动提供）
         if new_cred.profile_arn.is_some() {
-            validated_cred.profile_arn = new_cred.profile_arn;
+            validated_cred.profile_arn = new_cred.profile_arn.clone();
         }
         validated_cred.priority = new_cred.priority;
         validated_cred.auth_method = new_cred
             .auth_method
-            .map(|m| canonicalize_auth_method_value(&m).to_string());
-        validated_cred.client_id = new_cred.client_id;
-        validated_cred.client_secret = new_cred.client_secret;
-        validated_cred.region = new_cred.region;
-        validated_cred.auth_region = new_cred.auth_region;
-        validated_cred.api_region = new_cred.api_region;
-        validated_cred.machine_id = new_cred.machine_id;
-        validated_cred.email = new_cred.email;
-        validated_cred.nickname = new_cred.nickname;
-        validated_cred.proxy_url = new_cred.proxy_url;
-        validated_cred.proxy_username = new_cred.proxy_username;
-        validated_cred.proxy_password = new_cred.proxy_password;
+            .as_deref()
+            .map(|m| canonicalize_auth_method_value(m).to_string());
+        validated_cred.client_id = new_cred.client_id.clone();
+        validated_cred.client_secret = new_cred.client_secret.clone();
+        validated_cred.region = new_cred.region.clone();
+        validated_cred.auth_region = new_cred.auth_region.clone();
+        validated_cred.api_region = new_cred.api_region.clone();
+        // machine_id 缺省时按 refreshToken 派生，与 MultiTokenManager::new 的启动补全保持一致，
+        // 避免 OAuth 建号（跳过刷新）的账号在进程重启前 machineId 为空
+        validated_cred.machine_id = new_cred.machine_id.clone().or_else(|| {
+            Some(crate::kiro::machine_id::generate_from_credentials(
+                &validated_cred,
+                &self.config,
+            ))
+        });
+        validated_cred.email = new_cred.email.clone();
+        validated_cred.nickname = new_cred.nickname.clone();
+        validated_cred.proxy_url = new_cred.proxy_url.clone();
+        validated_cred.proxy_username = new_cred.proxy_username.clone();
+        validated_cred.proxy_password = new_cred.proxy_password.clone();
         validated_cred.reserve_percent = new_cred.reserve_percent;
         validated_cred.reserve_credits = new_cred.reserve_credits;
         // 添加时间：本函数是账号入库的唯一入口，在此统一写入

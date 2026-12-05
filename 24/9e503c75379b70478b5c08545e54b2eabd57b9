@@ -1,0 +1,25 @@
+openspec/project.md
+  c3a254e6296366d3 4,8-15,24,26,28,30,32,34-35,37,42-43,48-82,84-86,90-91,93,95-97,102-106,108-109
+openspec/config.yaml
+  c3a254e6296366d3 9-11,13-18,20-24,31-33,38-39,42,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "249e503c75379b70478b5c08545e54b2eabd57b9",
+  "prompts": {
+    "c3a254e6296366d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19506ef5-7c8c-4b0b-95c1-f5ee94fe03fd",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 92,
+      "total_deletions": 67,
+      "accepted_lines": 92,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -247,15 +247,15 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const cumulativeFailureRate = cumulativeAttempts > 0 ? (cumulativeFailures / cumulativeAttempts) * 100 : null
 
   // 过滤条件生命周期随 Dashboard 会话延长（切 tab 不再卸载重置），删除 API Key / 账号后
-  // 选中 ID 会残留：查询恒空、下拉只剩 #N 兜底标签。列表尚未加载完成时（空数组）不判定，
-  // 避免首次渲染把有效选择误清。
+  // 选中 ID 会残留：查询恒空、下拉只剩 #N 兜底标签。列表尚未加载（undefined）时不判定，
+  // 避免首次渲染把有效选择误清；已加载的空列表仍需复位（删光最后一项后同样要清掉残留 ID）。
   useEffect(() => {
-    if (dailyApiKeyId === null || !apiKeys?.length) return
+    if (dailyApiKeyId === null || apiKeys === undefined) return
     if (!apiKeys.some((k) => k.id === dailyApiKeyId)) setDailyApiKeyId(null)
   }, [apiKeys, dailyApiKeyId])
   useEffect(() => {
     const credentials = data?.credentials
-    if (dailyCredentialId === null || !credentials?.length) return
+    if (dailyCredentialId === null || credentials === undefined) return
     if (!credentials.some((c) => c.id === dailyCredentialId)) setDailyCredentialId(null)
   }, [data?.credentials, dailyCredentialId])
 

@@ -270,7 +270,7 @@ export interface ModelItem {
 
 export interface ModelPricing {
   input: number
-  cache_read: number
+  cacheRead: number
   output: number
 }
 

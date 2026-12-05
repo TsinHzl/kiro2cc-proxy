@@ -111,6 +111,9 @@ const AUTO_LANGUAGES = [
   'css',
 ]
 
+/** 未标注语言的代码块超过该长度时不做自动探测 */
+const AUTO_DETECT_MAX_CHARS = 20_000
+
 for (const [name, def] of Object.entries(LANGUAGES)) hljs.registerLanguage(name, def)
 
 const ESCAPE: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
@@ -134,6 +137,8 @@ export function highlightCode(lang: string, body: string): string | null {
       const name = resolve(lang)
       return name ? hljs.highlight(body, { language: name, ignoreIllegals: true }).value : null
     }
+    // 自动探测耗时 = 语言数 × 正文长度且在主线程同步执行，超长正文直接回退纯文本
+    if (body.length > AUTO_DETECT_MAX_CHARS) return null
     const hit = hljs.highlightAuto(body, AUTO_LANGUAGES)
     return hit.relevance > 2 ? hit.value : null
   } catch {

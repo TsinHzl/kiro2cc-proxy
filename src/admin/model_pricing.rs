@@ -17,6 +17,7 @@ use serde::Serialize;
 /// 单个模型的公开定价（美元 / 百万 tokens）
 #[derive(Debug, Clone, Copy, Serialize)]
 #[cfg_attr(test, derive(Deserialize))]
+#[serde(rename_all = "camelCase")]
 pub struct ModelPricing {
     /// 未命中缓存的输入单价
     pub input: f64,
@@ -173,9 +174,7 @@ fn claude_family_pricing(model: &str) -> Option<ModelPricing> {
         // 未识别的 haiku 代际不猜测
         return None;
     }
-    if model.contains("claude") {
-        return Some(p(3.0, 0.0, 15.0));
-    }
+    // 其余 claude 型号（如 claude-instant / claude-2）不猜测价格，页面显示「—」
     None
 }
 
@@ -273,6 +272,8 @@ mod tests {
     fn unknown_models_have_no_pricing() {
         assert!(model_pricing("some-future-model").is_none());
         assert!(model_pricing("claude-haiku-9.9").is_none());
+        assert!(model_pricing("claude-instant-1.2").is_none());
+        assert!(model_pricing("claude-2.1").is_none());
         assert!(model_pricing("claude-sonnet-unknown").is_some()); // sonnet 有兜底档
     }
 

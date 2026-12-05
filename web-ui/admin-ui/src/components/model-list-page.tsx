@@ -101,7 +101,7 @@ function formatPricing(pricing: ModelPricing): string {
     if (!Number.isFinite(value)) return '—'
     return `$${Number(value.toFixed(4))}`
   }
-  return `${money(pricing.input)} / ${money(pricing.cache_read)} / ${money(pricing.output)}`
+  return `${money(pricing.input)} / ${money(pricing.cacheRead)} / ${money(pricing.output)}`
 }
 
 /** 输入模态徽章：Text 走中性面、Image 走品牌软底 —— 均复用既有设计令牌，不新增色板 */

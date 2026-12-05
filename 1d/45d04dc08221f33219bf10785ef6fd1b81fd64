@@ -1,0 +1,38 @@
+web-ui/admin-ui/src/components/dashboard.tsx
+  335bf3d13de337b7 315-323,325-326,328
+src/admin/service.rs
+  335bf3d13de337b7 145,161-165,172,177-185,953-969
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "1d45d04dc08221f33219bf10785ef6fd1b81fd64",
+  "prompts": {
+    "335bf3d13de337b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa5dbf8c-43ff-4dd4-bfa5-58c2698e1897",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 46,
+      "total_deletions": 19,
+      "accepted_lines": 46,
+      "overriden_lines": 0
+    },
+    "6ab173cb8865d780": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "95d87caf-83c6-4fd0-8975-5e600b0fff74",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 196,
+      "total_deletions": 0,
+      "accepted_lines": 196,
+      "overriden_lines": 0
+    }
+  }
+}

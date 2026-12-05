@@ -1,0 +1,25 @@
+src/admin/kiro_login/social.rs
+  c3a254e6296366d3 286
+src/admin/kiro_login/device.rs
+  c3a254e6296366d3 368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "37e550061d1082ab83c655d84d403f82a7c73864",
+  "prompts": {
+    "c3a254e6296366d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19506ef5-7c8c-4b0b-95c1-f5ee94fe03fd",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 6,
+      "total_deletions": 2,
+      "accepted_lines": 6,
+      "overriden_lines": 0
+    }
+  }
+}

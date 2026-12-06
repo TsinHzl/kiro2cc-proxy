@@ -22,7 +22,7 @@
 
 ## ⚠️ Disclaimer
 
-This project is for research purposes only. Use at your own risk. Any consequences arising from the use of this project are solely the responsibility of the user. This project is not affiliated with AWS, KIRO, Anthropic, or Claude in any official capacity.
+This project is for research purposes only. Use at your own risk. Any consequences arising from the use of this project are solely the responsibility of the user. This project is not affiliated with AWS, KIRO, Anthropic, or Claude in any official capacity and does not represent their official positions.
 
 ---
 
@@ -130,7 +130,7 @@ EOF
 ### Step 4: Add Kiro Accounts
 
 - Option 1 (recommended): start the service, open `http://127.0.0.1:8080/admin`, click **Sign in** on the accounts page, then choose **Social sign-in (Google / GitHub)** or **Device code sign-in (AWS Builder ID / Enterprise)** and complete the browser authorization. The account is added automatically — no extra tools and no token copying required.
-- Option 2: use **KAM Import** to paste or drop the JSON exported by KAM (for existing KAM files or bulk migration).
+- Option 2: use **KAM Account Import** to paste or drop the JSON exported by KAM (for existing KAM files or bulk migration).
 - Option 3: create `credentials.json` directly — see [credentials.json Format](#credentialsjson-format).
 
 ### Step 5: Start and Connect Your Client
@@ -239,7 +239,7 @@ Local HTTP proxy port (e.g. 7890 / 10089): [enter your proxy port]
 
 - > ⚠️ **[CRITICAL] Proxy port (required for mainland China users)**
   >
-  > A common way to check: run `export http_proxy=http://127.0.0.1:10089; export https_proxy=http://127.0.0.1:10089;` in your terminal — the `10089` here is your proxy port.
+  > A command often used in the terminal looks like this: `export http_proxy=http://127.0.0.1:10089; export https_proxy=http://127.0.0.1:10089;` — the `10089` here is your proxy port.
   >
   > If you don't know the port number, check the settings page of your proxy software.
 
@@ -345,7 +345,7 @@ Local HTTP proxy port (e.g. 7890 / 10089): [enter your proxy port]
 
 - > ⚠️ **[CRITICAL] Proxy port (required for mainland China users)**
   >
-  > A common way to check: run `export http_proxy=http://127.0.0.1:10089; export https_proxy=http://127.0.0.1:10089;` in your terminal — the `10089` here is your proxy port.
+  > A command often used in the terminal looks like this: `export http_proxy=http://127.0.0.1:10089; export https_proxy=http://127.0.0.1:10089;` — the `10089` here is your proxy port.
   >
   > If you don't know the port number, check the settings page of your proxy software.
 
@@ -601,7 +601,7 @@ This is the shortest path — no Kiro IDE or KAM installation, and no token copy
 
 1. Install Kiro IDE or [Kiro Account Manager (KAM)](https://github.com/chaogei/Kiro-account-manager/releases) — download from the [KAM Releases page](https://github.com/chaogei/Kiro-account-manager/releases)
 2. Sign in with your GitHub / Google Social account
-3. Find the "Export Account" option in the account management interface
+3. Find the "Export account info" (or "Export Account") option in the account management interface
 4. Export as a JSON file (or copy the JSON content)
 
 **Step 2: Start the kiro2cc-proxy service**
@@ -677,7 +677,7 @@ See the format reference below. Restart the service after saving.
 
 Lower `priority` value = higher priority. Up to 3 retries per account, 9 per request, with automatic failover.
 
-`maxRpm` is the per-account requests-per-minute limit (`0` or omitted means unlimited); requests beyond it wait in a queue for that account. Set it in "Accounts → Edit account"; it applies immediately and is saved to `credentials.json`.
+`maxRpm` is the per-account requests-per-minute limit (`0` or omitted means unlimited); requests beyond it wait in a queue for that account. Set it in "Credentials → Edit account"; it applies immediately and is saved to `credentials.json`.
 
 ---
 
@@ -698,7 +698,7 @@ Lower `priority` value = higher priority. Up to 3 retries per account, 9 per req
 | `proxyPassword` | No | — | Proxy password |
 | `tlsBackend` | No | `rustls` | TLS backend: `rustls` or `native-tls` |
 | `loadBalancingMode` | No | `priority` | `priority` (by priority) or `balanced` (round-robin) |
-| `maxRpmPerCredential` | No | `0` | **Deprecated**: legacy global per-account RPM limit. On the first start after upgrading, a value greater than `0` is written once to every account that has no `maxRpm` yet, then removed from `config.json`. Set it per account in "Accounts → Edit account" instead |
+| `maxRpmPerCredential` | No | `0` | **Deprecated**: legacy global per-account RPM limit. On the first start after upgrading, a value greater than `0` is written once to every account that has no `maxRpm` yet, then removed from `config.json`. Set it per account in "Credentials → Edit account" instead |
 | `forwardSuggestionMode` | No | `false` | Suggestion Mode input-prediction switch. With the default `false`, the proxy intercepts Claude Code's automatic full-context prediction request after each turn and returns an empty response without Token usage. `true` forwards it upstream to show input suggestions, but each turn incurs one additional full-context billed request. Override with `FORWARD_SUGGESTION_MODE` |
 | `clientTokenPassthrough` | No | `true` | Client token passthrough: `true` (default) reports returned `usage` fields 1:1 with real values; `false` displays values scaled by `0.6657`. It supports third-party clients that calculate context usage from returned usage values. Note: with `true`, Claude Code's auto-compact triggers at about 164K real context (about 246K with `false`); set `false` to keep the legacy trigger timing. Override with `CLIENT_TOKEN_PASSTHROUGH` |
 | `promptCacheAccounting` | No | `false` | Simulate prompt-cache accounting with Anthropic `cache_control` breakpoint rules. With `true`, `cache_read` / `cache_creation` (including the 5m/1h split) are derived from the request's breakpoints, the 20-block lookback window and TTLs, replacing the prefix estimate that counts everything before the last message as cache reads with zero writes. Requests without `cache_control` count as plain input (OpenAI-compatible endpoints use automatic prefix caching). The cache is isolated per API key (similar to Anthropic's workspace-level isolation) and keyed by the mapped Kiro model ID; the table is persisted to `prompt_cache.json` in the config directory and restored on restart. **This is a local simulation: it only brings the downstream billing split closer to Anthropic's accounting and does not reflect Kiro's actual cache hits or real cost (credits remain the source of truth).** Intended for downstream gateways that bill by usage. Override with `PROMPT_CACHE_ACCOUNTING` |
@@ -708,9 +708,9 @@ Lower `priority` value = higher priority. Up to 3 retries per account, 9 per req
 | `writeChunkingMaxLines` | No | `300` | Line limit of the chunked-writing instruction (see the `Reset(StreamId(1), INTERNAL_ERROR, Remote)` FAQ entry): when a request carries Write / Edit / MultiEdit, the system prompt asks for no more than ~N lines per tool call. Larger saves credits but makes the ~240s upstream stream reset more likely; `0` disables the instruction. Editable in the Admin settings page and hot-applied to subsequent requests. Override with `WRITE_CHUNKING_MAX_LINES` |
 | `thinkingAsText` | No | `true` | Thinking-as-text display for Claude Code only. `true` rewrites thinking blocks into text streamed line by line, similar to Kiro CLI: the terminal entrypoint `cli` uses ANSI dim italic (gray) styling, while other entrypoints such as Claude Desktop and `local-agent` use escape-free Markdown (a blockquote with italic lines) to approximate dimming and avoid `[2m` / `[0m` garbage. This avoids Claude Code appearing stalled while native thinking is folded. In both modes Claude Code's own context contains the thinking content, but it is dropped entirely when history is sent upstream: with the switch off, native thinking blocks are dropped; with it on, the marker line, thinking body and token-count line are dropped, so the upstream context never contains thinking (only when the stream is interrupted and the token-count line is missing does it conservatively fall back to stripping just the marker line). Override with `THINKING_AS_TEXT` |
 | `thinkingCollapse` | No | `true` | Collapse thinking when done (requires `thinkingAsText`; applies to the Claude Code terminal `cli` entrypoint and Claude Desktop, both verified; other entrypoints such as `local-agent` are unverified, so turn this off if thinking content is not visible). `true` keeps the line-by-line live preview, then when the thinking block ends the proxy emits a native thinking block on the same index. Claude Code clears the streaming text preview and lands it as a native collapsible thinking message (collapsed by default, Ctrl+O to expand; the expanded body ends with an "N tokens" line showing the thinking token count, the collapsed label is hardcoded by Claude Code and cannot show it), so the full thinking text no longer stays in the scrollback. Claude Desktop and similar entrypoints collapse into a native thinking block too, expanded through the client's own control. Can be overridden by the `THINKING_COLLAPSE` environment variable |
-| `showSessionCredits` | No | `false` | Session credits summary line (all clients, including OpenAI-compatible callers such as Codex CLI). `true` appends one line at the end of a reply once a conversation actually ends (`end_turn`; intermediate tool-call steps are skipped), e.g. `▸ Credits: turn 0.86 • session 8.73 \| Time: 12s`, matching Kiro CLI. `turn` is the credits spent in this turn (all requests under one prompt, including tool round-trips), `session` is the running total for the conversation since this was enabled, and `Time` is the turn duration. The upstream `meteringEvent` only reports per-request usage with no running total, so the proxy accumulates per request and resets on restart. Dimmed gray for the Claude Code `cli` entrypoint, escape-free Markdown italics for other entrypoints and non-Claude Code clients. The line is stripped before history is sent upstream, so it never enters the upstream context or `output_tokens`; for Claude Code, auxiliary requests without tool definitions (title generation, compaction, etc.) are skipped; `json_schema` structured-output requests are skipped for every client; other clients get the line on streaming requests even without tools (so a streamed title-generation call would show it too); non-streaming requests are not supported. Override with `SHOW_SESSION_CREDITS` |
+| `showSessionCredits` | No | `false` | Session credits summary line (all clients, including OpenAI-compatible callers such as Codex CLI). `true` appends one line at the end of a reply once a conversation actually ends (`end_turn`; intermediate tool-call steps are skipped), e.g. `▸ Credits: turn 0.86 • session 8.73 \| Time: 12s`, matching Kiro CLI. `turn` is the credits spent in this turn, from your last message until Claude Code shows `✻ Brewed for Ns` (tool round-trips, sub-agent requests, and continuation after a Stop hook blocks the end are included; in that case the earlier summary line only covers what had happened by then, and the last line is the full-turn total), `session` is the running total for the conversation since this was enabled, and `Time` is the turn duration. The upstream `meteringEvent` only reports per-request usage with no running total, so the proxy accumulates per request and resets on restart. Dimmed gray for the Claude Code `cli` entrypoint, escape-free Markdown italics for other entrypoints and non-Claude Code clients. The line is stripped before history is sent upstream, so it never enters the upstream context or `output_tokens`; for Claude Code, auxiliary requests without tool definitions (title generation, compaction, etc.) are skipped; `json_schema` structured-output requests are skipped for every client; other clients get the line on streaming requests even without tools (so a streamed title-generation call would show it too); non-streaming requests are not supported. Override with `SHOW_SESSION_CREDITS` |
 | `credentialKeepAliveHours` | No | `72` | Account keep-alive interval in hours. Account keep-alive is **always on and has no switch**: a background task periodically refreshes long-idle accounts (including disabled and standby ones) to keep their refreshToken active, and writes the rotated refreshToken back to the credentials file. An account is only kept alive once it was last refreshed longer ago than this value; values below 24 are treated as 24. Accounts are spaced 30-120 seconds apart, at most 5 per hour; failures are not retried and accounts revoked by the server are skipped. **It only mitigates expiry caused by inactivity and cannot extend an absolute server-side session limit (such as IAM Identity Center's 90 days).** Overridable via env var `CREDENTIAL_KEEP_ALIVE_HOURS` |
-| `debugLogs` | No | `false` | DEBUG log switch: when `true`, DEBUG-level events are emitted to the console, the log file (`logFile`) and the Admin Log Viewer page in sync; hot-switchable from the Admin settings page (no restart) and persisted to config.json. Switching it off stops capturing new DEBUG entries while already captured ones are kept. Note the switch reports/saves its own state, not the effective level: when `RUST_LOG` is set its directives still take precedence (the switch only appends a global `debug` directive on top of `RUST_LOG`; target-specific directives are unaffected). Log volume grows significantly — turn it off after troubleshooting. Override with `DEBUG_LOGS` |
+| `debugLogs` | No | `false` | DEBUG log switch: when `true`, DEBUG-level events are emitted to the console, the log file (`logFile`) and the Admin Logs page in sync; hot-switchable from the Admin settings page (no restart) and persisted to config.json. Switching it off stops capturing new DEBUG entries while already captured ones are kept. Note the switch reports/saves its own state, not the effective level: when `RUST_LOG` is set its directives still take precedence (the switch only appends a global `debug` directive on top of `RUST_LOG`; target-specific directives are unaffected). Log volume grows significantly — turn it off after troubleshooting. Override with `DEBUG_LOGS` |
 
 > **TLS note**: If you encounter token refresh failures or request errors, try switching `tlsBackend` to `native-tls`.
 
@@ -977,10 +977,10 @@ The identifier can be any string: a UUID is used as-is, anything else is determi
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/cc/v1/messages` | POST | Buffered mode with accurate `input_tokens` |
+| `/cc/v1/messages` | POST | Real-time streaming forwarding with a 300-second upstream hang protection |
 | `/cc/v1/messages/count_tokens` | POST | Estimate token count |
 
-> `/cc/v1/messages` waits for the full upstream stream to complete before returning. `input_tokens` uses the actual value rather than an estimate. Sends a `ping` keepalive every 25 seconds while waiting.
+> `/cc/v1/messages` streams in real time, like `/v1/messages`: each upstream frame is forwarded as soon as it arrives. The only difference is a 300-second global deadline. If the upstream stays silent for too long, the proxy sends an `overloaded_error` and terminates, while content already streamed stays valid. Both endpoints send a `ping` every 25 seconds as keepalive.
 
 ### Client Authentication
 
@@ -1100,7 +1100,7 @@ Yes. When creating/editing a sub API Key, the limit unit can be set to "USD esti
 
 The **upstream (Kiro gateway) reset the HTTP/2 stream**; this is not a proxy timeout (the proxy's upstream timeout is 1000s). If some output was already produced when the reset arrives, the proxy immediately sends an `overloaded_error` to the client (it never disguises the interruption as a normal completion), and the client then retries automatically. The issue also **reproduces when using the Kiro CLI directly against the upstream, without this proxy**, which confirms the root cause is on the upstream side — unrelated to the proxy's forwarding path or the client.
 
-A reproducible trigger was found in testing: **the model generates a very large tool-call argument in one go (typically a single `Write` of tens of thousands of characters)**. The upstream does not stream tool arguments incrementally, so the stream carries no data while the call is being generated, and after about 240s of silence the upstream resets it with `RST_STREAM(INTERNAL_ERROR)` (in tests a write of ~8,000 characters took ~215s and succeeded, ~20,000 characters failed at ~240s every time, independent of the thinking-adaptive switch; retrying the same request fails again; HTTP/2 PING keep-alive does not help). Plain text streams and the thinking phase emit data continuously and finished normally after 794s.
+A reproducible trigger was found in testing: **the model generates a very large tool-call argument in one go (typically a single `Write` of ten thousand or more characters)**. The upstream does not stream tool arguments incrementally, so the stream carries no data while the call is being generated, and after about 240s of silence the upstream resets it with `RST_STREAM(INTERNAL_ERROR)` (in tests a write of ~8,000 characters took ~215s and succeeded, ~20,000 characters failed at ~240s every time, independent of the thinking-adaptive switch; retrying the same request fails again; HTTP/2 PING keep-alive does not help). Plain text streams and the thinking phase emit data continuously and finished normally after 794s.
 
 What the proxy does: when a request carries any of the `Write` / `Edit` / `MultiEdit` tools, it appends a fixed chunked-writing instruction to the end of the system prompt (no more than ~N lines per call, N defaults to 300 and is set by `writeChunkingMaxLines`: Write `content`, Edit `new_string`, and the combined content of all edits inside one MultiEdit call all count toward the limit; for larger content, write the first part with Write and append the rest with several Edit / Bash calls, and split a large MultiEdit into several calls), so the model splits big changes into several calls. For Write, all 4 large-file write requests in tests then finished normally within about 2 minutes (Edit / MultiEdit have not been validated separately). The client's tool descriptions are not modified.
 
@@ -1172,7 +1172,7 @@ git pull
 ```
 kiro2cc-proxy/
 ├── src/                    # Rust source code
-├── web-ui/                 # Web frontends root
+├── web-ui/                 # Frontend source root
 │   ├── admin-ui/           # Admin panel frontend
 │   └── user-ui/            # User panel frontend
 ├── app/config/             # Local config directory (gitignored)
@@ -1212,7 +1212,7 @@ Thanks to all the contributors of this project (in no particular order):
 - [xhsngdsan](https://github.com/xhsngdsan)
 - [zbjincheng](https://github.com/zbjincheng) — [#75](https://github.com/TsinHzl/kiro2cc-proxy/pull/75), [#41](https://github.com/TsinHzl/kiro2cc-proxy/pull/41)
 
-**thanks** — the following issues directly drove critical fixes:
+**Thanks** — the following issues directly drove critical fixes:
 
 - [NoahNyy](https://github.com/NoahNyy) — [#66](https://github.com/TsinHzl/kiro2cc-proxy/issues/66), [#58](https://github.com/TsinHzl/kiro2cc-proxy/issues/58), [#57](https://github.com/TsinHzl/kiro2cc-proxy/issues/57)
 - [jayus71](https://github.com/jayus71) — [#56](https://github.com/TsinHzl/kiro2cc-proxy/issues/56), [#52](https://github.com/TsinHzl/kiro2cc-proxy/issues/52)

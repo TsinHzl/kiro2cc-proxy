@@ -373,7 +373,7 @@ export function CustomRangeDialog({
   // 区间不可延伸到未来（未来日零填充会稀释均值、误导零消耗统计）
   const todayCst = cstDateString(0)
 
-  // 每次打开时回填调用方传入的当前区间（关闭不清，避免应用前的输入在轮询重渲染间丢失）
+  // 仅在打开边沿用 initial 回填；打开期间轮询重渲染不改写输入，关闭后再打开按新 initial 重置
   const [wasOpen, setWasOpen] = useState(false)
   if (open && !wasOpen) {
     setWasOpen(true)

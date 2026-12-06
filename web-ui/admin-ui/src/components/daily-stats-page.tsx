@@ -76,8 +76,8 @@ export function DailyStatsPage({
   const fixedRangeObj = isFixedRange
     ? { from: cstDateString(RANGE_DAYS[range] - 1), to: todayCst }
     : null
-  // 下载 CSV 的区间：与页面当前展示的明细区间严格一致（今日 / 最近 N 天 / 已应用的自定义区间）
-  const exportRange: CustomRange =
+  // 当前展示的明细区间（今日 / 最近 N 天 / 已应用的自定义区间）：CSV 导出、按钮文案与自定义弹窗回填共用
+  const displayRange: CustomRange =
     range === 'custom' && customRange
       ? customRange
       : (fixedRangeObj ?? { from: todayCst, to: todayCst })
@@ -155,11 +155,7 @@ export function DailyStatsPage({
               onClick={() => setDialogOpen(true)}
             >
               <CalendarDays strokeWidth={1.7} aria-hidden="true" />
-              {range === 'custom' && customRange
-                ? `${customRange.from} — ${customRange.to}`
-                : fixedRangeObj
-                  ? `${fixedRangeObj.from} — ${fixedRangeObj.to}`
-                  : `${todayCst} — ${todayCst}`}
+              {`${displayRange.from} — ${displayRange.to}`}
             </Button>
             {/* 每日统计入口：进入独立汇总页（指标卡 + 趋势图 + 日期汇总表） */}
             <Button variant="outline" onClick={onOpenSummary}>
@@ -167,7 +163,7 @@ export function DailyStatsPage({
               {t('dailyStats.navSummaryButton')}
             </Button>
             <DownloadCsvButton
-              onDownload={() => downloadUsageRecordsCsv(exportRange.from, exportRange.to, filter)}
+              onDownload={() => downloadUsageRecordsCsv(displayRange.from, displayRange.to, filter)}
             />
             <Button variant="outline" onClick={handleRefreshClick} disabled={isLoading || refreshing}>
               <RotateCw className={isLoading || refreshing ? 'animate-spin' : ''} aria-hidden="true" />
@@ -219,7 +215,7 @@ export function DailyStatsPage({
           setDialogOpen(false)
         }}
         // 回填当前正在展示的区间（今日 / 最近 N 天 / 已应用的自定义），而非仅已应用的 custom
-        initial={exportRange}
+        initial={displayRange}
       />
     </div>
   )

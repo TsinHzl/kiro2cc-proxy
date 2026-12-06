@@ -1,0 +1,27 @@
+web-ui/admin-ui/src/components/daily-summary-page.tsx
+  9d9242c522cbf75e 282-283
+web-ui/admin-ui/src/components/daily-shared.tsx
+  9d9242c522cbf75e 354,376
+web-ui/admin-ui/src/components/daily-stats-page.tsx
+  9d9242c522cbf75e 221-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "3b534b7bad5616df4d5855a8617cc7a650cb78d1",
+  "prompts": {
+    "9d9242c522cbf75e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da30ba13-707a-4126-8cb4-0d3e113f89d2",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 6,
+      "total_deletions": 4,
+      "accepted_lines": 6,
+      "overriden_lines": 0
+    }
+  }
+}

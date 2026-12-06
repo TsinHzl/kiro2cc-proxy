@@ -218,7 +218,8 @@ export function DailyStatsPage({
           onRangeChange('custom')
           setDialogOpen(false)
         }}
-        initial={customRange}
+        // 回填当前正在展示的区间（今日 / 最近 N 天 / 已应用的自定义），而非仅已应用的 custom
+        initial={exportRange}
       />
     </div>
   )

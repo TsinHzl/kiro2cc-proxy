@@ -279,7 +279,8 @@ export function DailySummaryPage({
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onApply={handleApplyCustom}
-        initial={customRange}
+        // 回填当前正在展示的区间：custom 用已应用值，固定档用窗口实际的起止日
+        initial={isCustom ? customRange : from !== '' && to !== '' ? { from, to } : null}
       />
     </div>
   )

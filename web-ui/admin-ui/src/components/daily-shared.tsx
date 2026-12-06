@@ -351,7 +351,7 @@ export function weekdayLabel(date: string): string {
  * 自定义区间日期对话框：两个自定义 DatePicker（YYYY-MM-DD）+ 应用/取消。
  * 非法（任一为空或起始>结束）时点应用显示红字提示、不关弹窗不发请求；
  * 取消/遮罩/ESC 由 onOpenChange(false) 上抛，调用方 range 不变即回退前一 tab。
- * 重开时用上次已应用区间回填（切走再切回不重弹窗，但重开保留上一次选择）。
+ * 重开时回填 `initial`（调用方传入当前展示区间，而非仅上次应用的自定义区间）。
  */
 export function CustomRangeDialog({
   open,
@@ -373,7 +373,7 @@ export function CustomRangeDialog({
   // 区间不可延伸到未来（未来日零填充会稀释均值、误导零消耗统计）
   const todayCst = cstDateString(0)
 
-  // 每次打开时回填上次已应用区间（关闭不清，避免应用前的输入在轮询重渲染间丢失）
+  // 每次打开时回填调用方传入的当前区间（关闭不清，避免应用前的输入在轮询重渲染间丢失）
   const [wasOpen, setWasOpen] = useState(false)
   if (open && !wasOpen) {
     setWasOpen(true)

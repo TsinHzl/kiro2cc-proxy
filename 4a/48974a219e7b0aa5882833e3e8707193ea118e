@@ -1,0 +1,23 @@
+CLAUDE.md
+  0e5cc617fb03f1ec 25,29,34,36,46,57,65,98-101,107,121,124,136,141-142,146,150-151,157-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4a48974a219e7b0aa5882833e3e8707193ea118e",
+  "prompts": {
+    "0e5cc617fb03f1ec": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e0a9e6e-7b1b-4855-ac47-0172fe5cca29",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 26,
+      "total_deletions": 20,
+      "accepted_lines": 22,
+      "overriden_lines": 0
+    }
+  }
+}

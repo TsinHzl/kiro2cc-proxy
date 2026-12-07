@@ -151,9 +151,11 @@ export function ModelListPage() {
   const [query, setQuery] = useState('')
 
   const models = data?.data ?? []
-  const allRange = rateRange(models)
+  // auto 为本代理的智能路由伪模型（owned_by=kiro），非上游真实模型，一律不计入统计
+  const realModels = models.filter((m) => m.id !== AUTO_MODEL_ID)
+  const allRange = rateRange(realModels)
   const maxRate = allRange?.max ?? 0
-  const syncedCount = models.filter((m) => m.rate_multiplier != null).length
+  const syncedCount = realModels.filter((m) => m.rate_multiplier != null).length
   // 家族统计走品牌口径（Claude 5.x/4.x/3.x 同属 Claude 一族），auto 不计入
   const familyGroups = groupByFamilyWith(models, familyBrand).filter((g) => g.name !== FAMILY_AUTO)
   // auto 为本代理的智能路由伪模型（owned_by=kiro），非真实上游提供方，不计入
@@ -162,7 +164,7 @@ export function ModelListPage() {
       .filter((m) => m.id !== AUTO_MODEL_ID && m.owned_by !== '' && m.owned_by !== 'unknown')
       .map((m) => m.owned_by)
   ).size
-  const outputs = models.map((m) => m.max_tokens)
+  const outputs = realModels.map((m) => m.max_tokens)
 
   const q = query.trim().toLowerCase()
   const filtered = models.filter(
@@ -226,7 +228,7 @@ export function ModelListPage() {
 
       <MetricsBar>
         <Metric label={t('models.metricTotalLabel')} icon={<Boxes />}>
-          <MetricValue value={String(models.length)} unit={t('models.unitModels')} />
+          <MetricValue value={String(realModels.length)} unit={t('models.unitModels')} />
           <MetricFoot className="truncate">
             <span>{t('models.metricProviders', { n: providerCount })}</span>
             {outputs.length > 0 && (
@@ -267,7 +269,10 @@ export function ModelListPage() {
         </Metric>
 
         <Metric label={t('models.metricRateCoverageLabel')} icon={<CheckCircle2 />}>
-          <MetricValue value={String(syncedCount)} unit={t('models.metricRateOfTotal', { total: models.length })} />
+          <MetricValue
+            value={String(syncedCount)}
+            unit={t('models.metricRateOfTotal', { total: realModels.length })}
+          />
           <MetricFoot className="truncate">
             <span>
               {t(
@@ -288,11 +293,11 @@ export function ModelListPage() {
             {allRange ? (
               <>
                 <span className="truncate">
-                  {t('models.metricRateLowest', { name: rateModelName(models, allRange.min) })}
+                  {t('models.metricRateLowest', { name: rateModelName(realModels, allRange.min) })}
                 </span>
                 <FootSep />
                 <span className="truncate">
-                  {t('models.metricRateHighest', { name: rateModelName(models, allRange.max) })}
+                  {t('models.metricRateHighest', { name: rateModelName(realModels, allRange.max) })}
                 </span>
               </>
             ) : (
@@ -511,7 +516,10 @@ export function ModelListPage() {
           <span>{t('models.footPricingNote')}</span>
           <span className="ml-auto">
             {/* 家族数与顶部指标卡同口径（familyBrand 品牌分组、auto 不计入），避免同一页出现两个不同的数 */}
-            {t('models.footTotals', { models: filtered.length, families: familyGroups.length })}
+            {t('models.footTotals', {
+              models: filtered.filter((m) => m.id !== AUTO_MODEL_ID).length,
+              families: familyGroups.length,
+            })}
           </span>
         </div>
       </section>

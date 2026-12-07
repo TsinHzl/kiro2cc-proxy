@@ -38,7 +38,19 @@ export function ModelsDialog({ credentialId, open, onOpenChange }: ModelsDialogP
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg sm:pr-4">
         <DialogHeader>
-          <DialogTitle>{total == null ? title : `${title} · ${total}`}</DialogTitle>
+          {/* 数量用带单位的徽章而非裸数字（裸数字易被读成版本号/页码）；
+              pr-7 给右上角绝对定位的关闭按钮留出宽度 */}
+          <DialogTitle className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pr-7">
+            {title}
+            {total != null && (
+              <span
+                title={t('credentials.modelCountTooltip')}
+                className="flex-none whitespace-nowrap rounded-[4px] bg-surface-3/80 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.02em] text-ink-2"
+              >
+                {t('credentials.modelCountBadge', { count: total })}
+              </span>
+            )}
+          </DialogTitle>
         </DialogHeader>
 
         {isLoading && (

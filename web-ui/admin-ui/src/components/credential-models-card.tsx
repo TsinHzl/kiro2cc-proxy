@@ -24,7 +24,20 @@ export function CredentialModelsCard({ credentialId, enabled }: CredentialModels
   return (
     <div className="space-y-2.5 rounded-lg border border-transparent bg-surface-2 p-3 px-3.5">
       <CardHeader
-        label={total == null ? title : `${title} · ${total}`}
+        label={
+          <span className="flex items-center gap-2">
+            {title}
+            {/* 数量用带单位的徽章而非裸数字，与账号行模型数徽标同款 */}
+            {total != null && (
+              <span
+                title={t('credentials.modelCountTooltip')}
+                className="flex-none whitespace-nowrap rounded-[4px] bg-surface-3/80 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.02em] text-ink-2"
+              >
+                {t('credentials.modelCountBadge', { count: total })}
+              </span>
+            )}
+          </span>
+        }
         icon={
           <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />

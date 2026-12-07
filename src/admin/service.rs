@@ -158,7 +158,8 @@ impl AdminService {
     async fn refresh_model_count(&self, id: u64) -> Option<u32> {
         match self.token_manager.list_available_models_for(id).await {
             Ok(resp) => {
-                let count = resp.models.len() as u32;
+                // auto 是本代理的智能路由伪模型（owned_by=kiro），非上游真实模型，不计入数量
+                let count = resp.models.iter().filter(|m| m.model_id != "auto").count() as u32;
                 self.model_count_cache
                     .lock()
                     .insert(id, (Utc::now().timestamp() as f64, count));

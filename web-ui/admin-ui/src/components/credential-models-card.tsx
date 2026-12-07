@@ -4,7 +4,7 @@ import { ModalityIcons } from '@/components/modality-icons'
 import { CardHeader } from '@/components/ui/card-header'
 import { useCredentialModels } from '@/hooks/use-credentials'
 import { parseError } from '@/lib/utils'
-import { familyLabel, formatRate, formatRateRange, groupByFamily, rateRange } from '@/lib/model-family'
+import { AUTO_MODEL_ID, familyLabel, formatRate, formatRateRange, groupByFamily, rateRange } from '@/lib/model-family'
 
 interface CredentialModelsCardProps {
   credentialId: number | null
@@ -16,8 +16,9 @@ export function CredentialModelsCard({ credentialId, enabled }: CredentialModels
   const { t } = useTranslation()
   const { data, isLoading, error } = useCredentialModels(enabled ? credentialId : null)
   const groups = data ? groupByFamily(data.data) : []
-  // 模型总数展示在卡片标题后；加载中或失败时 data 为空，不显示数字
-  const total = data?.data.length
+  // 模型总数展示在卡片标题后；auto 是本代理的智能路由伪模型，非上游真实模型，不计入
+  // 加载中或失败时 data 为空，不显示数字
+  const total = data?.data.filter((m) => m.id !== AUTO_MODEL_ID).length
   const title = t('credentials.modelsSectionTitle')
 
   return (

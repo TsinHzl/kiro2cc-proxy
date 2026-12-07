@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
-import { Download, RefreshCw } from 'lucide-react'
+import { Download, RefreshCw, Trash2 } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { useDumpFiles } from '@/hooks/use-credentials'
+import { useClearDumpFiles, useDumpFiles } from '@/hooks/use-credentials'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import type { DumpFileMeta } from '@/types/api'
 import { extractErrorMessage, parseError } from '@/lib/utils'
 import { formatDateTime } from '@/lib/locale'
@@ -20,9 +21,9 @@ import { CELL, TH_BASE } from '@/components/table-kit'
 
 /** 单文件下载超时：单个 dump 文件约 170 KB，30s 足以覆盖慢链路 */
 const FILE_TIMEOUT_MS = 30_000
-/** 归档下载超时：生产上限 128 MiB，慢链路留足时间 */
-const ARCHIVE_TIMEOUT_MS = 180_000
-/** 对象 URL 延迟释放时长：click 后浏览器才异步读取 blob，过大归档（128 MiB）立即撤销会中断下载 */
+/** 归档下载超时：生产上限 256 MiB，慢链路留足时间 */
+const ARCHIVE_TIMEOUT_MS = 300_000
+/** 对象 URL 延迟释放时长：click 后浏览器才异步读取 blob，过大归档（256 MiB）立即撤销会中断下载 */
 const OBJECT_URL_RELEASE_MS = 60_000
 
 /** 字节 → 人类可读（1 位小数，逐级降档至 GB） */
@@ -117,6 +118,7 @@ interface DumpFilesDialogProps {
 export function DumpFilesDialog({ open, onOpenChange }: DumpFilesDialogProps) {
   const { t } = useTranslation()
   const { data, isLoading, error, refetch } = useDumpFiles(open)
+  const clearMutation = useClearDumpFiles()
   const [busyName, setBusyName] = useState<string | null>(null)
   const [archiving, setArchiving] = useState(false)
 
@@ -133,7 +135,7 @@ export function DumpFilesDialog({ open, onOpenChange }: DumpFilesDialogProps) {
 
   // 截断提示阈值取自响应，前后端不同步时不会误报（不在前端硬编码上限）
   const truncated = !!data && data.totalBytes > data.maxArchiveBytes
-  const busy = busyName !== null || archiving
+  const busy = busyName !== null || archiving || clearMutation.isPending
 
   /** 404 属常见竞态（列表展示后被滚动清理）：单独提示并刷新列表，不自动重试 */
   const reportFailure = (e: unknown, goneKey: string) => {
@@ -174,6 +176,18 @@ export function DumpFilesDialog({ open, onOpenChange }: DumpFilesDialogProps) {
       reportFailure(e, 'dumpFiles.archiveGoneHint')
     } finally {
       setArchiving(false)
+    }
+  }
+
+  const handleClear = async () => {
+    if (busy) return
+    if (!(await confirmDialog(t('dumpFiles.clearConfirm')))) return
+    try {
+      const res = await clearMutation.mutateAsync()
+      toast.success(t('dumpFiles.clearSuccess', { count: res.deleted }))
+    } catch (e) {
+      toast.error(extractErrorMessage(e))
+      void refetch()
     }
   }
 
@@ -265,29 +279,41 @@ export function DumpFilesDialog({ open, onOpenChange }: DumpFilesDialogProps) {
         </div>
 
         {data && files.length > 0 && (
-          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t-[0.5px] border-hairline bg-surface-2 px-[22px] py-3">
-            <span className="text-[11.5px] text-ink-3">
-              {t('dumpFiles.footSummary', {
-                count: files.length,
-                total: formatBytes(data.totalBytes),
-                max: data.maxFiles,
-              })}
-            </span>
-            <span className={`text-[11.5px] ${truncated ? 'text-danger' : 'text-ink-3'}`}>
-              {truncated
-                ? t('dumpFiles.truncatedHint', { limit: formatBytes(data.maxArchiveBytes) })
-                : t('dumpFiles.archiveLimitHint', { limit: formatBytes(data.maxArchiveBytes) })}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              className="ml-auto"
-              disabled={busy}
-              onClick={() => void handleDownloadArchive()}
-            >
-              <Download aria-hidden="true" />
-              {archiving ? t('dumpFiles.archiving') : t('dumpFiles.downloadArchive')}
-            </Button>
+          <div className="flex shrink-0 flex-col gap-3 border-t-[0.5px] border-hairline bg-surface-2 px-[22px] py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <div className="flex min-w-0 flex-col gap-0.5 leading-[1.45]">
+              <span className="text-[11.5px] font-medium text-ink-2">
+                {t('dumpFiles.footSummary', {
+                  count: files.length,
+                  total: formatBytes(data.totalBytes),
+                  max: data.maxFiles,
+                })}
+              </span>
+              <span className={`text-[11.5px] ${truncated ? 'text-danger' : 'text-ink-3'}`}>
+                {truncated
+                  ? t('dumpFiles.truncatedHint', { limit: formatBytes(data.maxArchiveBytes) })
+                  : t('dumpFiles.archiveLimitHint', { limit: formatBytes(data.maxArchiveBytes) })}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={busy}
+                onClick={() => void handleClear()}
+              >
+                <Trash2 aria-hidden="true" />
+                {clearMutation.isPending ? t('dumpFiles.clearing') : t('dumpFiles.clearAll')}
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                disabled={busy}
+                onClick={() => void handleDownloadArchive()}
+              >
+                <Download aria-hidden="true" />
+                {archiving ? t('dumpFiles.archiving') : t('dumpFiles.downloadArchive')}
+              </Button>
+            </div>
           </div>
         )}
       </DialogContent>

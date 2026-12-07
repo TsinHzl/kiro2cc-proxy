@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, PanelLeft, Pencil, Pin, PinOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { readStoredChatSidebarOpen, writeStoredChatSidebarOpen } from '@/components/dashboard/panel-constants'
+import { readStoredChatSidebarOpen, SIDEBAR_MOTION_BASE, writeStoredChatSidebarOpen } from '@/components/dashboard/panel-constants'
 import { PageHead } from '@/components/page-head'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -192,8 +192,8 @@ export function PlaygroundPage() {
         <div
           aria-hidden
           onClick={() => setSidebarOpen(false)}
-          className={`absolute inset-0 z-10 bg-black/30 transition-opacity duration-300 motion-reduce:transition-none md:hidden ${
-            sidebarOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
+          className={`absolute inset-0 z-10 bg-black/30 transition-[opacity,visibility] ${SIDEBAR_MOTION_BASE} md:hidden ${
+            sidebarOpen ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0'
           }`}
         />
         {/*
@@ -202,7 +202,7 @@ export function PlaygroundPage() {
           收起后既不可见也不会被 Tab 聚焦到。
         */}
         <div
-          className={`shrink-0 overflow-hidden transition-[width,transform,visibility] duration-300 ease-out motion-reduce:transition-none max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-20 max-md:w-64 ${
+          className={`shrink-0 overflow-hidden transition-[width,transform,visibility] ${SIDEBAR_MOTION_BASE} max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-20 max-md:w-64 ${
             sidebarOpen
               ? 'visible md:w-56 max-md:shadow-panel'
               : 'invisible md:w-0 max-md:-translate-x-full'
@@ -213,6 +213,9 @@ export function PlaygroundPage() {
             isLoading={sessionsLoading}
             activeId={activeId}
             locked={isGenerating}
+            className={`md:transition-[opacity,transform] ${SIDEBAR_MOTION_BASE} ${
+              sidebarOpen ? 'md:translate-x-0 md:opacity-100' : 'md:-translate-x-3 md:opacity-0'
+            }`}
             onNew={handleNew}
             onSelect={handleSelect}
             onTogglePin={handleTogglePin}

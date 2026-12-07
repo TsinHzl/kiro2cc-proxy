@@ -76,6 +76,8 @@ pub struct CredentialStatusItem {
     pub proxy_url: Option<String>,
     /// 账号级 thinking adaptive 注入开关（前端按钮显示当前状态）
     pub thinking_adaptive: bool,
+    /// 账号级每分钟请求上限（0 = 不限）
+    pub max_rpm: u32,
     /// 账号级按套餐百分比保留底线（可选，范围 (0, 100)）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reserve_percent: Option<f64>,
@@ -223,6 +225,7 @@ mod tests {
             has_proxy: false,
             proxy_url: None,
             thinking_adaptive: true,
+            max_rpm: 0,
             reserve_percent: None,
             reserve_credits: None,
             health_status: crate::kiro::token_manager::HealthStatus::Healthy,
@@ -244,14 +247,14 @@ mod tests {
             }],
             total_bytes: 1024,
             max_files: 200,
-            max_archive_bytes: 128 * 1024 * 1024,
+            max_archive_bytes: 256 * 1024 * 1024,
         };
 
         let json = serde_json::to_value(&resp).unwrap();
 
         assert_eq!(json["totalBytes"], 1024);
         assert_eq!(json["maxFiles"], 200);
-        assert_eq!(json["maxArchiveBytes"], 128 * 1024 * 1024);
+        assert_eq!(json["maxArchiveBytes"], 256 * 1024 * 1024);
         // 嵌套的 DumpFileMeta 同样为 camelCase
         assert_eq!(json["files"][0]["name"], "body-1700000000000.json");
         assert_eq!(json["files"][0]["sizeBytes"], 1024);
@@ -431,6 +434,9 @@ pub struct UpdateCredentialRequest {
 
     /// 账号级 thinking adaptive 注入开关（可选，None 表示不更新该字段）
     pub thinking_adaptive: Option<bool>,
+
+    /// 账号级每分钟请求上限（可选，0 = 不限，热生效）
+    pub max_rpm: Option<u32>,
 
     /// 账号级按套餐百分比保留底线（缺省 = 不修改；`null` = 清除；正数 `(0, 100)` = 设置）
     #[serde(default, deserialize_with = "deserialize_double_option_f64")]
@@ -703,6 +709,14 @@ pub struct DumpFilesResponse {
     pub max_archive_bytes: u64,
 }
 
+/// 清空 dump 落盘文件响应
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DumpClearResponse {
+    /// 实际删除的文件个数
+    pub deleted: usize,
+}
+
 /// DEBUG 日志开关查询响应
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -719,12 +733,10 @@ pub struct SetDebugLogsRequest {
     pub enabled: bool,
 }
 
-/// 运行时配置（maxRpm / port / proxyUrl / writeChunkingMaxLines）查询响应
+/// 运行时配置（port / proxyUrl / writeChunkingMaxLines）查询响应
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeConfigResponse {
-    /// 每账号 RPM 上限（运行时当前值，0 = 不限，热生效）
-    pub max_rpm_per_credential: u32,
     /// 监听端口（config.json 持久化值，重启后生效）
     pub port: u16,
     /// 上游代理地址（config.json 持久化值，重启后生效；空表示未配置）
@@ -737,8 +749,6 @@ pub struct RuntimeConfigResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetRuntimeConfigRequest {
-    /// 每账号 RPM 上限（0 = 不限，热生效）
-    pub max_rpm_per_credential: Option<u32>,
     /// 监听端口（1–65535，重启后生效）
     pub port: Option<u16>,
     /// 上游代理地址（空串/None = 清除；支持 http/https/socks5，重启后生效）
@@ -927,6 +937,8 @@ pub struct AdminModelItem {
     pub description: Option<String>,
     /// 上游声明的输入模态（`TEXT` / `IMAGE`）；上游未返回或回退静态表时为空数组
     pub input_types: Vec<String>,
+    /// 公开定价（美元 / 百万 tokens）；仅用于页面展示，不参与计费，智能路由伪模型为 None
+    pub pricing: Option<super::model_pricing::ModelPricing>,
 }
 
 /// 支持模型列表响应

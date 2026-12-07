@@ -651,15 +651,13 @@ fn persist_debug_logs(config_path: &std::path::Path, enabled: bool) -> anyhow::R
     })
 }
 
-/// GET /api/admin/config/runtime
-/// 获取运行时配置（maxRpm / port / proxyUrl / writeChunkingMaxLines）
-pub async fn get_runtime_config(State(state): State<AdminState>) -> impl IntoResponse {
-    let max_rpm = state.service.max_rpm_per_credential();
-
-    // port / proxyUrl 无运行时热值概念，读取 config.json 持久化值；
-    // 文件缺失或字段缺失时回退默认值（与 Config serde default 一致）
+/// 读取 config.json 持久化的 port / proxyUrl
+///
+/// 这两项无运行时热值概念；文件缺失、解析失败或字段缺失时回退默认值
+/// （port → 8080，proxyUrl → None，与 Config serde default 一致）。
+fn read_persisted_port_and_proxy(config_path: Option<&std::path::Path>) -> (u16, Option<String>) {
     let (mut port, mut proxy_url) = (0u16, None);
-    if let Some(ref config_path) = state.config_path
+    if let Some(config_path) = config_path
         && let Ok(content) = std::fs::read_to_string(config_path)
         && let Ok(json) = serde_json::from_str::<serde_json::Value>(&content)
     {
@@ -669,9 +667,15 @@ pub async fn get_runtime_config(State(state): State<AdminState>) -> impl IntoRes
     if port == 0 {
         port = 8080;
     }
+    (port, proxy_url)
+}
+
+/// GET /api/admin/config/runtime
+/// 获取运行时配置（port / proxyUrl / writeChunkingMaxLines）
+pub async fn get_runtime_config(State(state): State<AdminState>) -> impl IntoResponse {
+    let (port, proxy_url) = read_persisted_port_and_proxy(state.config_path.as_deref());
 
     Json(super::types::RuntimeConfigResponse {
-        max_rpm_per_credential: max_rpm,
         port,
         proxy_url,
         write_chunking_max_lines: crate::anthropic::write_chunking_max_lines(),
@@ -693,7 +697,7 @@ fn validate_proxy_url(url: &str) -> Result<(), String> {
 }
 
 /// PUT /api/admin/config/runtime
-/// 设置运行时配置：maxRpm / writeChunkingMaxLines 热切换 + 各字段写回 config.json（port/proxyUrl 重启后生效）
+/// 设置运行时配置：writeChunkingMaxLines 热切换 + 各字段写回 config.json（port/proxyUrl 重启后生效）
 pub async fn set_runtime_config(
     State(state): State<AdminState>,
     Json(payload): Json<super::types::SetRuntimeConfigRequest>,
@@ -713,20 +717,13 @@ pub async fn set_runtime_config(
     }
 
     // 持久化写回 config.json（重启后保持；persist_lock 防止与其他 PUT 并发覆盖）。
-    // maxRpm 热切换同样在锁内执行，保证内存与磁盘写入顺序一致
-    // （wait_for_rpm_gate 每次请求读取，即时生效）。
+    // writeChunkingMaxLines 热切换同样在锁内执行，保证内存与磁盘写入顺序一致。
     let _guard = state.persist_lock.lock();
-    if let Some(max_rpm) = payload.max_rpm_per_credential {
-        state.service.set_max_rpm_per_credential(max_rpm);
-    }
     if let Some(lines) = payload.write_chunking_max_lines {
         crate::anthropic::set_write_chunking_max_lines(lines);
     }
     if let Some(ref config_path) = state.config_path {
         let result = persist_config_field(config_path, |json| {
-            if let Some(max_rpm) = payload.max_rpm_per_credential {
-                json["maxRpmPerCredential"] = serde_json::json!(max_rpm);
-            }
             if let Some(lines) = payload.write_chunking_max_lines {
                 json["writeChunkingMaxLines"] = serde_json::json!(lines);
             }
@@ -753,9 +750,6 @@ pub async fn set_runtime_config(
 
     // 响应消息按字段区分生效方式
     let mut parts = Vec::new();
-    if payload.max_rpm_per_credential.is_some() {
-        parts.push("maxRpmPerCredential 已热生效");
-    }
     if payload.write_chunking_max_lines.is_some() {
         parts.push("writeChunkingMaxLines 已热生效（仅影响之后的新请求）");
     }
@@ -766,6 +760,15 @@ pub async fn set_runtime_config(
         parts.push("proxyUrl 已保存（重启后生效）");
     }
     Json(SuccessResponse::new(parts.join("，"))).into_response()
+}
+
+/// 启动迁移完成后移除 config.json 中已弃用的全局 maxRpmPerCredential
+pub fn remove_legacy_max_rpm_key(config_path: &std::path::Path) -> anyhow::Result<()> {
+    persist_config_field(config_path, |json| {
+        if let Some(map) = json.as_object_mut() {
+            map.remove("maxRpmPerCredential");
+        }
+    })
 }
 
 /// 将客户端 token 直通开关写回 config.json
@@ -846,6 +849,36 @@ fn persist_auth_keys(
             }
         }
     })
+}
+
+/// 单批次最多允许查询的 IP 数量
+const MAX_GEO_BATCH_IPS: usize = 200;
+
+/// GET /api/admin/geo/batch?ips=ip1,ip2,...
+/// 批量查询 IP 归属地
+pub async fn get_geo_batch(
+    State(state): State<AdminState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    let Some(resolver) = &state.geo_resolver else {
+        let error = super::types::AdminErrorResponse::internal_error("归属地解析未启用");
+        return (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+    };
+    let ips: Vec<&str> = params
+        .get("ips")
+        .map(|v| v.split(',').filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    if ips.len() > MAX_GEO_BATCH_IPS {
+        let error = super::types::AdminErrorResponse::invalid_request(format!(
+            "单批次最多查询 {MAX_GEO_BATCH_IPS} 个 IP"
+        ));
+        return (axum::http::StatusCode::BAD_REQUEST, Json(error)).into_response();
+    }
+    let result: std::collections::HashMap<String, Option<crate::model::geo::GeoInfo>> = ips
+        .into_iter()
+        .map(|ip| (ip.to_string(), resolver.resolve(ip)))
+        .collect();
+    Json(result).into_response()
 }
 
 #[cfg(test)]
@@ -1138,15 +1171,15 @@ mod tests {
         )
         .unwrap();
 
-        // 修改 maxRpm + port
+        // 修改 writeChunkingMaxLines + port
         persist_config_field(&path, |json| {
-            json["maxRpmPerCredential"] = serde_json::json!(16);
+            json["writeChunkingMaxLines"] = serde_json::json!(16);
             json["port"] = serde_json::json!(9090);
         })
         .unwrap();
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(json["maxRpmPerCredential"], serde_json::json!(16));
+        assert_eq!(json["writeChunkingMaxLines"], serde_json::json!(16));
         assert_eq!(json["port"], serde_json::json!(9090));
         // 未触及的 proxyUrl 保持不变
         assert_eq!(json["proxyUrl"], "http://127.0.0.1:10089");
@@ -1167,43 +1200,47 @@ mod tests {
     }
 
     #[test]
-    fn test_get_runtime_config_fallback_defaults() {
-        // config.json 缺失字段时 GET 的兜底逻辑与 serde default 一致：
-        // port 缺失 → 8080，proxyUrl 缺失 → None
-        let json: serde_json::Value = serde_json::from_str(r#"{"host":"127.0.0.1"}"#).unwrap();
-        let port = json["port"].as_u64().unwrap_or(8080) as u16;
-        let proxy_url = json["proxyUrl"].as_str().map(str::to_string);
-        assert_eq!(port, 8080);
-        assert_eq!(proxy_url, None);
-    }
-}
+    fn test_remove_legacy_max_rpm_key_keeps_other_fields() {
+        let dir = temp_config_dir("legacy-rpm");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"maxRpmPerCredential":16,"port":9090}"#).unwrap();
 
-/// 单批次最多允许查询的 IP 数量
-const MAX_GEO_BATCH_IPS: usize = 200;
+        remove_legacy_max_rpm_key(&path).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(json.get("maxRpmPerCredential").is_none());
+        assert_eq!(json["port"], serde_json::json!(9090));
 
-/// GET /api/admin/geo/batch?ips=ip1,ip2,...
-/// 批量查询 IP 归属地
-pub async fn get_geo_batch(
-    State(state): State<AdminState>,
-    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
-) -> impl IntoResponse {
-    let Some(resolver) = &state.geo_resolver else {
-        let error = super::types::AdminErrorResponse::internal_error("归属地解析未启用");
-        return (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
-    };
-    let ips: Vec<&str> = params
-        .get("ips")
-        .map(|v| v.split(',').filter(|s| !s.is_empty()).collect())
-        .unwrap_or_default();
-    if ips.len() > MAX_GEO_BATCH_IPS {
-        let error = super::types::AdminErrorResponse::invalid_request(format!(
-            "单批次最多查询 {MAX_GEO_BATCH_IPS} 个 IP"
-        ));
-        return (axum::http::StatusCode::BAD_REQUEST, Json(error)).into_response();
+        std::fs::remove_dir_all(&dir).ok();
     }
-    let result: std::collections::HashMap<String, Option<crate::model::geo::GeoInfo>> = ips
-        .into_iter()
-        .map(|ip| (ip.to_string(), resolver.resolve(ip)))
-        .collect();
-    Json(result).into_response()
+
+    #[test]
+    fn test_read_persisted_port_and_proxy_fallback_defaults() {
+        let dir = temp_config_dir("runtime-fallback");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+
+        // 字段缺失：port → 8080，proxyUrl → None
+        std::fs::write(&path, r#"{"host":"127.0.0.1"}"#).unwrap();
+        assert_eq!(read_persisted_port_and_proxy(Some(&path)), (8080, None));
+
+        // port 为 0 视为未配置
+        std::fs::write(&path, r#"{"port":0}"#).unwrap();
+        assert_eq!(read_persisted_port_and_proxy(Some(&path)), (8080, None));
+
+        // 字段齐全：原样返回
+        std::fs::write(&path, r#"{"port":9090,"proxyUrl":"http://127.0.0.1:7890"}"#).unwrap();
+        assert_eq!(
+            read_persisted_port_and_proxy(Some(&path)),
+            (9090, Some("http://127.0.0.1:7890".to_string()))
+        );
+
+        // JSON 损坏 / 文件不存在 / 未配置路径：均回退默认值
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(read_persisted_port_and_proxy(Some(&path)), (8080, None));
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(read_persisted_port_and_proxy(Some(&path)), (8080, None));
+        assert_eq!(read_persisted_port_and_proxy(None), (8080, None));
+    }
 }

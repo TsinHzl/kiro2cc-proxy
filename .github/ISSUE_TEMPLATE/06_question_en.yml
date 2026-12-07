@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Check the [README](https://github.com/TsinHzl/kiro2cc-proxy/blob/master/README.en.md) and `docs/` first — many common questions are answered there.
-        For deployment issues, also see `docs/troubleshooting/`.
+        For deployment issues, also see `docs/troubleshooting/` and `docs/部署指南_*.md`.
 
   - type: checkboxes
     id: prechecks

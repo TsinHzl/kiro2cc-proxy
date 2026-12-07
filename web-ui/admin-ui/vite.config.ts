@@ -35,6 +35,12 @@ export default defineConfig({
           if (id.includes('/src/components/docs/')) {
             return 'app-docs'
           }
+          // 高亮模块与其依赖 highlight.js 合并为独立懒加载块：
+          // 若只把 node_modules 拆出，highlight.ts 留在 app-playground 内会静态引入它，
+          // 导致高亮库仍随对话页首屏加载。两者同块后整块只在出现代码块时按需拉取
+          if (id.includes('/node_modules/highlight.js/') || id.includes('/playground/highlight.ts')) {
+            return 'app-highlight'
+          }
           if (id.includes('/src/components/playground/')) {
             return 'app-playground'
           }

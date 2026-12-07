@@ -17,13 +17,17 @@ pub(crate) mod tests {
     async fn test_add_credential_reject_duplicate_refresh_token() {
         let config = Config::default();
 
-        let mut existing = KiroCredentials::default();
-        existing.refresh_token = Some("a".repeat(150));
+        let existing = KiroCredentials {
+            refresh_token: Some("a".repeat(150)),
+            ..Default::default()
+        };
 
         let manager = MultiTokenManager::new(config, vec![existing], None, None, false).unwrap();
 
-        let mut duplicate = KiroCredentials::default();
-        duplicate.refresh_token = Some("a".repeat(150));
+        let duplicate = KiroCredentials {
+            refresh_token: Some("a".repeat(150)),
+            ..Default::default()
+        };
 
         let result = manager.add_credential(duplicate).await;
         assert!(result.is_err());
@@ -69,13 +73,17 @@ pub(crate) mod tests {
         let body = r#"{"access_token":"new-access-token","expires_in":3600}"#;
         let endpoint = spawn_single_response_server(200, body).await;
 
-        let mut cred1 = KiroCredentials::default();
-        cred1.id = Some(1);
-        cred1.refresh_token = Some("a".repeat(150));
+        let cred1 = KiroCredentials {
+            id: Some(1),
+            refresh_token: Some("a".repeat(150)),
+            ..Default::default()
+        };
 
-        let mut cred2 = KiroCredentials::default();
-        cred2.id = Some(2);
-        cred2.refresh_token = Some("b".repeat(150));
+        let cred2 = KiroCredentials {
+            id: Some(2),
+            refresh_token: Some("b".repeat(150)),
+            ..Default::default()
+        };
 
         let config = Config::default();
         let manager =
@@ -109,13 +117,17 @@ pub(crate) mod tests {
         let dir_guard = TempDirGuard::new(&format!("k2cc_id_reuse_restart_{}", std::process::id()));
         let cred_path = dir_guard.path().join("credentials.json");
 
-        let mut cred1 = KiroCredentials::default();
-        cred1.id = Some(1);
-        cred1.refresh_token = Some("a".repeat(150));
+        let cred1 = KiroCredentials {
+            id: Some(1),
+            refresh_token: Some("a".repeat(150)),
+            ..Default::default()
+        };
 
-        let mut cred2 = KiroCredentials::default();
-        cred2.id = Some(2);
-        cred2.refresh_token = Some("b".repeat(150));
+        let cred2 = KiroCredentials {
+            id: Some(2),
+            refresh_token: Some("b".repeat(150)),
+            ..Default::default()
+        };
 
         let config = Config::default();
         let manager = MultiTokenManager::new(
@@ -279,12 +291,14 @@ pub(crate) mod tests {
         let dir_guard = TempDirGuard::new(&format!("k2cc_fill_arn_load_{}", std::process::id()));
         let cred_path = dir_guard.path().join("credentials.json");
 
-        let mut cred = KiroCredentials::default();
-        cred.id = Some(14);
-        cred.auth_method = Some("idc".to_string());
-        cred.client_id = Some("client-id".to_string());
-        cred.client_secret = Some("client-secret".to_string());
-        cred.refresh_token = Some("r".repeat(150));
+        let cred = KiroCredentials {
+            id: Some(14),
+            auth_method: Some("idc".to_string()),
+            client_id: Some("client-id".to_string()),
+            client_secret: Some("client-secret".to_string()),
+            refresh_token: Some("r".repeat(150)),
+            ..Default::default()
+        };
 
         let config = Config::default();
         let manager =
@@ -319,11 +333,13 @@ pub(crate) mod tests {
         let body = r#"{"access_token":"new-access-token","expires_in":3600}"#;
         let endpoint = spawn_single_response_server(200, body).await;
 
-        let mut cred = KiroCredentials::default();
-        cred.auth_method = Some("external_idp".to_string());
-        cred.refresh_token = Some("c".repeat(150));
-        cred.client_id = Some("client-id".to_string());
-        cred.token_endpoint = Some(endpoint);
+        let cred = KiroCredentials {
+            auth_method: Some("external_idp".to_string()),
+            refresh_token: Some("c".repeat(150)),
+            client_id: Some("client-id".to_string()),
+            token_endpoint: Some(endpoint),
+            ..Default::default()
+        };
 
         let config = Config::default();
         let manager = MultiTokenManager::new(config, vec![], None, None, false).unwrap();

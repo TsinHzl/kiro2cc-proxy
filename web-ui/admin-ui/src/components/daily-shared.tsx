@@ -189,9 +189,6 @@ export function UsageFilterSelects({
   )
 }
 
-/** Token 展示：不小于 100 万时改用紧凑缩写，避免窄列溢出 */
-const tokenText = (n: number) => (n >= 1e6 ? formatCompactToken(n) : formatTokenCount(n))
-
 /** Credits 展示：不小于 1 万时用紧凑缩写，避免窄格内长整数溢出（与账号详情页 creditsText 同口径） */
 const creditsText = (n: number) => (n >= 1e4 ? formatCompactToken(n) : n.toFixed(4))
 
@@ -235,10 +232,24 @@ export function UsageMetricsBar({
         cost: sum.cost + day.totalCost,
         credits: sum.credits + day.totalCredits,
         tokens: sum.tokens + day.totalInputTokens + day.totalOutputTokens,
+        inputTokens: sum.inputTokens + day.totalInputTokens,
+        outputTokens: sum.outputTokens + day.totalOutputTokens,
       }),
-      { requests: 0, cost: 0, credits: 0, tokens: 0 },
+      { requests: 0, cost: 0, credits: 0, tokens: 0, inputTokens: 0, outputTokens: 0 },
     )
   const hasDaily = daily !== undefined
+  const tokenHint = hasDaily
+    ? t('dailyStats.totalTokensHint', {
+        input: formatCompactToken(totals.inputTokens),
+        output: formatCompactToken(totals.outputTokens),
+      })
+    : '—'
+  const tokenHintExact = hasDaily
+    ? t('dailyStats.totalTokensHint', {
+        input: formatTokenCount(totals.inputTokens),
+        output: formatTokenCount(totals.outputTokens),
+      })
+    : '—'
   const avgCredits = totals.requests > 0 ? totals.credits / totals.requests : 0
   const note = isDailyError
     ? t(hasDaily ? 'dailyStats.totalsRefreshFailed' : 'common.loadFailed')
@@ -262,9 +273,9 @@ export function UsageMetricsBar({
           </MetricFoot>
         </Metric>
         <Metric label={t('dailyStats.metricTotalTokensLabel')} icon={<Cpu />}>
-          <MetricValue value={hasDaily ? tokenText(totals.tokens) : '—'} />
+          <MetricValue value={hasDaily ? formatCompactToken(totals.tokens) : '—'} />
           <MetricFoot className="min-w-0">
-            <FootText title={t('dailyStats.totalTokensHint')}>{t('dailyStats.totalTokensHint')}</FootText>
+            <FootText title={tokenHintExact}>{tokenHint}</FootText>
           </MetricFoot>
         </Metric>
         <Metric label={t('dailyStats.metricTotalCreditsLabel')} icon={<Coins />}>
@@ -340,7 +351,7 @@ export function weekdayLabel(date: string): string {
  * 自定义区间日期对话框：两个自定义 DatePicker（YYYY-MM-DD）+ 应用/取消。
  * 非法（任一为空或起始>结束）时点应用显示红字提示、不关弹窗不发请求；
  * 取消/遮罩/ESC 由 onOpenChange(false) 上抛，调用方 range 不变即回退前一 tab。
- * 重开时用上次已应用区间回填（切走再切回不重弹窗，但重开保留上一次选择）。
+ * 重开时回填 `initial`（调用方传入当前展示区间，而非仅上次应用的自定义区间）。
  */
 export function CustomRangeDialog({
   open,
@@ -362,7 +373,7 @@ export function CustomRangeDialog({
   // 区间不可延伸到未来（未来日零填充会稀释均值、误导零消耗统计）
   const todayCst = cstDateString(0)
 
-  // 每次打开时回填上次已应用区间（关闭不清，避免应用前的输入在轮询重渲染间丢失）
+  // 仅在打开边沿用 initial 回填；打开期间轮询重渲染不改写输入，关闭后再打开按新 initial 重置
   const [wasOpen, setWasOpen] = useState(false)
   if (open && !wasOpen) {
     setWasOpen(true)

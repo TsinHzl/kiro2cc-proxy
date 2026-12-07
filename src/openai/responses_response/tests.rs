@@ -10,6 +10,8 @@ use super::nonstream::*;
 use super::stream::*;
 
 #[cfg(test)]
+// 内层模块依赖外层的 glob 导入与同名函数遮蔽（见下方 convert_non_stream），不能直接展平
+#[allow(clippy::module_inception)]
 mod tests {
     use super::*;
 

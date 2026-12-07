@@ -23,7 +23,10 @@ use super::{
         clear_chat_sessions, create_chat_session, delete_chat_session, get_chat_session,
         list_chat_sessions, update_chat_session,
     },
-    dump_handler::{download_dump_archive, download_dump_file, list_dump_files_handler},
+    dump_handler::{
+        clear_dump_files_handler, download_dump_archive, download_dump_file,
+        list_dump_files_handler,
+    },
     handlers::{
         add_credential, delete_credential, export_credentials, get_all_credentials, get_auth_keys,
         get_cli_protocol, get_client_token_passthrough, get_credential_balance, get_debug_logs,
@@ -172,8 +175,11 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route("/usage/by-model", get(get_usage_by_model))
         .route("/usage/records/download", get(download_usage_records))
         .route("/geo/batch", get(get_geo_batch))
-        // dump 落盘文件的浏览与下载（列表 / 单文件 / 全量 ZIP）
-        .route("/dump-kiro-body/files", get(list_dump_files_handler))
+        // dump 落盘文件的浏览、下载与清空（列表 / 单文件 / 全量 ZIP / 清空）
+        .route(
+            "/dump-kiro-body/files",
+            get(list_dump_files_handler).delete(clear_dump_files_handler),
+        )
         .route("/dump-kiro-body/files/{name}", get(download_dump_file))
         .route("/dump-kiro-body/archive", get(download_dump_archive))
         .route(

@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! Kiro 请求体落盘（dump）文件的浏览与下载 handler。
 //!
-//! 三个端点均挂载在 `create_admin_router` 的 protected 子路由下，
+//! 以下端点均挂载在 `create_admin_router` 的 protected 子路由下，
 //! 由 `admin_auth_middleware` 统一鉴权，故此处不再重复校验 admin key。
 //!
 //! - `GET /api/admin/dump-kiro-body/files`          列表
 //! - `GET /api/admin/dump-kiro-body/files/{name}`   单文件下载
 //! - `GET /api/admin/dump-kiro-body/archive`        全量打包（STORED ZIP，流式）
+//! - `DELETE /api/admin/dump-kiro-body/files`       清空全部落盘文件
 
 use axum::{
     body::Body,
@@ -17,7 +18,7 @@ use axum::{
 use futures::{StreamExt, stream};
 use std::path::{Path as FsPath, PathBuf};
 
-use super::types::DumpFilesResponse;
+use super::types::{DumpClearResponse, DumpFilesResponse};
 use super::zip::{self, CentralEntry};
 use crate::common::dump::{self, DUMP_DIR, MAX_ARCHIVE_BYTES, MAX_DUMP_FILES};
 
@@ -160,6 +161,24 @@ fn file_attachment_response(name: &str, bytes: Vec<u8>) -> Response {
 /// 「当前文件字节 + 中央目录元数据」，不累积已发送文件的数据字节。
 pub async fn download_dump_archive() -> Response {
     archive_response(PathBuf::from(DUMP_DIR), list_dump_files_blocking().await)
+}
+
+/// DELETE /api/admin/dump-kiro-body/files
+///
+/// 清空 dump 目录内全部符合命名规则的文件，返回删除个数。
+/// 目录不存在视为已清空（`deleted: 0`）；任一文件删除失败 → 500（错误详情只写日志）。
+pub async fn clear_dump_files_handler() -> Response {
+    match tokio::task::spawn_blocking(dump::clear_dump_files).await {
+        Ok(Ok(deleted)) => axum::Json(DumpClearResponse { deleted }).into_response(),
+        Ok(Err(e)) => {
+            tracing::warn!("[BODY-DUMP] 清空落盘文件失败: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        Err(e) => {
+            tracing::warn!("[BODY-DUMP] 清空任务失败: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 /// 由 dump 目录与文件清单构造归档响应

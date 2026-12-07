@@ -16,8 +16,10 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "us-west-2".to_string();
 
-        let mut credentials = KiroCredentials::default();
-        credentials.auth_region = Some("eu-west-1".to_string());
+        let credentials = KiroCredentials {
+            auth_region: Some("eu-west-1".to_string()),
+            ..Default::default()
+        };
 
         let region = credentials.effective_auth_region(&config);
         assert_eq!(region, "eu-west-1");
@@ -29,8 +31,10 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "us-west-2".to_string();
 
-        let mut credentials = KiroCredentials::default();
-        credentials.region = Some("eu-central-1".to_string());
+        let credentials = KiroCredentials {
+            region: Some("eu-central-1".to_string()),
+            ..Default::default()
+        };
 
         let region = credentials.effective_auth_region(&config);
         assert_eq!(region, "eu-central-1");
@@ -56,11 +60,15 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "ap-northeast-1".to_string();
 
-        let mut cred1 = KiroCredentials::default();
-        cred1.auth_region = Some("us-east-1".to_string());
+        let cred1 = KiroCredentials {
+            auth_region: Some("us-east-1".to_string()),
+            ..Default::default()
+        };
 
-        let mut cred2 = KiroCredentials::default();
-        cred2.region = Some("eu-west-1".to_string());
+        let cred2 = KiroCredentials {
+            region: Some("eu-west-1".to_string()),
+            ..Default::default()
+        };
 
         let cred3 = KiroCredentials::default(); // 无 region，使用 config
 
@@ -75,8 +83,10 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "us-west-2".to_string();
 
-        let mut credentials = KiroCredentials::default();
-        credentials.auth_region = Some("eu-central-1".to_string());
+        let credentials = KiroCredentials {
+            auth_region: Some("eu-central-1".to_string()),
+            ..Default::default()
+        };
 
         let region = credentials.effective_auth_region(&config);
         let refresh_url = format!("https://oidc.{}.amazonaws.com/token", region);
@@ -248,8 +258,10 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.region = "us-west-2".to_string();
 
-        let mut credentials = KiroCredentials::default();
-        credentials.auth_region = Some("ap-southeast-1".to_string());
+        let credentials = KiroCredentials {
+            auth_region: Some("ap-southeast-1".to_string()),
+            ..Default::default()
+        };
 
         let region = credentials.effective_auth_region(&config);
         let refresh_url = format!("https://prod.{}.auth.desktop.kiro.dev/refreshToken", region);

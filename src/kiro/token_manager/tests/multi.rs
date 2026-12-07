@@ -44,10 +44,14 @@ pub(crate) mod tests {
     #[test]
     fn test_multi_token_manager_new() {
         let config = Config::default();
-        let mut cred1 = KiroCredentials::default();
-        cred1.priority = 0;
-        let mut cred2 = KiroCredentials::default();
-        cred2.priority = 1;
+        let cred1 = KiroCredentials {
+            priority: 0,
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            priority: 1,
+            ..Default::default()
+        };
 
         let manager =
             MultiTokenManager::new(config, vec![cred1, cred2], None, None, false).unwrap();
@@ -69,10 +73,14 @@ pub(crate) mod tests {
     #[test]
     fn test_multi_token_manager_duplicate_ids() {
         let config = Config::default();
-        let mut cred1 = KiroCredentials::default();
-        cred1.id = Some(1);
-        let mut cred2 = KiroCredentials::default();
-        cred2.id = Some(1); // 重复 ID
+        let cred1 = KiroCredentials {
+            id: Some(1),
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            id: Some(1), // 重复 ID
+            ..Default::default()
+        };
 
         let result = MultiTokenManager::new(config, vec![cred1, cred2], None, None, false);
         assert!(result.is_err());
@@ -133,10 +141,14 @@ pub(crate) mod tests {
     #[test]
     fn test_multi_token_manager_switch_to_next() {
         let config = Config::default();
-        let mut cred1 = KiroCredentials::default();
-        cred1.refresh_token = Some("token1".to_string());
-        let mut cred2 = KiroCredentials::default();
-        cred2.refresh_token = Some("token2".to_string());
+        let cred1 = KiroCredentials {
+            refresh_token: Some("token1".to_string()),
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            refresh_token: Some("token2".to_string()),
+            ..Default::default()
+        };
 
         let manager =
             MultiTokenManager::new(config, vec![cred1, cred2], None, None, false).unwrap();
@@ -180,12 +192,16 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_multi_token_manager_acquire_context_auto_recovers_all_disabled() {
         let config = Config::default();
-        let mut cred1 = KiroCredentials::default();
-        cred1.access_token = Some("t1".to_string());
-        cred1.expires_at = Some((Utc::now() + Duration::hours(1)).to_rfc3339());
-        let mut cred2 = KiroCredentials::default();
-        cred2.access_token = Some("t2".to_string());
-        cred2.expires_at = Some((Utc::now() + Duration::hours(1)).to_rfc3339());
+        let cred1 = KiroCredentials {
+            access_token: Some("t1".to_string()),
+            expires_at: Some((Utc::now() + Duration::hours(1)).to_rfc3339()),
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            access_token: Some("t2".to_string()),
+            expires_at: Some((Utc::now() + Duration::hours(1)).to_rfc3339()),
+            ..Default::default()
+        };
 
         let manager =
             MultiTokenManager::new(config, vec![cred1, cred2], None, None, false).unwrap();
@@ -282,8 +298,10 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_set_disabled_enable_clears_refresh_failure_count() {
         let config = Config::default();
-        let mut cred1 = KiroCredentials::default();
-        cred1.subscription_title = Some("KIRO PRO".to_string());
+        let cred1 = KiroCredentials {
+            subscription_title: Some("KIRO PRO".to_string()),
+            ..Default::default()
+        };
 
         let manager = MultiTokenManager::new(config, vec![cred1], None, None, false).unwrap();
 
@@ -303,8 +321,10 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_reset_and_enable_clears_refresh_failure_count() {
         let config = Config::default();
-        let mut cred1 = KiroCredentials::default();
-        cred1.subscription_title = Some("KIRO PRO".to_string());
+        let cred1 = KiroCredentials {
+            subscription_title: Some("KIRO PRO".to_string()),
+            ..Default::default()
+        };
 
         let manager = MultiTokenManager::new(config, vec![cred1], None, None, false).unwrap();
 
@@ -514,12 +534,16 @@ pub(crate) mod tests {
         // 再来一个普通失败（report_failure）不得覆盖 disabled_reason，
         // 否则会被自愈逻辑（只重置 TooManyFailures）错误重新启用。
         let config = Config::default();
-        let mut cred1 = KiroCredentials::default();
-        cred1.access_token = Some("t1".to_string());
-        cred1.expires_at = Some((Utc::now() + Duration::hours(1)).to_rfc3339());
-        let mut cred2 = KiroCredentials::default();
-        cred2.access_token = Some("t2".to_string());
-        cred2.expires_at = Some((Utc::now() + Duration::hours(1)).to_rfc3339());
+        let cred1 = KiroCredentials {
+            access_token: Some("t1".to_string()),
+            expires_at: Some((Utc::now() + Duration::hours(1)).to_rfc3339()),
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            access_token: Some("t2".to_string()),
+            expires_at: Some((Utc::now() + Duration::hours(1)).to_rfc3339()),
+            ..Default::default()
+        };
 
         let manager =
             MultiTokenManager::new(config, vec![cred1, cred2], None, None, false).unwrap();
@@ -545,6 +569,51 @@ pub(crate) mod tests {
         let ctx = manager.acquire_context(None).await.unwrap();
         assert_eq!(ctx.token, "t2", "额度耗尽账号 #1 不应被重新启用");
         assert_eq!(manager.available_count(), 1);
+    }
+
+    #[test]
+    fn test_max_rpm_of_per_credential() {
+        let cred1 = KiroCredentials {
+            id: Some(1),
+            max_rpm: 20,
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            id: Some(2),
+            ..Default::default()
+        };
+        let manager =
+            MultiTokenManager::new(Config::default(), vec![cred1, cred2], None, None, false)
+                .unwrap();
+        assert_eq!(manager.max_rpm_of(1), Some(20));
+        assert_eq!(manager.max_rpm_of(2), Some(0));
+        assert_eq!(manager.max_rpm_of(999), None);
+    }
+
+    #[test]
+    fn test_migrate_legacy_max_rpm_only_fills_unset_and_is_idempotent() {
+        let cred1 = KiroCredentials {
+            id: Some(1),
+            max_rpm: 5,
+            ..Default::default()
+        };
+        let cred2 = KiroCredentials {
+            id: Some(2),
+            ..Default::default()
+        };
+        let manager =
+            MultiTokenManager::new(Config::default(), vec![cred1, cred2], None, None, false)
+                .unwrap();
+
+        assert_eq!(manager.migrate_legacy_max_rpm(0).unwrap(), 0);
+        assert_eq!(manager.migrate_legacy_max_rpm(16).unwrap(), 1);
+        assert_eq!(manager.max_rpm_of(1), Some(5), "已设置的账号不被覆盖");
+        assert_eq!(manager.max_rpm_of(2), Some(16));
+        assert_eq!(
+            manager.migrate_legacy_max_rpm(16).unwrap(),
+            0,
+            "重复迁移无副作用"
+        );
     }
 
     // ============ 账号级 Region 优先级测试 ============

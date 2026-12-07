@@ -151,6 +151,9 @@ export function DailySummaryPage({
   const medianActive = median(activeRows.map((r) => r.credits))
   const from = rows.length > 0 ? rows[0].date : ''
   const to = rows.length > 0 ? rows[rows.length - 1].date : ''
+  // 当前展示区间：custom 用已应用值，固定档用窗口实际起止日；按钮文案与弹窗回填共用
+  // （固定档下 rows 由 buildWindow 生成且长度恒为 RANGE_DAYS 的 7/14/30，from / to 必非空）
+  const displayRange: CustomRange = isCustom && customRange ? customRange : { from, to }
 
   const q = query.trim()
   const tableRows = (filter === 'active' ? activeRows : rows)
@@ -212,7 +215,7 @@ export function DailySummaryPage({
               onClick={() => setDialogOpen(true)}
             >
               <CalendarDays strokeWidth={1.7} aria-hidden="true" />
-              {isCustom ? `${customRange.from} — ${customRange.to}` : `${from} — ${to}`}
+              {`${displayRange.from} — ${displayRange.to}`}
             </Button>
             <Button variant="outline" onClick={handleRefresh} disabled={isLoading}>
               <RotateCw className={isLoading ? 'animate-spin' : ''} aria-hidden="true" />
@@ -279,7 +282,7 @@ export function DailySummaryPage({
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onApply={handleApplyCustom}
-        initial={customRange}
+        initial={displayRange}
       />
     </div>
   )

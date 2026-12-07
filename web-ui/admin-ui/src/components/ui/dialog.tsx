@@ -78,7 +78,9 @@ const DialogFooter = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      'flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2',
+      // 竖排（<640px）按钮间留 8px；横排用 sm:gap-0 抵消，仍由 sm:space-x-2 提供间距，
+      // 桌面端视觉零变化（与 ui/confirm-dialog、playground 现有的 gap-2 sm:gap-0 惯例一致）
+      'flex flex-col-reverse gap-2 sm:flex-row sm:gap-0 sm:justify-end sm:space-x-2',
       className
     )}
     {...props}

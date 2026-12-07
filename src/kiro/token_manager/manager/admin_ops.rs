@@ -128,6 +128,7 @@ impl MultiTokenManager {
                     throttle_count: e.throttle_count,
                     disabled_reason: e.disabled_reason,
                     thinking_adaptive: e.credentials.thinking_adaptive,
+                    max_rpm: e.credentials.max_rpm,
                     reserve_percent: e.credentials.reserve_percent,
                     reserve_credits: e.credentials.reserve_credits,
                     created_at: e.credentials.created_at.clone(),
@@ -203,6 +204,7 @@ impl MultiTokenManager {
             proxy_password,
             provider,
             thinking_adaptive,
+            max_rpm,
             reserve_percent,
             reserve_credits,
         } = update;
@@ -222,6 +224,7 @@ impl MultiTokenManager {
             ("proxyPassword", proxy_password.is_some()),
             ("provider", provider.is_some()),
             ("thinkingAdaptive", thinking_adaptive.is_some()),
+            ("maxRpm", max_rpm.is_some()),
             ("reservePercent", reserve_percent.is_some()),
             ("reserveCredits", reserve_credits.is_some()),
         ]
@@ -1268,6 +1271,9 @@ impl MultiTokenManager {
         }
         if let Some(ta) = update.thinking_adaptive {
             cred.thinking_adaptive = ta;
+        }
+        if let Some(mr) = update.max_rpm {
+            cred.max_rpm = mr;
         }
         if let Some(rp) = update.reserve_percent {
             cred.reserve_percent = rp;

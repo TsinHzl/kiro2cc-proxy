@@ -22,8 +22,10 @@ pub(crate) mod tests {
 
     #[test]
     fn test_validate_refresh_token_valid() {
-        let mut credentials = KiroCredentials::default();
-        credentials.refresh_token = Some("a".repeat(150));
+        let credentials = KiroCredentials {
+            refresh_token: Some("a".repeat(150)),
+            ..Default::default()
+        };
         let result = validate_refresh_token(&credentials);
         assert!(result.is_ok());
     }
@@ -459,6 +461,34 @@ pub(crate) mod tests {
         cred.thinking_adaptive = true;
         MultiTokenManager::apply_update_fields(&mut cred, &update);
         assert!(cred.thinking_adaptive);
+    }
+
+    #[test]
+    fn test_apply_update_fields_max_rpm() {
+        let mut cred = KiroCredentials::default();
+        assert_eq!(cred.max_rpm, 0);
+
+        let update = crate::admin::types::UpdateCredentialRequest {
+            max_rpm: Some(30),
+            ..Default::default()
+        };
+        MultiTokenManager::apply_update_fields(&mut cred, &update);
+        assert_eq!(cred.max_rpm, 30);
+
+        // None 表示不更新该字段
+        MultiTokenManager::apply_update_fields(
+            &mut cred,
+            &crate::admin::types::UpdateCredentialRequest::default(),
+        );
+        assert_eq!(cred.max_rpm, 30);
+
+        // Some(0) 表示恢复不限
+        let update = crate::admin::types::UpdateCredentialRequest {
+            max_rpm: Some(0),
+            ..Default::default()
+        };
+        MultiTokenManager::apply_update_fields(&mut cred, &update);
+        assert_eq!(cred.max_rpm, 0);
     }
 
     #[test]

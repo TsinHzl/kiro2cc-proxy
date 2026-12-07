@@ -20,9 +20,9 @@ use bytes::Bytes;
 use super::bridge::build_bridge_context;
 use super::error::parse_messages_request;
 use super::helpers::{
-    extract_client_ip, extract_user_agent, is_suggestion_mode_request,
-    log_small_request_fingerprint, override_thinking_from_model_name, resolve_thinking_enabled,
-    suggestion_mode_response,
+    apply_explicit_session_header, extract_client_ip, extract_user_agent,
+    is_suggestion_mode_request, log_small_request_fingerprint, override_thinking_from_model_name,
+    resolve_thinking_enabled, suggestion_mode_response,
 };
 use super::nonstream::handle_non_stream_request;
 use super::stream::handle_stream_request;
@@ -42,6 +42,7 @@ pub async fn post_messages(
         Ok(p) => p,
         Err(resp) => return resp,
     };
+    apply_explicit_session_header(&mut payload, &headers);
 
     // 拦截 Claude Code 输入建议请求（Suggestion Mode）：不转发 Kiro，直接返回空响应。
     // 这类请求携带全量上下文却只产出候选短语，转发会按全价计费且污染 prompt cache。

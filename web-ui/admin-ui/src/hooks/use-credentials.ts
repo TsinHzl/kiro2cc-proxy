@@ -32,6 +32,7 @@ import {
   getDumpKiroBody,
   setDumpKiroBody,
   getDumpFiles,
+  clearDumpFiles,
   getDebugLogs,
   setDebugLogs,
   getRuntimeConfig,
@@ -232,7 +233,7 @@ export function useSetSuggestionMode() {
 
 // ============ 运行时配置 Hooks ============
 
-// 获取运行时配置（maxRpm / port / proxyUrl / writeChunkingMaxLines）
+// 获取运行时配置（port / proxyUrl / writeChunkingMaxLines）
 export function useRuntimeConfig() {
   return useQuery({
     queryKey: ['runtimeConfig'],
@@ -240,7 +241,7 @@ export function useRuntimeConfig() {
   })
 }
 
-// 设置运行时配置（仅更新传入字段；maxRpm / writeChunkingMaxLines 热生效，port/proxyUrl 重启后生效）
+// 设置运行时配置（仅更新传入字段；writeChunkingMaxLines 热生效，port/proxyUrl 重启后生效）
 export function useSetRuntimeConfig() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -374,6 +375,17 @@ export function useDumpFiles(enabled: boolean) {
     queryKey: ['dumpFiles'],
     queryFn: getDumpFiles,
     enabled,
+  })
+}
+
+// 清空 dump 落盘文件，成功后刷新清单
+export function useClearDumpFiles() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: clearDumpFiles,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['dumpFiles'] })
+    },
   })
 }
 

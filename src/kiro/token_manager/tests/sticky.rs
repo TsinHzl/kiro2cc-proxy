@@ -13,10 +13,11 @@ pub(crate) mod tests {
     use chrono::{Duration, Utc};
 
     pub(crate) fn make_valid_cred(token: &str) -> KiroCredentials {
-        let mut c = KiroCredentials::default();
-        c.access_token = Some(token.to_string());
-        c.expires_at = Some((Utc::now() + Duration::hours(1)).to_rfc3339());
-        c
+        KiroCredentials {
+            access_token: Some(token.to_string()),
+            expires_at: Some((Utc::now() + Duration::hours(1)).to_rfc3339()),
+            ..Default::default()
+        }
     }
 
     #[tokio::test]

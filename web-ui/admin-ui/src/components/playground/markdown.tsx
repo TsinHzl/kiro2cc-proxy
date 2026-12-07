@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -7,15 +7,45 @@ import { toast } from '@/lib/toast'
 import { MathView } from './math'
 import { readMathBlock } from './math-syntax'
 
+type Highlighter = (lang: string, body: string) => string | null
+type Escape = (text: string) => string
+
+// highlight.js 体积较大，仅在首次出现代码块时加载；失败后仅新挂载的代码块会再次尝试
+let highlighter: Highlighter | null = null
+let escape: Escape | null = null
+let loading: Promise<boolean> | null = null
+
+function loadHighlighter(): Promise<boolean> {
+  loading ??= import('./highlight').then(
+    (m) => {
+      highlighter = m.highlightCode
+      escape = m.escapeHtml
+      return true
+    },
+    () => {
+      loading = null
+      return false
+    },
+  )
+  return loading
+}
+
+/** 纯文本回退：未加载完成或语言未知时，转义后按原样显示 */
+function plainHtml(body: string): string {
+  if (escape) return escape(body)
+  return body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
 /**
  * 轻量 Markdown 渲染：只覆盖对话里常见的语法（标题 / 列表 / 引用 / 表格 / 代码块 /
  * 行内代码 / 粗斜体 / 链接 / LaTeX 公式），直接产出 React 元素。
  * 模型输出属于不可信内容，所以不引入原始 HTML 支持，链接也只放行 http(s)。
- * 唯一的 dangerouslySetInnerHTML 在 math.tsx，只承载 KaTeX（trust:false）生成的公式 HTML。
+ * dangerouslySetInnerHTML 共两处：math.tsx 承载 KaTeX（trust:false）生成的公式 HTML；
+ * CodeBlock 承载 highlight.js 高亮结果，或 escapeHtml 转义后的纯文本，均不含原始模型输出。
  */
 
 type Block =
-  | { type: 'code'; lang: string; body: string }
+  | { type: 'code'; lang: string; body: string; closed: boolean }
   | { type: 'math'; tex: string }
   | { type: 'heading'; level: number; text: string }
   | { type: 'hr' }
@@ -72,8 +102,11 @@ function parseBlocks(text: string): Block[] {
       const body: string[] = []
       i++
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) body.push(lines[i++])
+      // 未闭合说明仍在流式输出中，块体会逐拍增长：此时重跑分词的成本随长度累加，
+      // 先保持纯文本显示，闭合后再高亮
+      const closed = i < lines.length
       i++
-      blocks.push({ type: 'code', lang: fence[1], body: body.join('\n') })
+      blocks.push({ type: 'code', lang: fence[1], body: body.join('\n'), closed })
       continue
     }
 
@@ -192,9 +225,26 @@ function renderInline(text: string): ReactNode[] {
   return nodes
 }
 
-function CodeBlock({ lang, body }: { lang: string; body: string }) {
+function CodeBlock({ lang, body, closed }: { lang: string; body: string; closed: boolean }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const [ready, setReady] = useState(() => highlighter !== null)
+
+  useEffect(() => {
+    if (ready) return
+    let live = true
+    void loadHighlighter().then((ok) => {
+      if (live && ok) setReady(true)
+    })
+    return () => {
+      live = false
+    }
+  }, [ready])
+
+  const html = useMemo(
+    () => (ready && closed && highlighter ? highlighter(lang, body) : null),
+    [ready, closed, lang, body],
+  )
 
   const handleCopy = async () => {
     try {
@@ -220,7 +270,11 @@ function CodeBlock({ lang, body }: { lang: string; body: string }) {
         </button>
       </div>
       <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.65] text-ink">
-        <code>{body}</code>
+        <code
+          className="hljs"
+          // 高亮结果与回退路径都经过 hljs / escapeHtml 转义，此处不承载原始模型输出
+          dangerouslySetInnerHTML={{ __html: html ?? plainHtml(body) }}
+        />
       </pre>
     </div>
   )
@@ -238,7 +292,7 @@ const HEADING_CLASS: Record<number, string> = {
 function renderBlock(block: Block, key: number): ReactNode {
   switch (block.type) {
     case 'code':
-      return <CodeBlock key={key} lang={block.lang} body={block.body} />
+      return <CodeBlock key={key} lang={block.lang} body={block.body} closed={block.closed} />
     case 'math':
       return <MathView key={key} tex={block.tex} display />
     case 'heading': {

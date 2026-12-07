@@ -30,6 +30,7 @@ interface EditCredentialDialogProps {
 interface Snapshot {
   credentialId: number
   priority: string
+  maxRpm: string
   authRegion: string
   apiRegion: string
   nickname: string
@@ -57,6 +58,7 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
   const [proxyUsername, setProxyUsername] = useState('')
   const [proxyPassword, setProxyPassword] = useState('')
   const [priority, setPriority] = useState('')
+  const [maxRpm, setMaxRpm] = useState('')
   // 空串代表「不指定」，与 normalizeLoginSource 的 undefined 语义对齐
   const [loginSourceValue, setLoginSourceValue] = useState('')
   const [reservePercent, setReservePercent] = useState('')
@@ -89,13 +91,14 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
       const proxyUrl = credential.proxyUrl || ''
       const loginSource = normalizeLoginSource(credential.provider) ?? ''
       const priority = String(credential.priority)
+      const maxRpm = String(credential.maxRpm)
       const reservePercent =
         credential.reservePercent !== undefined ? String(credential.reservePercent) : ''
       const reserveCredits =
         credential.reserveCredits !== undefined ? String(credential.reserveCredits) : ''
       setInitial({
         credentialId: credential.id,
-        priority,
+        priority, maxRpm,
         authRegion, apiRegion, nickname, email, clientId,
         profileArn, machineId, proxyUrl, loginSource,
         reservePercent, reserveCredits,
@@ -112,6 +115,7 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
       setProxyUsername('')
       setProxyPassword('')
       setPriority(priority)
+      setMaxRpm(maxRpm)
       setLoginSourceValue(loginSource)
       setReservePercent(reservePercent)
       setReserveCredits(reserveCredits)
@@ -142,6 +146,11 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
       toast.error(t('credentials.toastPriorityInvalid'))
       return
     }
+    // 与后端 Option<u32> 对齐：非负整数且 ≤ 4294967295（0 = 不限）
+    if (maxRpm !== initial.maxRpm && (!/^\d+$/.test(maxRpm) || Number(maxRpm) > 4294967295)) {
+      toast.error(t('credentials.toastMaxRpmInvalid'))
+      return
+    }
 
     // 构建只包含有变更的字段。判据是与打开时初始快照（initial）比对：
     // 「有值即锁定」字段在此永不出现在 data（渲染层只读、值恒等于快照，比对天然不成立）；
@@ -156,6 +165,7 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
     if (profileArn !== initial.profileArn) data.profileArn = profileArn
     if (machineId !== initial.machineId) data.machineId = machineId
     if (proxyUrl !== initial.proxyUrl) data.proxyUrl = proxyUrl
+    if (maxRpm !== initial.maxRpm) data.maxRpm = Number(maxRpm)
     // 代理地址被清空时同步清除认证信息：后端对 username/password 是「不传不修改、
     // 传空串即清除」语义，只清地址而不清账密会持久化出「无代理但残留凭据」的脏数据。
     // 代理 URL 恒可编辑，清空即删除代理
@@ -429,6 +439,24 @@ export function EditCredentialDialog({ open, onOpenChange, credential }: EditCre
                   placeholder={t('credentials.priorityPlaceholder')}
                   value={priority}
                   onChange={(e) => setPriority(e.target.value)}
+                  disabled={isPending}
+                />
+              </Field>
+
+              <Field
+                label={t('credentials.maxRpmLabel')}
+                htmlFor="maxRpm"
+                hint={t('credentials.maxRpmHint')}
+              >
+                <Input
+                  id="maxRpm"
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  placeholder={t('credentials.maxRpmPlaceholder')}
+                  value={maxRpm}
+                  onChange={(e) => setMaxRpm(e.target.value)}
                   disabled={isPending}
                 />
               </Field>

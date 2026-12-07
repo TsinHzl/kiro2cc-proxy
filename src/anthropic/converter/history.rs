@@ -178,13 +178,18 @@ pub(super) fn build_history<'a>(
     // 把被分流的块按锚点拆成「就地挂回」与「放当前消息开头」两类。
     // token 预算提示是逐轮变化的状态而不是一次性事件，仍放当前消息开头，
     // 避免历史消息里的预算数值参与前缀缓存哈希。空白块没有可挂的内容，也走开头路径。
+    // 客户端每轮回传完整历史，预算提示会逐轮累积成 N 条；它表达的是「当前剩余额度」，
+    // 只有最新一条有意义，只保留最后一条，避免模型每轮看到成百上千行重复标签（issue #78）。
     let mut head_blocks: Vec<&str> = Vec::new();
+    let mut latest_budget: Option<&str> = None;
     let mut attached: HashMap<usize, Attach<'a>> = HashMap::new();
     for block in &dynamic_blocks {
+        if is_token_budget_reminder(block.text) {
+            latest_budget = Some(block.text);
+            continue;
+        }
         match block.anchor {
-            Some(anchor)
-                if !is_token_budget_reminder(block.text) && !block.text.trim().is_empty() =>
-            {
+            Some(anchor) if !block.text.trim().is_empty() => {
                 attached
                     .entry(anchor.msg)
                     .or_default()
@@ -193,6 +198,7 @@ pub(super) fn build_history<'a>(
             _ => head_blocks.push(block.text),
         }
     }
+    head_blocks.extend(latest_budget);
     let dynamic_content = head_blocks.join("\n\n");
 
     if system_present {

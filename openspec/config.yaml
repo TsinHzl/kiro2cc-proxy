@@ -6,35 +6,41 @@
 schema: spec-driven
 
 context: |
-  Tech stack: Rust 2024 edition；axum（HTTP 路由）、tokio（async runtime）、reqwest（HTTP 客户端）、serde_json（序列化）、parking_lot（同步原语）、rust-embed（静态资源嵌入）
-  Package manager: Cargo（Cargo.toml）
-  Architecture: Reverse-proxy；Anthropic API ↔ Kiro API 协议转换；多账号故障转移；二进制帧协议解码；SSE 流式状态机
+  Tech stack: Rust 2024 edition；axum 0.8（HTTP 路由）、tokio 1.x full（async runtime）、reqwest 0.12（rustls-tls + socks）、serde/serde_json、tracing + tracing-subscriber（可热重载日志）、parking_lot 0.12、rust-embed 8（静态资源嵌入）、tiktoken-rs 0.12（cl100k_base BPE 计数）、clap 4.5、crc 3（CRC32C 帧校验）；前端 React 18.3 + Vite + Tailwind 3.4（TypeScript）
+  Package manager: Cargo（Cargo.toml / Cargo.lock）；前端 CI 用 pnpm（admin-ui）、npm（user-ui）
+  Architecture: 反向代理；Anthropic Messages API ↔ Kiro（AWS Q Developer）API 协议转换；外挂式 OpenAI 兼容层复用 anthropic 下游链路；多账号池 + 故障转移；AWS Event Stream 二进制帧解码；SSE 流式状态机；prompt cache 四层降级记账
   Source layout:
-    src/anthropic/ — Anthropic 协议层（converter、handlers、stream、middleware、types）
-    src/kiro/ — Kiro API 客户端（provider、token_manager、model/、parser/）
-    src/model/ — 通用数据模型（config、usage、rpm、throttle_log 等）
-    src/admin/ — Admin REST API
+    src/anthropic/ — 协议层：router（端点装配）、middleware（认证/RPM/用量）、handlers/（post_messages、post_messages_cc）、converter/（请求转换）、stream/（SSE 状态机）、types、websearch
+    src/openai/ — OpenAI 兼容层（chat_request/chat_response/responses_request/responses_response），翻译后调用 anthropic::handlers::post_messages
+    src/kiro/ — 上游客户端：provider/（发送、重试、故障转移）、token_manager/（多账号池、刷新、负载均衡）、parser/（二进制帧解码）、model/（请求/事件/凭据类型）、endpoint.rs（4 个限流桶）
+    src/cache/ — prompt cache 记账：四层降级链 select_final_usage、fingerprint/、breakpoint/、simulation.rs、cache_miss_diag.rs
+    src/model/ — 配置、API Key、用量（usage/ 子模块）、RPM、限流/失败日志、geo、chat_session
+    src/admin/ — Admin REST API：handlers/、service/、api_keys/、kiro_login/（OAuth 双链路）、changelog_data/、dump_handler/、types/
     src/admin_ui/ + src/user_ui/ — rust-embed 嵌入前端静态资源路由
-    src/common/ — 公共认证工具
-    admin-ui/ + user-ui/ — 前端源码（构建后嵌入二进制）
-  Test framework: Rust 内置 #[cfg(test)]，src/test.rs
-  Target platform: macOS / Linux（x86_64 + arm64）、Docker
+    src/user/ — 用户端 API
+    src/token.rs（tiktoken 计数）、src/http_client.rs、src/logging.rs + src/log_capture.rs、src/common/
+    web-ui/admin-ui、web-ui/user-ui — React + Vite 前端源码，dist 由 rust-embed 内嵌
+  Test framework: Rust 内置 #[cfg(test)]，无顶层 tests/ 目录；模块内 mod tests，大型模块用例放所属模块的 tests/ 子目录（如 src/anthropic/converter/tests/）
+  Target platform: macOS（arm64/x64）、Linux、Windows、Docker
   Min deployment target: N/A（服务端代理，无移动端）
 
 rules:
   specs:
     - 使用 WHEN/THEN 场景格式描述可观测行为变化（协议转换、状态流转、错误响应码）
     - 涉及 Kiro 私有协议的场景需注明帧格式约束（CRC32、字段类型、null 容忍度）
-    - 接口变更需同时说明 /v1/messages 和 /cc/v1/messages 两端点的差异
-    - 账号选择/负载均衡/故障转移逻辑须列出所有分支条件（priority / balanced / retry 上限）
+    - 接口变更需同时说明 /v1/messages 与 /cc/v1/messages（300s deadline）两端点的差异
+    - 账号选择/负载均衡/故障转移逻辑须列出所有分支条件（priority / balanced / retry 上限 / 429 桶级封禁）
+    - 改动 history[0] 相关逻辑（系统提示、agentContinuationId 派生）须说明对 prompt cache 稳定性的影响
   tasks:
     - 每个任务粒度：单一模块或单一函数变更，可独立通过 cargo check + cargo test 验证
     - 涉及协议层（converter/stream/parser）的任务须附带对应单元测试要求
     - 涉及 token_manager 或 provider 的任务须说明对现有多账号逻辑的影响评估
-    - 前端（admin-ui/user-ui）与后端任务分离，各自独立可验证
+    - 前端（web-ui/admin-ui、web-ui/user-ui）与后端任务分离，各自独立可验证
+    - 新增配置字段须同步 config.example.json 与 README 配置字段表
   design:
     - 优先复用已有 axum extractor / middleware 模式，不引入新框架
-    - 不新增外部 crate（能用标准库或已有依赖解决的不新增）
+    - 不新增外部 crate（例外：ip2region 已引入）
     - 状态共享通过 Arc<T> 传递，禁止全局 static mut
     - async 函数优先，阻塞操作必须放入 tokio::task::spawn_blocking
     - 改动必须通过 cargo fmt + cargo clippy clean
+    - 运行时行为开关默认值需明确（clientTokenPassthrough / cliProtocol 默认 true，其余多为 false），不得把 opt-in 行为当默认

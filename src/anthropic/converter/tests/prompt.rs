@@ -363,9 +363,24 @@ fn token_budget_system_messages_leave_history0_and_go_to_current_message() {
                 "{model} n={n}: {cur}"
             );
             assert!(cur.ends_with("\n\nturn2"), "{model} n={n}: {cur}");
-            assert_eq!(cur.matches("<total_tokens>").count(), n, "{model}: {cur}");
+            // 累积的预算提示只保留最新一条（issue #78）
+            assert_eq!(cur.matches("<total_tokens>").count(), 1, "{model}: {cur}");
+            let latest = format!("{} tokens left", 15_000_000 - (n - 1) * 2691);
+            assert!(cur.contains(&latest), "{model} n={n}: {cur}");
         }
     }
+}
+
+#[test]
+fn token_budget_accumulated_reminders_keep_only_latest() {
+    // issue #78：客户端逐轮回传的预算提示累积成 N 条，当前消息里只应出现最新一条
+    let (_, cur) = history0_and_current(&budget_req("claude-opus-4-6", Some(STABLE), 200));
+    assert_eq!(cur.matches("<total_tokens>").count(), 1, "{cur}");
+    assert!(
+        cur.contains(&format!("{} tokens left", 15_000_000 - 199 * 2691)),
+        "{cur}"
+    );
+    assert!(cur.ends_with("\n\nturn2"), "{cur}");
 }
 
 #[test]

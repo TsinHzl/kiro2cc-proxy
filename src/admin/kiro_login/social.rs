@@ -283,6 +283,7 @@ pub(crate) async fn finish_social_login(
         token_endpoint: None,
         scopes: None,
         priority: 0,
+        max_rpm: 0,
         // Social 不写 region：与手动粘贴 refreshToken 路径一致，刷新跟随全局配置
         region: None,
         auth_region: None,

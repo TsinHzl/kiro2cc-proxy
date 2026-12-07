@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! Handler 杂项工具：剥离 JSON 代码围栏、提取客户端 IP、按模型名覆盖 thinking 开关、/v1/messages/count_tokens 计数端点、suggestion 模式请求识别与快速响应。
 
-use crate::anthropic::converter::is_luna_model;
+use crate::anthropic::converter::{fill_session_if_absent, is_luna_model};
 use crate::anthropic::types::{
     CountTokensRequest, CountTokensResponse, MessagesRequest, OutputConfig, Thinking,
 };
@@ -80,6 +80,35 @@ pub(crate) fn extract_user_agent(headers: &axum::http::HeaderMap) -> Option<Stri
         return None;
     }
     Some(ua.chars().take(MAX_UA_CHARS).collect())
+}
+
+/// 客户端可显式声明会话身份的请求头，按优先级排列。
+///
+/// 只认带 `x-` 前缀的两个通用名。不识别 Codex 的 `session-id`：它在子代理场景下可能
+/// 跨多个 Codex 线程共用，而 Codex 通过请求体 `prompt_cache_key` 已经给出更精确的区分
+/// （由 OpenAI 层读取，见 `openai::pass_through_session_identity`）。
+const EXPLICIT_SESSION_HEADERS: [&str; 2] = ["x-session-id", "x-conversation-id"];
+
+/// 请求没有可解析的 `metadata.user_id` 会话时，用 `X-Session-Id` / `X-Conversation-Id`
+/// 请求头补上，使不带 metadata 的第三方客户端也能获得跨轮稳定的会话身份。
+///
+/// 有可解析会话的请求（Claude Code、OpenAI 层透传 `prompt_cache_key` / `user` 的请求）
+/// 保持原样，只有原本会走 fallback 派生的请求才会被改写。
+/// 非 ASCII / 空白的头值视为未携带。
+pub(crate) fn apply_explicit_session_header(
+    payload: &mut MessagesRequest,
+    headers: &axum::http::HeaderMap,
+) {
+    let raw = EXPLICIT_SESSION_HEADERS.iter().find_map(|name| {
+        headers
+            .get(*name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    });
+    if fill_session_if_absent(payload, raw) {
+        tracing::debug!("会话身份取自 X-Session-Id / X-Conversation-Id 请求头");
+    }
 }
 
 /// 检测模型名是否包含 "thinking" 后缀，若包含则覆写 thinking 配置
@@ -696,6 +725,112 @@ mod tests {
         log_small_request_fingerprint(&mk(64, true, json!([])), &headers);
         log_small_request_fingerprint(&mk(8192, false, json!([])), &headers);
         log_small_request_fingerprint(&mk(128000, false, json!([])), &headers);
+    }
+
+    fn bare_request() -> MessagesRequest {
+        serde_json::from_value(json!({
+            "model": "claude-sonnet-5",
+            "max_tokens": 1024,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .unwrap()
+    }
+
+    fn headers_with(pairs: &[(&'static str, &str)]) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        for (name, value) in pairs {
+            headers.insert(
+                axum::http::HeaderName::from_static(name),
+                axum::http::HeaderValue::from_str(value).unwrap(),
+            );
+        }
+        headers
+    }
+
+    fn session_of(req: &MessagesRequest) -> Option<String> {
+        req.metadata.as_ref().and_then(|m| m.user_id.clone())
+    }
+
+    #[test]
+    fn explicit_session_header_fills_bare_request() {
+        let mut req = bare_request();
+        apply_explicit_session_header(&mut req, &headers_with(&[("x-session-id", "thread-1")]));
+        let expected = crate::anthropic::converter::explicit_session_uuid("thread-1");
+        assert!(expected.is_some());
+        assert_eq!(session_of(&req), expected);
+    }
+
+    #[test]
+    fn explicit_session_header_accepts_conversation_id_and_prefers_session_id() {
+        let mut only_conv = bare_request();
+        apply_explicit_session_header(
+            &mut only_conv,
+            &headers_with(&[("x-conversation-id", "conv-9")]),
+        );
+        assert_eq!(
+            session_of(&only_conv),
+            crate::anthropic::converter::explicit_session_uuid("conv-9")
+        );
+
+        let mut both = bare_request();
+        apply_explicit_session_header(
+            &mut both,
+            &headers_with(&[("x-conversation-id", "conv-9"), ("x-session-id", "sess-1")]),
+        );
+        assert_eq!(
+            session_of(&both),
+            crate::anthropic::converter::explicit_session_uuid("sess-1"),
+            "X-Session-Id 优先于 X-Conversation-Id"
+        );
+    }
+
+    #[test]
+    fn explicit_session_header_does_not_override_metadata_session() {
+        let existing = "user_abc_account__session_0b4445e1-f5be-49e1-87ce-62bbc28ad705";
+        let mut req: MessagesRequest = serde_json::from_value(json!({
+            "model": "claude-sonnet-5",
+            "max_tokens": 1024,
+            "messages": [{"role": "user", "content": "hi"}],
+            "metadata": {"user_id": existing}
+        }))
+        .unwrap();
+        apply_explicit_session_header(&mut req, &headers_with(&[("x-session-id", "thread-1")]));
+        assert_eq!(session_of(&req).as_deref(), Some(existing));
+    }
+
+    #[test]
+    fn explicit_session_header_falls_back_to_conversation_id_when_session_id_blank() {
+        // X-Session-Id 存在但为空白：应继续尝试 X-Conversation-Id，而非整体视为未携带
+        let mut req = bare_request();
+        apply_explicit_session_header(
+            &mut req,
+            &headers_with(&[("x-session-id", "   "), ("x-conversation-id", "conv-9")]),
+        );
+        let expected = crate::anthropic::converter::explicit_session_uuid("conv-9");
+        assert!(expected.is_some());
+        assert_eq!(session_of(&req), expected);
+    }
+
+    #[test]
+    fn explicit_session_header_ignores_missing_blank_and_non_ascii() {
+        for headers in [
+            axum::http::HeaderMap::new(),
+            headers_with(&[("x-session-id", "   ")]),
+        ] {
+            let mut req = bare_request();
+            apply_explicit_session_header(&mut req, &headers);
+            assert_eq!(session_of(&req), None);
+        }
+
+        // 非 ASCII 头值（to_str 失败）视为未携带，不 panic
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::HeaderName::from_static("x-session-id"),
+            axum::http::HeaderValue::from_bytes("会话".as_bytes()).unwrap(),
+        );
+        let mut req = bare_request();
+        apply_explicit_session_header(&mut req, &headers);
+        assert_eq!(session_of(&req), None);
     }
 
     fn headers_with_ua(ua: &str) -> axum::http::HeaderMap {

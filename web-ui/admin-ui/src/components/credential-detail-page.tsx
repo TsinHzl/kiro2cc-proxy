@@ -30,9 +30,6 @@ interface CredentialDetailPageProps {
 
 const PAGE_SIZE = 100
 
-/** Token 展示：不小于 100 万时改用紧凑缩写，避免窄列溢出（与 daily-shared 同口径） */
-const tokenText = (n: number) => (n >= 1e6 ? formatCompactToken(n) : formatTokenCount(n))
-
 /** Credits 展示：不小于 1 万时用紧凑缩写，避免 8 列窄格内长整数溢出 */
 const creditsText = (n: number) => (n >= 1e4 ? formatCompactToken(n) : n.toFixed(4))
 
@@ -68,12 +65,26 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
   const todayRequests = todaySummary?.totalRequests ?? 0
 
   // 全量总计：与该页「总请求数」同口径，只统计仍留存于明细缓冲的记录
-  const totalTokens = (usageSummary?.totalInputTokens ?? 0) + (usageSummary?.totalOutputTokens ?? 0)
+  const totalInput = usageSummary?.totalInputTokens ?? 0
+  const totalOutput = usageSummary?.totalOutputTokens ?? 0
+  const totalTokens = totalInput + totalOutput
   const totalCost = usageSummary?.totalCost ?? 0
   const totalCredits = usageSummary?.totalCredits ?? 0
   const hasUsageSummary = usageSummary !== undefined
   const summaryRequests = usageSummary?.totalRequests ?? 0
   const avgCredits = summaryRequests > 0 ? totalCredits / summaryRequests : 0
+  const tokenHint = hasUsageSummary
+    ? t('dailyStats.totalTokensHint', {
+        input: formatCompactToken(totalInput),
+        output: formatCompactToken(totalOutput),
+      })
+    : '—'
+  const tokenHintExact = hasUsageSummary
+    ? t('dailyStats.totalTokensHint', {
+        input: formatTokenCount(totalInput),
+        output: formatTokenCount(totalOutput),
+      })
+    : '—'
 
   // refetch 默认不抛异常，失败只体现在返回结果上，须显式检查（与 API Key 详情页同口径）。
   // 明细与两个汇总查询一并刷新，避免同屏数据时间点不一致；refreshing 重入锁与
@@ -136,10 +147,10 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
           </MetricFoot>
         </Metric>
         <Metric label={t('dailyStats.metricTotalTokensLabel')} icon={<Cpu />}>
-          <MetricValue value={hasUsageSummary ? tokenText(totalTokens) : '—'} />
+          <MetricValue value={hasUsageSummary ? formatCompactToken(totalTokens) : '—'} />
           <MetricFoot className="min-w-0">
-            <span className="min-w-0 truncate" title={t('dailyStats.totalTokensHint')}>
-              {t('dailyStats.totalTokensHint')}
+            <span className="min-w-0 truncate" title={tokenHintExact}>
+              {tokenHint}
             </span>
           </MetricFoot>
         </Metric>

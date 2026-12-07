@@ -78,6 +78,11 @@ pub struct KiroCredentials {
     #[serde(skip_serializing_if = "is_zero")]
     pub priority: u32,
 
+    /// 账号级每分钟最大请求数（超出时排队等待），0 表示不限制
+    #[serde(default)]
+    #[serde(skip_serializing_if = "is_zero")]
+    pub max_rpm: u32,
+
     /// 账号级 Region 配置（用于 OIDC token 刷新）
     /// 未配置时回退到 config.json 的全局 region
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -234,6 +239,7 @@ impl std::fmt::Debug for KiroCredentials {
             .field("proxy_password", &redact(&self.proxy_password))
             .field("disabled", &self.disabled)
             .field("thinking_adaptive", &self.thinking_adaptive)
+            .field("max_rpm", &self.max_rpm)
             .field("reserve_percent", &self.reserve_percent)
             .field("reserve_credits", &self.reserve_credits)
             .field("created_at", &self.created_at)

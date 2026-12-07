@@ -97,13 +97,11 @@ pub(crate) fn convert(body: &Value) -> Result<ConvertedChatRequest, String> {
         anthropic["tools"] = Value::Array(tools);
     }
 
-    super::pass_through_user(body, &mut anthropic);
+    super::pass_through_session_identity(body, &mut anthropic);
 
     warn_if_tool_choice_unsupported(body.get("tool_choice"));
 
-    if let Some(thinking) = convert_reasoning_effort(body.get("reasoning_effort"), max_tokens) {
-        anthropic["thinking"] = thinking;
-    }
+    apply_reasoning_effort(body.get("reasoning_effort"), max_tokens, &mut anthropic);
 
     Ok(ConvertedChatRequest {
         client_model,
@@ -408,6 +406,38 @@ pub(super) fn warn_if_tool_choice_unsupported(tool_choice: Option<&Value>) {
         tool_choice = %choice,
         "下游 Kiro 管线不支持强制工具选择，tool_choice 不会生效（本变更前既有限制）"
     );
+}
+
+/// 可原样作为 Anthropic `output_config.effort` 透传的档位
+///
+/// 只放 OpenAI 与 Anthropic 共有且各代际都接受的三档。`xhigh` / `max` 等是否被各 Kiro 模型
+/// 接受没有逐模型实测，贸然透传会被上游 400 拒绝整个请求，因此不在此列（走原有的忽略分支）。
+const NATIVE_EFFORT_LEVELS: [&str; 3] = ["low", "medium", "high"];
+
+/// 把 OpenAI 的推理强度（Chat 的 `reasoning_effort` / Responses 的 `reasoning.effort`）
+/// 写入 Anthropic 请求体：
+///
+/// 1. `thinking`：沿用 [`convert_reasoning_effort`] 的预算映射，行为不变；
+/// 2. `output_config.effort`：`low` / `medium` / `high` 原样透传。
+///
+/// 第 2 点此前缺失：OpenAI 层从不设置 `output_config`，下游 `build_additional_model_request_fields`
+/// 于是按兜底值发送——Claude 系恒为 `low`，GPT 系恒为 `high`，客户端选的档位被忽略。
+/// 这里只负责把档位交给下游，是否采用由下游按模型代际决定
+/// （Claude → `output_config.effort`，GPT → `reasoning.effort`，4.5 代际及第三方模型整体跳过）。
+pub(super) fn apply_reasoning_effort(
+    effort: Option<&Value>,
+    max_tokens: i64,
+    anthropic: &mut Value,
+) {
+    if let Some(thinking) = convert_reasoning_effort(effort, max_tokens) {
+        anthropic["thinking"] = thinking;
+    }
+    if let Some(level) = effort
+        .and_then(Value::as_str)
+        .filter(|e| NATIVE_EFFORT_LEVELS.contains(e))
+    {
+        anthropic["output_config"] = json!({"effort": level});
+    }
 }
 
 /// `reasoning_effort` → Anthropic `thinking`
@@ -747,6 +777,109 @@ mod tests {
                 "effort={effort}"
             );
         }
+    }
+
+    #[test]
+    fn reasoning_effort_passes_native_output_config_effort() {
+        // 修复前 OpenAI 层从不设置 output_config，下游按兜底值发送（Claude 恒 low、GPT 恒 high），
+        // 客户端选的档位被忽略
+        for effort in ["low", "medium", "high"] {
+            for model in ["gpt-5-codex", "claude-opus-5.5", "claude-sonnet-4-6"] {
+                let r = convert_ok(json!({
+                    "model": model,
+                    "reasoning_effort": effort,
+                    "messages": [{"role": "user", "content": "hi"}],
+                }));
+                assert_eq!(
+                    r.anthropic_body["output_config"],
+                    json!({"effort": effort}),
+                    "model={model} effort={effort}"
+                );
+            }
+        }
+    }
+
+    /// 贯通：OpenAI 请求 → Anthropic 请求体 → `convert_request` → 实际发往 Kiro 的
+    /// `additionalModelRequestFields`。档位特意选与下游兜底值相反（Claude 兜底 low、GPT 兜底 high），
+    /// 测试通过即证明客户端档位确实到达了上游字段，而不是被默认值掩盖。
+    fn upstream_fields(model: &str, effort: &str) -> Option<Value> {
+        let r = convert_ok(json!({
+            "model": model,
+            "reasoning_effort": effort,
+            "messages": [{"role": "user", "content": "hi"}],
+        }));
+        let req: crate::anthropic::types::MessagesRequest =
+            serde_json::from_value(r.anthropic_body).expect("应能反序列化为 MessagesRequest");
+        crate::anthropic::converter::convert_request(&req)
+            .expect("转换应成功")
+            .additional_model_request_fields
+    }
+
+    #[test]
+    fn effort_reaches_upstream_fields_per_model_family() {
+        // Claude 5.5：output_config.effort
+        let claude = upstream_fields("claude-opus-5.5", "high").expect("Claude 应带字段");
+        assert_eq!(claude["output_config"]["effort"], "high");
+
+        // GPT：独立的 reasoning.effort 结构（兜底为 high，选 low 才能区分）
+        let gpt = upstream_fields("gpt-5-codex", "low").expect("GPT 应带字段");
+        assert_eq!(gpt["reasoning"]["effort"], "low");
+
+        // 4.5 代际：Kiro 后端拒绝该字段，整体跳过（透传不得绕过这条约束）
+        assert!(upstream_fields("claude-sonnet-4-5", "high").is_none());
+    }
+
+    #[test]
+    fn native_effort_survives_small_max_tokens() {
+        // thinking 预算因 max_tokens 太小被整体放弃时，档位仍应透传：二者互相独立
+        let r = convert_ok(json!({
+            "model": "claude-opus-5.5",
+            "max_tokens": 512,
+            "reasoning_effort": "high",
+            "messages": [{"role": "user", "content": "hi"}],
+        }));
+        assert!(r.anthropic_body.get("thinking").is_none());
+        assert_eq!(r.anthropic_body["output_config"], json!({"effort": "high"}));
+    }
+
+    #[test]
+    fn unsupported_or_absent_effort_leaves_output_config_unset() {
+        // minimal / none / 未知值（含 xhigh：各 Kiro 模型是否接受未经实测）不透传，保持原有行为
+        for effort in ["minimal", "none", "xhigh", "ultra"] {
+            let r = convert_ok(json!({
+                "model": "claude-opus-5.5",
+                "reasoning_effort": effort,
+                "messages": [{"role": "user", "content": "hi"}],
+            }));
+            assert!(
+                r.anthropic_body.get("output_config").is_none(),
+                "effort={effort}"
+            );
+        }
+        let r = convert_ok(json!({
+            "model": "claude-opus-5.5",
+            "messages": [{"role": "user", "content": "hi"}],
+        }));
+        assert!(r.anthropic_body.get("output_config").is_none());
+    }
+
+    #[test]
+    fn prompt_cache_key_maps_to_session_in_chat_request() {
+        let a = convert_ok(json!({
+            "model": "gpt-5-codex",
+            "prompt_cache_key": "thread-1",
+            "user": "u-1",
+            "messages": [{"role": "user", "content": "hi"}],
+        }));
+        let b = convert_ok(json!({
+            "model": "gpt-5-codex",
+            "prompt_cache_key": "thread-1",
+            "messages": [{"role": "user", "content": "other first message"}],
+        }));
+        assert_eq!(
+            a.anthropic_body["metadata"]["user_id"], b.anthropic_body["metadata"]["user_id"],
+            "同一 prompt_cache_key 与首条消息、user 无关"
+        );
     }
 
     #[test]

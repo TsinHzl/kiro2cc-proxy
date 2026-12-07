@@ -230,7 +230,7 @@ pub fn build_release_notes() -> Vec<ReleaseNote> {
                 ]),
                 improve_group(vec![Bilingual::new(
                     "账号管理页积分数值保留两位小数并裁掉末尾 0，列表面板撑满视口、滚动收敛在列表区域内；API Key 列表默认按序号升序排列",
-                    "The account page shows credits with up to two decimals (trailing zeros trimmed), the list panel fills the viewport with scrolling kept inside the list, and the API Key list is sorted by index ascending by default",
+                    "The account page shows credits with up to two decimals (trailing zeros trimmed), the list panel fills the viewport with scrolling kept inside the list, and the API Key list is sorted by serial number ascending by default",
                 )]),
                 fix_group(vec![
                     Bilingual::new(
@@ -255,7 +255,7 @@ pub fn build_release_notes() -> Vec<ReleaseNote> {
                     ),
                     Bilingual::new(
                         "账号管理表格消费额度列新增额度重置倒计时展示",
-                        "The account table's Used Quota column now shows a countdown to quota reset",
+                        "The account table's Consumption column now shows a countdown to quota reset",
                     ),
                     Bilingual::new(
                         "全新极光渐变与磨砂玻璃视觉升级：主题设置新增「极光玻璃」开关（默认开启），并同步对齐用户端极光风格及新增用量指标栏与环形进度组件",

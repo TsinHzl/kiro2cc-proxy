@@ -16,7 +16,7 @@ use crate::model::config::Config;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 use tokio::sync::Mutex as TokioMutex;
 
@@ -157,7 +157,6 @@ impl MultiTokenManager {
             .max(starting_max_id);
 
         let load_balancing_mode = config.load_balancing_mode.clone();
-        let max_rpm = config.max_rpm_per_credential;
         let cli_protocol = config.cli_protocol;
         let manager = Self {
             config,
@@ -178,7 +177,6 @@ impl MultiTokenManager {
             sticky_misses: AtomicU64::new(0),
             persist_lock: Mutex::new(()),
             next_id_counter: AtomicU64::new(final_max_id),
-            max_rpm_per_credential: AtomicU32::new(max_rpm),
             cli_protocol: AtomicBool::new(cli_protocol),
             model_support: Mutex::new(HashMap::new()),
             model_support_refresh_lock: TokioMutex::new(()),
@@ -270,14 +268,33 @@ impl MultiTokenManager {
         self.cli_protocol.store(value, Ordering::Relaxed);
     }
 
-    /// 获取每账号 RPM 上限（热切换后的当前值；0 = 不限）
-    pub fn max_rpm_per_credential(&self) -> u32 {
-        self.max_rpm_per_credential.load(Ordering::Relaxed)
+    /// 查询指定账号的每分钟请求上限（0 = 不限）；账号不存在（如请求期间被删除）返回 `None`。
+    pub fn max_rpm_of(&self, id: u64) -> Option<u32> {
+        self.entries
+            .lock()
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.credentials.max_rpm)
     }
 
-    /// 热切换每账号 RPM 上限（0 = 不限），仅影响运行时，持久化由调用方负责
-    pub fn set_max_rpm_per_credential(&self, value: u32) {
-        self.max_rpm_per_credential.store(value, Ordering::Relaxed);
+    /// 把旧版全局 maxRpmPerCredential 写入尚未设置账号级上限的账号并落盘，返回迁移的账号数。
+    pub fn migrate_legacy_max_rpm(&self, legacy: u32) -> anyhow::Result<usize> {
+        if legacy == 0 {
+            return Ok(0);
+        }
+        let migrated = {
+            let mut entries = self.entries.lock();
+            let mut count = 0;
+            for e in entries.iter_mut().filter(|e| e.credentials.max_rpm == 0) {
+                e.credentials.max_rpm = legacy;
+                count += 1;
+            }
+            count
+        };
+        if migrated > 0 {
+            self.persist_credentials()?;
+        }
+        Ok(migrated)
     }
 
     /// 获取当前活动账号的克隆（仅测试使用）

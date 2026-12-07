@@ -64,14 +64,18 @@ fn effective_reserve_floor_takes_stricter_rule() {
 
 #[test]
 fn record_credits_used_triggers_reserve_disable_and_switches() {
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.priority = 0;
-    c1.reserve_credits = Some(1_000.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        priority: 0,
+        reserve_credits: Some(1_000.0),
+        ..Default::default()
+    };
 
-    let mut c2 = KiroCredentials::default();
-    c2.id = Some(2);
-    c2.priority = 1;
+    let c2 = KiroCredentials {
+        id: Some(2),
+        priority: 1,
+        ..Default::default()
+    };
 
     let manager =
         MultiTokenManager::new(Config::default(), vec![c1, c2], None, None, true).unwrap();
@@ -92,9 +96,11 @@ fn record_credits_used_triggers_reserve_disable_and_switches() {
 #[test]
 fn refresh_before_upstream_billing_preserves_unbilled_delta_and_reconciles_when_billed() {
     // 总额 1000、上游已用 850、底线 100，本地扣 60 触线（剩余 90）
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.reserve_credits = Some(100.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        reserve_credits: Some(100.0),
+        ..Default::default()
+    };
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
 
     let reset_ts = (Utc::now() + ChronoDuration::days(10)).timestamp() as f64;
@@ -187,9 +193,11 @@ fn refresh_before_upstream_billing_preserves_unbilled_delta_and_reconciles_when_
 
 #[test]
 fn cold_start_unknown_delta_preserved_on_first_sync() {
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.reserve_credits = Some(100.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        reserve_credits: Some(100.0),
+        ..Default::default()
+    };
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
 
     manager.record_credits_used_for_identity(1, Some(0), 80.0);
@@ -222,9 +230,11 @@ fn cold_start_unknown_delta_preserved_on_first_sync() {
 
 #[test]
 fn stale_unsupported_cannot_overwrite_newer_known_snapshot() {
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.reserve_credits = Some(100.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        reserve_credits: Some(100.0),
+        ..Default::default()
+    };
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
 
     manager.update_balance_snapshot_for_identity(1, 0, 0.0, 0, &mock_usage(1_000.0, 500.0, None));
@@ -245,9 +255,11 @@ fn stale_unsupported_cannot_overwrite_newer_known_snapshot() {
 
 #[test]
 fn atomic_identity_bump_rejects_inflight_old_version_metering() {
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.reserve_credits = Some(1_000.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        reserve_credits: Some(1_000.0),
+        ..Default::default()
+    };
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
 
     manager.update_balance_snapshot_for_identity(1, 0, 0.0, 0, &mock_usage(5_000.0, 4_500.0, None));
@@ -282,9 +294,11 @@ fn atomic_identity_bump_rejects_inflight_old_version_metering() {
 
 #[test]
 fn startup_cleanup_clears_quota_limit_when_rule_lowered_or_cleared() {
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.reserve_credits = Some(1_000.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        reserve_credits: Some(1_000.0),
+        ..Default::default()
+    };
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
 
     manager.update_balance_snapshot_for_identity(1, 0, 0.0, 0, &mock_usage(5_000.0, 4_200.0, None));
@@ -305,9 +319,11 @@ fn startup_cleanup_clears_quota_limit_when_rule_lowered_or_cleared() {
 
 #[test]
 fn expired_next_reset_gets_cooldown_and_empty_breakdown_ignored() {
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.reserve_credits = Some(1_000.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        reserve_credits: Some(1_000.0),
+        ..Default::default()
+    };
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
 
     let past_ts = (Utc::now() - ChronoDuration::hours(1)).timestamp() as f64;
@@ -350,9 +366,11 @@ fn expired_next_reset_gets_cooldown_and_empty_breakdown_ignored() {
 
 #[test]
 fn lowering_or_clearing_reserve_recovers_disabled_account() {
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.reserve_percent = Some(20.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        reserve_percent: Some(20.0),
+        ..Default::default()
+    };
 
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
     manager.update_balance_snapshot_for_identity(
@@ -380,11 +398,13 @@ fn lowering_or_clearing_reserve_recovers_disabled_account() {
 #[tokio::test]
 async fn stale_token_captured_before_identity_swap_cannot_charge_new_identity() {
     let future_exp = (Utc::now() + ChronoDuration::hours(2)).to_rfc3339();
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.access_token = Some("old-token".to_string());
-    c1.expires_at = Some(future_exp);
-    c1.reserve_credits = Some(1_000.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        access_token: Some("old-token".to_string()),
+        expires_at: Some(future_exp),
+        reserve_credits: Some(1_000.0),
+        ..Default::default()
+    };
 
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
 
@@ -435,9 +455,11 @@ async fn stale_token_captured_before_identity_swap_cannot_charge_new_identity() 
 
 #[test]
 fn same_cycle_usage_drop_preserves_delta_while_reset_and_utc_month_clear_it() {
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.reserve_credits = Some(100.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        reserve_credits: Some(100.0),
+        ..Default::default()
+    };
     let manager = MultiTokenManager::new(Config::default(), vec![c1], None, None, true).unwrap();
 
     let reset_ts = (Utc::now() + ChronoDuration::days(10)).timestamp() as f64;
@@ -550,21 +572,25 @@ async fn isolated_e2e_switchover_402_patch_null_recovery_and_restart() {
     let creds_path = dir_path.join("credentials.json");
     let future_exp = (Utc::now() + ChronoDuration::hours(2)).to_rfc3339();
 
-    let mut c1 = KiroCredentials::default();
-    c1.id = Some(1);
-    c1.priority = 0;
-    c1.access_token = Some("tok-1".to_string());
-    c1.refresh_token = Some("rt-1".to_string());
-    c1.expires_at = Some(future_exp.clone());
-    c1.reserve_credits = Some(100.0);
+    let c1 = KiroCredentials {
+        id: Some(1),
+        priority: 0,
+        access_token: Some("tok-1".to_string()),
+        refresh_token: Some("rt-1".to_string()),
+        expires_at: Some(future_exp.clone()),
+        reserve_credits: Some(100.0),
+        ..Default::default()
+    };
 
-    let mut c2 = KiroCredentials::default();
-    c2.id = Some(2);
-    c2.priority = 1;
-    c2.access_token = Some("tok-2".to_string());
-    c2.refresh_token = Some("rt-2".to_string());
-    c2.expires_at = Some(future_exp);
-    c2.reserve_credits = Some(100.0);
+    let c2 = KiroCredentials {
+        id: Some(2),
+        priority: 1,
+        access_token: Some("tok-2".to_string()),
+        refresh_token: Some("rt-2".to_string()),
+        expires_at: Some(future_exp),
+        reserve_credits: Some(100.0),
+        ..Default::default()
+    };
 
     let manager = Arc::new(
         MultiTokenManager::new(

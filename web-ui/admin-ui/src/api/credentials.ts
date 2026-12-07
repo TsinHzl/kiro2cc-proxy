@@ -36,6 +36,7 @@ import type {
   ChatSessionMeta,
   ReleaseNotesResponse,
   DumpFilesResponse,
+  DumpClearResponse,
   UiPreferences,
   UpdateUiPreferencesRequest,
 } from '@/types/api'
@@ -145,15 +146,13 @@ export async function setSuggestionMode(enabled: boolean): Promise<{ success: bo
   return data
 }
 
-// 获取运行时配置（maxRpm / port / proxyUrl / writeChunkingMaxLines）
+// 获取运行时配置（port / proxyUrl / writeChunkingMaxLines）
 export async function getRuntimeConfig(): Promise<{
-  maxRpmPerCredential: number
   port: number
   proxyUrl: string | null
   writeChunkingMaxLines: number
 }> {
   const { data } = await api.get<{
-    maxRpmPerCredential: number
     port: number
     proxyUrl: string | null
     writeChunkingMaxLines: number
@@ -161,9 +160,8 @@ export async function getRuntimeConfig(): Promise<{
   return data
 }
 
-// 设置运行时配置（仅更新传入字段；maxRpm / writeChunkingMaxLines 热生效，port/proxyUrl 重启后生效）
+// 设置运行时配置（仅更新传入字段；writeChunkingMaxLines 热生效，port/proxyUrl 重启后生效）
 export async function setRuntimeConfig(payload: {
-  maxRpmPerCredential?: number
   writeChunkingMaxLines?: number
   port?: number
   proxyUrl?: string
@@ -259,6 +257,12 @@ export async function setDebugLogs(enabled: boolean): Promise<{ success: boolean
 // 获取 dump 落盘文件清单（仅 JSON；二进制下载走 fetch + Blob，不经本层）
 export async function getDumpFiles(): Promise<DumpFilesResponse> {
   const { data } = await api.get<DumpFilesResponse>('/dump-kiro-body/files')
+  return data
+}
+
+// 清空全部 dump 落盘文件
+export async function clearDumpFiles(): Promise<DumpClearResponse> {
+  const { data } = await api.delete<DumpClearResponse>('/dump-kiro-body/files')
   return data
 }
 

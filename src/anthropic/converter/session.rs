@@ -66,6 +66,70 @@ pub(super) fn extract_session_id(user_id: &str) -> Option<String> {
     None
 }
 
+/// 客户端显式声明的会话标识（请求头 / `prompt_cache_key`）参与派生的长度上限（字符数）。
+///
+/// 截断发生在哈希之前，超出部分被丢弃：仅在前 256 个字符之后才不同的两个标识会得到
+/// 同一个 session UUID，从而共享上游 prompt cache 与 sticky 账号绑定。
+/// 正常的线程 ID / UUID 远短于该值，只有不守协议的异常客户端才会碰到；
+/// 取值与 `openai::MAX_USER_FIELD_LEN` 一致，目的是限制客户端可控输入的规模，不是为了哈希性能。
+const MAX_EXPLICIT_SESSION_LEN: usize = 256;
+
+/// 把客户端显式声明的会话标识归一为稳定的 v4 UUID。
+///
+/// - 本身是合法 UUID：与 [`extract_session_id`] 的纯 UUID 直通一致，只归一版本位并转小写；
+/// - 其他任意字符串（线程名、`source:parent` 这类复合键等）：SHA-256 派生，同一输入恒得同一 UUID。
+///
+/// 无状态：不依赖进程内会话表，重启与多实例部署下结果一致。哈希带独立域前缀
+/// `explicit-session:`，与 [`derive_fallback_conversation_id`] 的 `fallback-conversation:`
+/// 互不碰撞。空白串返回 `None`。
+pub(crate) fn explicit_session_uuid(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let capped = truncate_chars(trimmed, MAX_EXPLICIT_SESSION_LEN);
+    if is_valid_uuid(capped) {
+        return Some(normalize_uuid_v4(capped));
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(b"explicit-session:");
+    hasher.update(capped.as_bytes());
+    let digest = hasher.finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    // 与 fallback 派生相同：强制 UUID v4 的 Version / Variant 位，避免上游严格解析器拒绝
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Some(uuid::Uuid::from_bytes(bytes).to_string())
+}
+
+/// 请求没有可解析的 `metadata.user_id` 会话时，用客户端显式声明的标识补上。
+///
+/// 优先级：请求体里已有的可解析会话（Claude Code 的 `metadata.user_id`、OpenAI 层透传的
+/// `prompt_cache_key` / `user`）**优先于**调用方传入的 `raw`（通常来自请求头），
+/// 因此对已有会话身份的客户端是严格的无变化。只有原本会落到
+/// [`derive_fallback_conversation_id`] 的请求才会被改写。
+///
+/// 返回 `true` 表示发生了改写。
+pub(crate) fn fill_session_if_absent(req: &mut MessagesRequest, raw: Option<&str>) -> bool {
+    let has_session = req
+        .metadata
+        .as_ref()
+        .and_then(|m| m.user_id.as_deref())
+        .and_then(extract_session_id)
+        .is_some();
+    if has_session {
+        return false;
+    }
+    let Some(id) = raw.and_then(explicit_session_uuid) else {
+        return false;
+    };
+    req.metadata
+        .get_or_insert(crate::anthropic::types::Metadata { user_id: None })
+        .user_id = Some(id);
+    true
+}
+
 /// 从 conversationId 派生稳定的 agentContinuationId
 ///
 /// 使用 conversationId 的 SHA-256 哈希前 16 字节，格式化为 UUID 形式。

@@ -365,6 +365,7 @@ fn build_device_credential(
         token_endpoint: None,
         scopes: None,
         priority: 0,
+        max_rpm: 0,
         region: Some(region),
         auth_region: None,
         api_region: None,

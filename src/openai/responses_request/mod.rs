@@ -27,7 +27,7 @@
 use serde_json::{Value, json};
 
 use super::chat_request::{
-    DEFAULT_MAX_TOKENS, MessageAccumulator, convert_reasoning_effort, flatten_text,
+    DEFAULT_MAX_TOKENS, MessageAccumulator, apply_reasoning_effort, flatten_text,
     warn_if_tool_choice_unsupported,
 };
 use super::model_map::map_model;
@@ -123,16 +123,15 @@ pub(crate) fn convert(body: &Value) -> Result<ConvertedResponsesRequest, String>
         anthropic["tools"] = Value::Array(std::mem::take(&mut tools.tools));
     }
 
-    super::pass_through_user(body, &mut anthropic);
+    super::pass_through_session_identity(body, &mut anthropic);
 
     warn_if_tool_choice_unsupported(body.get("tool_choice"));
 
-    if let Some(thinking) = convert_reasoning_effort(
+    apply_reasoning_effort(
         body.get("reasoning").and_then(|r| r.get("effort")),
         max_tokens,
-    ) {
-        anthropic["thinking"] = thinking;
-    }
+        &mut anthropic,
+    );
 
     Ok(ConvertedResponsesRequest {
         client_model,

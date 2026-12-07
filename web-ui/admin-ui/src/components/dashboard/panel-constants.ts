@@ -29,8 +29,15 @@ export const CHAT_SIDEBAR_OPEN_STORAGE_KEY = 'playground:v1:sidebar-open'
 export const ACCOUNT_SORT_STORAGE_KEY = 'account-sort-key'
 /** 账号表排序持久化：方向（asc/desc），换列/恢复默认时移除 */
 export const ACCOUNT_SORT_STORAGE_KEY_DIR = 'account-sort-dir'
-// 与 aside/main 的 Tailwind `duration-200` 宽度过渡保持一致，Logo 头部布局延迟这么久才跟随切换
-export const SIDEBAR_TRANSITION_MS = 200
+/** 侧边栏展开/收起统一缓动与时长（与主题过渡一致的五次方 ease-out，尊重减弱动效偏好） */
+export const SIDEBAR_MOTION_BASE =
+  'duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
+/** 侧边栏辅助文本/徽标退场：先于容器收紧快速淡出左移，避免被裁剪边界挤压 */
+export const SIDEBAR_LABEL_HIDE =
+  'pointer-events-none -translate-x-1.5 opacity-0 duration-150 ease-out'
+/** 侧边栏辅助文本/徽标入场：略微延后待空间打开后再柔和浮现 */
+export const SIDEBAR_LABEL_SHOW =
+  'translate-x-0 opacity-100 delay-75 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 export function readStoredSidebarCollapsed(): boolean {
   try {

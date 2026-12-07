@@ -90,6 +90,21 @@
     --quota-danger-badge-bg: #fff1f2;
     --quota-danger-badge-text: #d81c45;
     --code-bg: #FBFBFC;
+    /* 代码块语法着色令牌（highlight.js 语义类）。取值以默认主题的 --surface-2（浅色 #FAFAFB / 暗色 #1B1E22）
+       为底校准到 WCAG AA 4.5:1；36 个色彩主题会覆写 --surface-2，偏色底色下部分取值可能低于 4.5
+       （实测最低 2.77:1，见 dark-nord 的注释色）。不纳入 scripts/theme-contrast.py 审计矩阵
+       （该脚本只校验既有语义令牌），如需逐主题达标请在对应 .theme-<id> 内覆写。 */
+    --hljs-comment: #5F646B;
+    --hljs-keyword: #A626A4;
+    --hljs-string: #3E7F3A;
+    --hljs-number: #986801;
+    --hljs-title: #2C63D9;
+    --hljs-attr: #986801;
+    --hljs-built-in: #8A5D00;
+    --hljs-literal: #01709A;
+    --hljs-meta: #5F646B;
+    --hljs-add: #137A4C;
+    --hljs-del: #BB3538;
     --shadow-sm: 0 1px 2px rgba(16, 18, 20, .05), 0 0 0 0.5px var(--hairline);
     --shadow-md: 0 4px 16px -4px rgba(16, 18, 20, .10), 0 1px 3px rgba(16, 18, 20, .05), 0 0 0 0.5px var(--hairline);
     --shadow-pop: 0 16px 40px -10px rgba(16, 18, 20, .18), 0 2px 8px rgba(16, 18, 20, .08), 0 0 0 0.5px var(--hairline-2);
@@ -166,6 +181,21 @@
     --quota-danger-badge-bg: rgba(244, 63, 94, .15);
     --quota-danger-badge-text: #fb7185;
     --code-bg: #0A0B0D;
+    /* 代码块语法着色令牌（highlight.js 语义类）。取值以默认主题的 --surface-2（浅色 #FAFAFB / 暗色 #1B1E22）
+       为底校准到 WCAG AA 4.5:1；36 个色彩主题会覆写 --surface-2，偏色底色下部分取值可能低于 4.5
+       （实测最低 2.77:1，见 dark-nord 的注释色）。不纳入 scripts/theme-contrast.py 审计矩阵
+       （该脚本只校验既有语义令牌），如需逐主题达标请在对应 .theme-<id> 内覆写。 */
+    --hljs-comment: #8B9099;
+    --hljs-keyword: #C678DD;
+    --hljs-string: #98C379;
+    --hljs-number: #D19A66;
+    --hljs-title: #61AFEF;
+    --hljs-attr: #D19A66;
+    --hljs-built-in: #E5C07B;
+    --hljs-literal: #56B6C2;
+    --hljs-meta: #9AA1A9;
+    --hljs-add: #98C379;
+    --hljs-del: #E06C75;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .42), 0 0 0 0.5px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, .03);
     --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, .6), 0 1px 3px rgba(0, 0, 0, .42), 0 0 0 0.5px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, .04);
     --shadow-pop: 0 20px 48px -12px rgba(0, 0, 0, .75), 0 2px 8px rgba(0, 0, 0, .5), 0 0 0 0.5px var(--hairline-2), inset 0 1px 0 rgba(255, 255, 255, .05);
@@ -215,6 +245,79 @@
   :root.dark {
     color-scheme: dark;
   }
+}
+
+/* 对话页代码块语法着色（highlight.js 输出的 .hljs-* 语义类）。
+   只做配色，不改字号/行距，容器样式仍由 markdown.tsx 的 CodeBlock 承载。
+   必须写在 @layer 之外：这些类名由 highlight.js 运行时动态生成，源码里不存在，
+   放进 @layer components 会被 Tailwind 的内容扫描当作未使用类裁掉，只剩 .hljs 本身。 */
+.hljs {
+  background: transparent;
+  color: inherit;
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--hljs-comment);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-formula {
+  color: var(--hljs-keyword);
+}
+.hljs-string,
+.hljs-regexp {
+  color: var(--hljs-string);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-link {
+  color: var(--hljs-number);
+}
+.hljs-title,
+.hljs-section,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--hljs-title);
+  font-weight: 600;
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-property {
+  color: var(--hljs-attr);
+}
+.hljs-built_in {
+  color: var(--hljs-built-in);
+}
+.hljs-type,
+.hljs-params,
+.hljs-title.class_ {
+  color: var(--hljs-built-in);
+}
+.hljs-literal,
+.hljs-boolean,
+.hljs-meta-keyword {
+  color: var(--hljs-literal);
+}
+.hljs-meta {
+  color: var(--hljs-meta);
+}
+.hljs-addition {
+  color: var(--hljs-add);
+}
+.hljs-deletion {
+  color: var(--hljs-del);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 600;
 }
 
 /* 开启「极光玻璃」（<html class="canvas-gradient">）时的极光渐变与磨砂玻璃令牌。

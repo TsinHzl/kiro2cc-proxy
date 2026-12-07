@@ -577,9 +577,11 @@ pub(crate) mod tests {
     #[test]
     fn test_validate_refresh_token_external_idp_skips_length_check() {
         // Azure AD refresh_token 可能短于 100 字符，external_idp 账号应跳过长度限制
-        let mut cred = KiroCredentials::default();
-        cred.auth_method = Some("external_idp".to_string());
-        cred.refresh_token = Some("short_token_42".to_string()); // 远小于 100 字符
+        let cred = KiroCredentials {
+            auth_method: Some("external_idp".to_string()),
+            refresh_token: Some("short_token_42".to_string()), // 远小于 100 字符
+            ..Default::default()
+        };
         assert!(
             validate_refresh_token(&cred).is_ok(),
             "external_idp 账号应跳过 100 字符下限"
@@ -588,9 +590,11 @@ pub(crate) mod tests {
 
     #[test]
     fn test_validate_refresh_token_social_still_enforces_length() {
-        let mut cred = KiroCredentials::default();
-        cred.auth_method = Some("social".to_string());
-        cred.refresh_token = Some("short".to_string());
+        let cred = KiroCredentials {
+            auth_method: Some("social".to_string()),
+            refresh_token: Some("short".to_string()),
+            ..Default::default()
+        };
         assert!(
             validate_refresh_token(&cred).is_err(),
             "social 账号仍然应该强制 100 字符下限"
@@ -599,9 +603,11 @@ pub(crate) mod tests {
 
     #[test]
     fn test_validate_refresh_token_no_auth_method_enforces_length() {
-        let mut cred = KiroCredentials::default();
-        cred.auth_method = None;
-        cred.refresh_token = Some("short".to_string());
+        let cred = KiroCredentials {
+            auth_method: None,
+            refresh_token: Some("short".to_string()),
+            ..Default::default()
+        };
         assert!(
             validate_refresh_token(&cred).is_err(),
             "未指定 auth_method 应使用默认长度限制"

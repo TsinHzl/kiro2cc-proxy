@@ -17,6 +17,7 @@ const TooltipContent = React.forwardRef<
       sideOffset={sideOffset}
       className={cn(
         'z-50 whitespace-nowrap rounded-[5px] bg-ink px-2 py-1 text-[11px] font-medium text-sidebar shadow-panel',
+        'origin-[var(--radix-tooltip-content-transform-origin)] data-[state=delayed-open]:animate-popover-in data-[state=instant-open]:animate-popover-in data-[state=closed]:animate-popover-out motion-reduce:data-[state=delayed-open]:animate-none motion-reduce:data-[state=instant-open]:animate-none motion-reduce:data-[state=closed]:animate-none',
         className,
       )}
       {...props}

@@ -212,6 +212,28 @@ async fn main() {
     });
     let token_manager = Arc::new(token_manager);
 
+    // 旧版全局 maxRpmPerCredential 一次性迁移为账号级 maxRpm，成功后从 config.json 移除该键；
+    // 无账号时保留旧键，待首批账号加载后的下次启动再迁移
+    if config.max_rpm_per_credential > 0 && token_manager.total_count() > 0 {
+        match token_manager.migrate_legacy_max_rpm(config.max_rpm_per_credential) {
+            Ok(n) => {
+                tracing::info!(
+                    "已将旧版全局 maxRpmPerCredential={} 迁移到 {} 个账号",
+                    config.max_rpm_per_credential,
+                    n
+                );
+                if let Err(e) = admin::remove_legacy_max_rpm_key(std::path::Path::new(&config_path))
+                {
+                    tracing::error!(
+                        "从 config.json 移除 maxRpmPerCredential 失败: {}；请手动删除该键，否则下次启动会再次覆盖未设置上限的账号",
+                        e
+                    );
+                }
+            }
+            Err(e) => tracing::error!("迁移 maxRpmPerCredential 失败，下次启动重试: {}", e),
+        }
+    }
+
     // 账号保活：后台定期刷新长期闲置的账号（始终开启，间隔由 credentialKeepAliveHours 配置）
     kiro::token_manager::set_keep_alive_hours(config.credential_keep_alive_hours);
     tracing::info!(

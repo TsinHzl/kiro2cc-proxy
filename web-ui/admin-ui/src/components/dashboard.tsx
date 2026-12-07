@@ -44,7 +44,7 @@ import { DashboardDialogs } from '@/components/dashboard/dialogs'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { DashboardHeadMetrics } from '@/components/dashboard/head-metrics'
 import { useBalanceFetcher } from '@/components/dashboard/use-balance-fetcher'
-import { ACCOUNT_SORT_STORAGE_KEY, ACCOUNT_SORT_STORAGE_KEY_DIR, CREDITS_DELTA_MIN_BASE, formatLocalDate, SIDEBAR_TRANSITION_MS, readStoredSidebarCollapsed, writeStoredSidebarCollapsed } from '@/components/dashboard/panel-constants'
+import { ACCOUNT_SORT_STORAGE_KEY, ACCOUNT_SORT_STORAGE_KEY_DIR, CREDITS_DELTA_MIN_BASE, formatLocalDate, SIDEBAR_MOTION_BASE, readStoredSidebarCollapsed, writeStoredSidebarCollapsed } from '@/components/dashboard/panel-constants'
 
 interface DashboardProps {
   onLogout: () => void
@@ -55,17 +55,15 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const { theme, toggleTheme } = useTheme()
   const [activeTab, setActiveTab] = useState<'credentials' | 'apikeys' | 'settings' | 'logs' | 'models' | 'chat' | 'changelog' | 'theme' | 'docs'>('credentials')
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed)
-  // 侧边栏内容（header/nav/footer 的 flex 方向、间距、文字显隐）无法被 CSS transition 平滑插值，
-  // 故延迟到宽度动画半程、内容淡为透明时才瞬切，避免可见的布局跳变
-  const [sidebarContentCollapsed, setSidebarContentCollapsed] = useState<boolean>(sidebarCollapsed)
-  // 与 sidebarContentCollapsed 的瞬切时机配合：切换前淡出、切换后淡入，把布局跳变藏在不可见的瞬间
-  const [sidebarContentFading, setSidebarContentFading] = useState(false)
-  // 服务端首次同步状态时直接落位，跳过淡出/淡入闪烁
-  const skipSidebarFadeRef = useRef(false)
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true,
+  )
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   useEffect(() => {
     const mql = window.matchMedia('(min-width: 768px)')
+    setIsDesktop(mql.matches)
     const onChange = (e: MediaQueryListEvent) => {
+      setIsDesktop(e.matches)
       if (e.matches) setMobileNavOpen(false)
     }
     mql.addEventListener('change', onChange)
@@ -94,6 +92,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [modelsCredentialId, setModelsCredentialId] = useState<number | null>(null)
   const [kiroSocialDialogOpen, setKiroSocialDialogOpen] = useState(false)
   const [kiroDeviceDialogOpen, setKiroDeviceDialogOpen] = useState(false)
+  const [kiroLoginChoiceOpen, setKiroLoginChoiceOpen] = useState(false)
   const [batchImportDialogOpen, setBatchImportDialogOpen] = useState(false)
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
@@ -109,6 +108,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [dailyCustomRange, setDailyCustomRange] = useState<CustomRange | null>(null)
   // 日明细页的返回目标：从「每日统计」汇总页下钻 → 回汇总页；其余路径 → 回使用日志页
   const [dailyDetailFromSummary, setDailyDetailFromSummary] = useState(false)
+  // 使用日志页的 API Key / 账号过滤：与区间同层持有，切换 tab 后返回仍保持
+  const [dailyApiKeyId, setDailyApiKeyId] = useState<number | null>(null)
+  const [dailyCredentialId, setDailyCredentialId] = useState<number | null>(null)
   // 每日统计汇总页的区间选择：提升持有，下钻日明细返回后保持
   const [dailySummaryRange, setDailySummaryRange] = useState<SummaryRangeKey>('7')
   const [dailySummaryCustomRange, setDailySummaryCustomRange] = useState<CustomRange | null>(null)
@@ -242,6 +244,19 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const cumulativeAttempts = allCredentials.reduce((sum, c) => sum + c.successCount + c.failureCount, 0)
   const cumulativeFailureRate = cumulativeAttempts > 0 ? (cumulativeFailures / cumulativeAttempts) * 100 : null
 
+  // 过滤条件生命周期随 Dashboard 会话延长（切 tab 不再卸载重置），删除 API Key / 账号后
+  // 选中 ID 会残留：查询恒空、下拉只剩 #N 兜底标签。列表尚未加载（undefined）时不判定，
+  // 避免首次渲染把有效选择误清；已加载的空列表仍需复位（删光最后一项后同样要清掉残留 ID）。
+  useEffect(() => {
+    if (dailyApiKeyId === null || apiKeys === undefined) return
+    if (!apiKeys.some((k) => k.id === dailyApiKeyId)) setDailyApiKeyId(null)
+  }, [apiKeys, dailyApiKeyId])
+  useEffect(() => {
+    const credentials = data?.credentials
+    if (dailyCredentialId === null || credentials === undefined) return
+    if (!credentials.some((c) => c.id === dailyCredentialId)) setDailyCredentialId(null)
+  }, [data?.credentials, dailyCredentialId])
+
   // ===== 搜索 / 筛选 / 分页派生管道（排序状态在 T15 接表头时接入 sortCredentials）=====
   // 搜索：昵称 / 邮箱 / 账号 ID，不区分大小写
   const filtered = useMemo(() => {
@@ -315,18 +330,35 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   // 账号列表加载后触发模型数批量刷新：仅刷新缓存缺失/过期的账号（后端 30 分钟 TTL），
   // 完成后 invalidate 列表让昵称右侧的模型数徽标自动补全。
-  // 以账号 id 签名而非一次性守卫：新增/登录账号后列表变化会再次触发，
-  // 后端按 TTL 去重，重复触发只多一次轻量 POST。
-  const lastRefreshedIdsRef = useRef('')
+  // 触发签名 = 账号集合 + 缺失集合：后端为 stale-while-revalidate，仅服务进程重启
+  // （进程内缓存清空）会整批带出空值；仅比较账号集合会漏掉这种变化，徽标缺席到整页刷新。
+  // 基线随列表快照无条件跟进：补全后再次整批变空时仍能与旧快照区分，不会漏补刷。
+  // 补全瞬间会再空刷新一次（后端全新鲜时直接返回 0/0），之后无变化即停；
+  // 上游持续失败不改变缺失集合，不会形成请求循环。
+  const lastRefreshTriggerRef = useRef({ ids: '', missing: '' })
   const credentialIds = useMemo(
     () => (data?.credentials ?? []).map(c => c.id).join(','),
     [data?.credentials],
   )
+  const missingModelCountKey = useMemo(
+    () =>
+      (data?.credentials ?? [])
+        .filter(c => !c.disabled && c.modelCount == null)
+        .map(c => c.id)
+        .join(','),
+    [data?.credentials],
+  )
   useEffect(() => {
-    if (!credentialIds || lastRefreshedIdsRef.current === credentialIds) return
-    lastRefreshedIdsRef.current = credentialIds
+    if (!credentialIds) return
+    const last = lastRefreshTriggerRef.current
+    const idsChanged = last.ids !== credentialIds
+    const missingChanged = missingModelCountKey !== last.missing
+    // ref 无条件跟进当前快照：即使本次不触发，也要记住「已同步过这个缺失集合」，
+    // 否则补全后再次整批变空时会因与旧 ref 相同而被永久跳过
+    lastRefreshTriggerRef.current = { ids: credentialIds, missing: missingModelCountKey }
+    if (!idsChanged && !missingChanged) return
     refreshModelCounts()
-  }, [credentialIds, refreshModelCounts])
+  }, [credentialIds, missingModelCountKey, refreshModelCounts])
 
   const handleViewBalance = (id: number) => {
     setSelectedCredentialId(id)
@@ -373,7 +405,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
       { adminSidebarCollapsed: next },
       {
         onError: (err) => {
-          skipSidebarFadeRef.current = true
           setSidebarCollapsed(prev)
           writeStoredSidebarCollapsed(prev)
           toast.error(t('credentials.toastOpFailed', { message: extractErrorMessage(err) }))
@@ -387,30 +418,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
     if (!uiPreferences) return
     writeStoredSidebarCollapsed(uiPreferences.adminSidebarCollapsed)
     if (sidebarCollapsedRef.current !== uiPreferences.adminSidebarCollapsed) {
-      skipSidebarFadeRef.current = true
       setSidebarCollapsed(uiPreferences.adminSidebarCollapsed)
     }
   }, [uiPreferences?.adminSidebarCollapsed])
-
-  const isSidebarMount = useRef(true)
-  useEffect(() => {
-    if (isSidebarMount.current) {
-      isSidebarMount.current = false
-      return
-    }
-    if (skipSidebarFadeRef.current) {
-      skipSidebarFadeRef.current = false
-      setSidebarContentCollapsed(sidebarCollapsed)
-      setSidebarContentFading(false)
-      return
-    }
-    setSidebarContentFading(true)
-    const timer = window.setTimeout(() => {
-      setSidebarContentCollapsed(sidebarCollapsed)
-      setSidebarContentFading(false)
-    }, SIDEBAR_TRANSITION_MS / 2)
-    return () => window.clearTimeout(timer)
-  }, [sidebarCollapsed])
 
   // 选择管理
   const toggleSelect = (id: number) => {
@@ -819,8 +829,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       {/* 左侧 Sidebar（自本文件拆出，纯代码搬移） */}
       <Sidebar
         sidebarCollapsed={sidebarCollapsed}
-        sidebarContentCollapsed={sidebarContentCollapsed}
-        sidebarContentFading={sidebarContentFading}
+        isDesktop={isDesktop}
         navGroups={navGroups}
         serverInfo={serverInfo}
         serverInfoError={!!serverInfoError}
@@ -833,7 +842,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       />
 
       {/* 主内容 */}
-      <main className={`${sidebarCollapsed ? 'ml-16' : 'ml-[208px]'} max-md:ml-0 flex-1 min-w-0 min-h-screen px-9 py-7 max-md:px-3.5 max-md:pt-[62px] max-md:pb-5 transition-all duration-200`}>
+      <main className={`${sidebarCollapsed ? 'ml-16' : 'ml-[208px]'} max-md:ml-0 flex-1 min-w-0 min-h-screen px-9 py-7 max-md:px-3.5 max-md:pt-[62px] max-md:pb-5 transition-[margin-left] ${SIDEBAR_MOTION_BASE}`}>
         {activeTab === 'logs' ? (
           <LogViewerPage />
         ) : activeTab === 'docs' ? (
@@ -880,6 +889,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
             onRangeChange={setDailyRange}
             customRange={dailyCustomRange}
             onCustomRangeChange={setDailyCustomRange}
+            apiKeyId={dailyApiKeyId}
+            onApiKeyChange={setDailyApiKeyId}
+            credentialId={dailyCredentialId}
+            onCredentialChange={setDailyCredentialId}
           />
         ) : dailyView === 'summary' ? (
           <DailySummaryPage
@@ -942,7 +955,16 @@ export function Dashboard({ onLogout }: DashboardProps) {
           creditsTrend={creditsTrend}
           cumulativeFailures={cumulativeFailures}
           cumulativeFailureRate={cumulativeFailureRate}
-          onTodayClick={() => { setDailyView('list'); setDailyFromSidebar(false); setDailyRange('today'); setDailyCustomRange(null); setDailyDetailFromSummary(false) }}
+          onTodayClick={() => {
+            setDailyView('list')
+            setDailyFromSidebar(false)
+            setDailyRange('today')
+            setDailyCustomRange(null)
+            // 卡片数值取自无过滤的 useDailyUsage()，落地页须回全量才与卡片一致
+            setDailyApiKeyId(null)
+            setDailyCredentialId(null)
+            setDailyDetailFromSummary(false)
+          }}
           onOpenDocs={() => { setActiveTab('docs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) }}
         />
 
@@ -958,8 +980,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
           verifyDialogOpen={verifyDialogOpen}
           openVerifyDialog={() => setVerifyDialogOpen(true)}
           verifyProgress={verifyProgress}
-          openKiroSocialLogin={() => setKiroSocialDialogOpen(true)}
-          openKiroDeviceLogin={() => setKiroDeviceDialogOpen(true)}
+          openKiroLoginChoice={() => setKiroLoginChoiceOpen(true)}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           statusFilter={statusFilter}
@@ -1019,6 +1040,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
         setKiroSocialDialogOpen={setKiroSocialDialogOpen}
         kiroDeviceDialogOpen={kiroDeviceDialogOpen}
         setKiroDeviceDialogOpen={setKiroDeviceDialogOpen}
+        kiroLoginChoiceOpen={kiroLoginChoiceOpen}
+        setKiroLoginChoiceOpen={setKiroLoginChoiceOpen}
         batchImportDialogOpen={batchImportDialogOpen}
         setBatchImportDialogOpen={setBatchImportDialogOpen}
         exportDialogOpen={exportDialogOpen}

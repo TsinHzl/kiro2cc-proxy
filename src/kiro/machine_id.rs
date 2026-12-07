@@ -130,8 +130,10 @@ mod tests {
 
     #[test]
     fn test_generate_with_credential_machine_id_overrides_config() {
-        let mut credentials = KiroCredentials::default();
-        credentials.machine_id = Some("b".repeat(64));
+        let credentials = KiroCredentials {
+            machine_id: Some("b".repeat(64)),
+            ..Default::default()
+        };
 
         let mut config = Config::default();
         config.machine_id = Some("a".repeat(64));
@@ -142,8 +144,10 @@ mod tests {
 
     #[test]
     fn test_generate_with_refresh_token() {
-        let mut credentials = KiroCredentials::default();
-        credentials.refresh_token = Some("test_refresh_token".to_string());
+        let credentials = KiroCredentials {
+            refresh_token: Some("test_refresh_token".to_string()),
+            ..Default::default()
+        };
         let config = Config::default();
 
         let result = generate_from_credentials(&credentials, &config);
@@ -162,8 +166,10 @@ mod tests {
 
     #[test]
     fn test_fallback_is_stable_per_credential() {
-        let mut credentials = KiroCredentials::default();
-        credentials.id = Some(u64::MAX - 10);
+        let credentials = KiroCredentials {
+            id: Some(u64::MAX - 10),
+            ..Default::default()
+        };
         let config = Config::default();
 
         let first = generate_from_credentials(&credentials, &config);
@@ -173,10 +179,14 @@ mod tests {
 
     #[test]
     fn test_fallback_differs_across_credentials() {
-        let mut cred_a = KiroCredentials::default();
-        cred_a.id = Some(u64::MAX - 20);
-        let mut cred_b = KiroCredentials::default();
-        cred_b.id = Some(u64::MAX - 21);
+        let cred_a = KiroCredentials {
+            id: Some(u64::MAX - 20),
+            ..Default::default()
+        };
+        let cred_b = KiroCredentials {
+            id: Some(u64::MAX - 21),
+            ..Default::default()
+        };
         let config = Config::default();
 
         let id_a = generate_from_credentials(&cred_a, &config);
@@ -217,8 +227,10 @@ mod tests {
 
     #[test]
     fn test_generate_with_uuid_machine_id() {
-        let mut credentials = KiroCredentials::default();
-        credentials.machine_id = Some("2582956e-cc88-4669-b546-07adbffcb894".to_string());
+        let credentials = KiroCredentials {
+            machine_id: Some("2582956e-cc88-4669-b546-07adbffcb894".to_string()),
+            ..Default::default()
+        };
 
         let config = Config::default();
 

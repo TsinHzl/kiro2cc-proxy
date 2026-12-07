@@ -42,6 +42,8 @@ export interface CredentialStatusItem {
   proxyUrl?: string
   /** 账号级 thinking adaptive 注入开关（客户端请求 thinking: adaptive 时按此开关注入 Kiro） */
   thinkingAdaptive: boolean
+  /** 账号级每分钟请求上限（0 = 不限） */
+  maxRpm: number
   /** 账号级按套餐百分比保留底线（可选，范围 (0, 100)） */
   reservePercent?: number
   /** 账号级按固定 credits 保留底线（可选，范围 > 0） */
@@ -174,6 +176,8 @@ export interface UpdateCredentialRequest {
   provider?: string
   /** 账号级 thinking adaptive 注入开关（可选，不传则不更新该字段） */
   thinkingAdaptive?: boolean
+  /** 账号级每分钟请求上限（可选，0 = 不限，热生效） */
+  maxRpm?: number
   /** 账号级按套餐百分比保留底线（不传不改；null 清除；(0, 100) 设置） */
   reservePercent?: number | null
   /** 账号级按固定 credits 保留底线（不传不改；null 清除；> 0 设置） */
@@ -260,6 +264,14 @@ export interface ModelItem {
   description?: string | null
   /** 上游声明的输入模态（`TEXT` / `IMAGE`）；上游未返回或回退静态表时为空数组 */
   input_types?: string[]
+  /** 公开定价（美元 / 百万 tokens）；仅用于展示，智能路由伪模型为 null */
+  pricing?: ModelPricing | null
+}
+
+export interface ModelPricing {
+  input: number
+  cacheRead: number
+  output: number
 }
 
 export interface ModelsResponse {
@@ -456,6 +468,11 @@ export interface DumpFilesResponse {
   maxFiles: number
   /** 归档总量上限，前端据此判断是否提示截断，不硬编码阈值 */
   maxArchiveBytes: number
+}
+
+// 清空 dump 落盘文件响应（后端 DELETE /dump-kiro-body/files）
+export interface DumpClearResponse {
+  deleted: number
 }
 
 // Admin UI 界面偏好（服务端持久化，跨设备同步）

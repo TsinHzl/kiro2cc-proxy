@@ -4,6 +4,7 @@ import { BalanceDialog } from '@/components/balance-dialog'
 import { ModelsDialog } from '@/components/models-dialog'
 import { BatchImportDialog } from '@/components/batch-import-dialog'
 import { ExportAccountsDialog } from '@/components/export-accounts-dialog'
+import { KiroLoginChoiceDialog } from '@/components/kiro-login-choice-dialog'
 import { KiroSocialLoginDialog } from '@/components/kiro-social-login-dialog'
 import { KiroDeviceLoginDialog } from '@/components/kiro-device-login-dialog'
 import { BatchVerifyDialog } from '@/components/batch-verify-dialog'
@@ -23,6 +24,8 @@ interface DashboardDialogsProps {
   setKiroSocialDialogOpen: (v: boolean) => void
   kiroDeviceDialogOpen: boolean
   setKiroDeviceDialogOpen: (v: boolean) => void
+  kiroLoginChoiceOpen: boolean
+  setKiroLoginChoiceOpen: (v: boolean) => void
   batchImportDialogOpen: boolean
   setBatchImportDialogOpen: (v: boolean) => void
   exportDialogOpen: boolean
@@ -48,6 +51,8 @@ export function DashboardDialogs({
   setKiroSocialDialogOpen,
   kiroDeviceDialogOpen,
   setKiroDeviceDialogOpen,
+  kiroLoginChoiceOpen,
+  setKiroLoginChoiceOpen,
   batchImportDialogOpen,
   setBatchImportDialogOpen,
   exportDialogOpen,
@@ -62,6 +67,20 @@ export function DashboardDialogs({
 }: DashboardDialogsProps) {
   return (
     <>
+      {/* 登录方式选择对话框：关闭自身的同时打开对应登录流程 */}
+      <KiroLoginChoiceDialog
+        open={kiroLoginChoiceOpen}
+        onOpenChange={setKiroLoginChoiceOpen}
+        onChooseSocial={() => {
+          setKiroLoginChoiceOpen(false)
+          setKiroSocialDialogOpen(true)
+        }}
+        onChooseDevice={() => {
+          setKiroLoginChoiceOpen(false)
+          setKiroDeviceDialogOpen(true)
+        }}
+      />
+
       {/* Kiro OAuth 登录对话框 */}
       <KiroSocialLoginDialog open={kiroSocialDialogOpen} onOpenChange={setKiroSocialDialogOpen} />
       <KiroDeviceLoginDialog open={kiroDeviceDialogOpen} onOpenChange={setKiroDeviceDialogOpen} />

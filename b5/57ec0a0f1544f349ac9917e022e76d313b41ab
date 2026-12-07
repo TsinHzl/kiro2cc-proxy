@@ -1,0 +1,27 @@
+web-ui/admin-ui/src/components/credential-models-card.tsx
+  9d9242c522cbf75e 7,19-21
+src/admin/service.rs
+  9d9242c522cbf75e 161-162
+web-ui/admin-ui/src/components/model-list-page.tsx
+  9d9242c522cbf75e 154-156,158,167,231,272-275,296,300,519-522
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "b557ec0a0f1544f349ac9917e022e76d313b41ab",
+  "prompts": {
+    "9d9242c522cbf75e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da30ba13-707a-4126-8cb4-0d3e113f89d2",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 26,
+      "total_deletions": 12,
+      "accepted_lines": 22,
+      "overriden_lines": 0
+    }
+  }
+}

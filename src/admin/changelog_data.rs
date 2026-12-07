@@ -69,6 +69,40 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.8".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "每账号 RPM 上限改为账号级设置，移入账号编辑弹窗",
+                        "The per-account RPM limit is now an account-level setting, moved into the account edit dialog",
+                    ),
+                    Bilingual::new(
+                        "支持显式会话标识（X-Session-Id / X-Conversation-Id），并将 OpenAI 推理强度透传到上游",
+                        "Added explicit session identifiers (X-Session-Id / X-Conversation-Id) and pass OpenAI reasoning effort through to upstream",
+                    ),
+                    Bilingual::new(
+                        "模型页新增模型定价列；对话页代码块支持按语言语法高亮",
+                        "The models page now has a pricing column, and code blocks in the chat page support per-language syntax highlighting",
+                    ),
+                ]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复长会话中累积的 token 预算提示被重复注入当前消息，现只保留最新一条（#78）",
+                        "Fixed accumulated token-budget reminders being injected repeatedly into the current message in long sessions; only the latest one is kept now (#78)",
+                    ),
+                    Bilingual::new(
+                        "修复模型定价口径与缓存读取显示为 0 的问题",
+                        "Fixed model pricing figures and cache-read tokens being displayed as 0",
+                    ),
+                    Bilingual::new(
+                        "修复模型数徽标在缓存过期后整列消失，以及使用日志过滤条件残留的问题",
+                        "Fixed the model-count badge column disappearing after cache expiry, and stale usage-log filters persisting",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.7".to_string(),
             is_latest: false,
             groups: vec![

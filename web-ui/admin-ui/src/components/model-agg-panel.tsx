@@ -6,7 +6,7 @@ import { ChevronDown } from 'lucide-react'
 import { CELL, PANEL, ROW_HOVER, TH_BASE, TableScroll } from '@/components/table-kit'
 import { formatCost, getModelColor } from '@/components/usage-log-table'
 import { useUsageByModel } from '@/hooks/use-credentials'
-import { formatTokenCount, localeTag } from '@/lib/locale'
+import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
 import type { UsageLogFilter } from '@/types/api'
 
 /** 逐模型用量表头：模型 + 5 个右对齐数值列 */
@@ -89,11 +89,18 @@ export function ModelAggPanel({
                     <td className={`${CELL} text-right font-mono text-[12px] tabular-nums text-ink-2`}>
                       {m.requests.toLocaleString(localeTag())}
                     </td>
-                    <td className={`${CELL} text-right font-mono text-[12px] tabular-nums text-ink-2`}>
-                      {formatTokenCount(m.inputTokens)}
+                    {/* 紧凑缩写避免超长数字撑高行高；完整值挂在 title 上，悬停可查 */}
+                    <td
+                      className={`${CELL} text-right font-mono text-[12px] tabular-nums text-ink-2`}
+                      title={formatTokenCount(m.inputTokens)}
+                    >
+                      {formatCompactToken(m.inputTokens)}
                     </td>
-                    <td className={`${CELL} text-right font-mono text-[12px] tabular-nums text-ink-2`}>
-                      {formatTokenCount(m.outputTokens)}
+                    <td
+                      className={`${CELL} text-right font-mono text-[12px] tabular-nums text-ink-2`}
+                      title={formatTokenCount(m.outputTokens)}
+                    >
+                      {formatCompactToken(m.outputTokens)}
                     </td>
                     <td className={`${CELL} text-right font-mono text-[12px] font-medium tabular-nums text-warn`}>
                       {formatCost(m.cost)}

@@ -134,14 +134,24 @@ impl AdminService {
         }
     }
 
-    /// 读取缓存的模型数（未缓存或已过期返回 None）
+    /// 读取最近一次成功拉取的模型数（不判过期：TTL 到期后仍展示旧值，待后台刷新覆盖）
+    ///
+    /// 若判过期，账号列表会在 TTL 到期后的每次重拉里把 `model_count` 置空，
+    /// 前端徽标整列消失且无法自行恢复。是否值得刷新由 `model_count_is_fresh` 判断。
     fn cached_model_count(&self, id: u64) -> Option<u32> {
-        let now = Utc::now().timestamp() as f64;
-        let cache = self.model_count_cache.lock();
-        cache
+        self.model_count_cache
+            .lock()
             .get(&id)
-            .filter(|(cached_at, _)| now - cached_at < MODEL_COUNT_TTL_SECS)
             .map(|(_, count)| *count)
+    }
+
+    /// 模型数缓存是否仍在有效期内（期内无需刷新上游）
+    fn model_count_is_fresh(&self, id: u64) -> bool {
+        let now = Utc::now().timestamp() as f64;
+        self.model_count_cache
+            .lock()
+            .get(&id)
+            .is_some_and(|(cached_at, _)| now - cached_at < MODEL_COUNT_TTL_SECS)
     }
 
     /// 刷新单个账号的模型数并写缓存；上游失败返回 None（不覆盖旧缓存以外的东西）
@@ -174,7 +184,7 @@ impl AdminService {
             .into_iter()
             .filter(|e| !e.disabled)
             .map(|e| e.id)
-            .filter(|id| self.cached_model_count(*id).is_none())
+            .filter(|id| !self.model_count_is_fresh(*id))
             .collect();
 
         // 并发刷新：每个账号一轮 token 刷新 + 最长 15s 的 ListAvailableModels，
@@ -1090,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn test_cached_model_count_respects_ttl() {
+    fn test_model_count_cache_is_stale_while_revalidate() {
         let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
         let service = AdminService::new(Arc::new(manager));
         let now = Utc::now().timestamp() as f64;
@@ -1098,13 +1108,18 @@ mod tests {
             let mut cache = service.model_count_cache.lock();
             cache.insert(1, (now, 7)); // 新鲜
             cache.insert(2, (now - MODEL_COUNT_TTL_SECS, 7)); // 恰好过期
-            cache.insert(3, (now - MODEL_COUNT_TTL_SECS + 1.0, 9)); // 差 1 秒未过期
+            cache.insert(3, (now - MODEL_COUNT_TTL_SECS - 1.0, 9)); // 已过期
         }
 
+        // 过期值仍返回旧值（避免徽标消失），新鲜度单独判定
         assert_eq!(service.cached_model_count(1), Some(7));
-        assert_eq!(service.cached_model_count(2), None);
+        assert!(service.model_count_is_fresh(1));
+        assert_eq!(service.cached_model_count(2), Some(7));
+        assert!(!service.model_count_is_fresh(2));
         assert_eq!(service.cached_model_count(3), Some(9));
+        assert!(!service.model_count_is_fresh(3));
         assert_eq!(service.cached_model_count(99), None); // 未缓存
+        assert!(!service.model_count_is_fresh(99));
     }
 
     #[test]

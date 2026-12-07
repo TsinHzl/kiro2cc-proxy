@@ -330,18 +330,31 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   // 账号列表加载后触发模型数批量刷新：仅刷新缓存缺失/过期的账号（后端 30 分钟 TTL），
   // 完成后 invalidate 列表让昵称右侧的模型数徽标自动补全。
-  // 以账号 id 签名而非一次性守卫：新增/登录账号后列表变化会再次触发，
-  // 后端按 TTL 去重，重复触发只多一次轻量 POST。
-  const lastRefreshedIdsRef = useRef('')
+  // 触发签名 = 账号集合 + 非空缺失集合：服务重启或缓存过期后重拉会带出空值，
+  // 仅比较账号集合会漏掉这种变化，徽标缺席到整页刷新。补全后缺失集合清空即停；
+  // 上游持续失败不改变缺失集合，不会形成请求循环。
+  const lastRefreshTriggerRef = useRef({ ids: '', missing: '' })
   const credentialIds = useMemo(
     () => (data?.credentials ?? []).map(c => c.id).join(','),
     [data?.credentials],
   )
+  const missingModelCountKey = useMemo(
+    () =>
+      (data?.credentials ?? [])
+        .filter(c => !c.disabled && c.modelCount == null)
+        .map(c => c.id)
+        .join(','),
+    [data?.credentials],
+  )
   useEffect(() => {
-    if (!credentialIds || lastRefreshedIdsRef.current === credentialIds) return
-    lastRefreshedIdsRef.current = credentialIds
+    if (!credentialIds) return
+    const last = lastRefreshTriggerRef.current
+    const idsChanged = last.ids !== credentialIds
+    const missingChanged = missingModelCountKey !== '' && missingModelCountKey !== last.missing
+    if (!idsChanged && !missingChanged) return
+    lastRefreshTriggerRef.current = { ids: credentialIds, missing: missingModelCountKey }
     refreshModelCounts()
-  }, [credentialIds, refreshModelCounts])
+  }, [credentialIds, missingModelCountKey, refreshModelCounts])
 
   const handleViewBalance = (id: number) => {
     setSelectedCredentialId(id)

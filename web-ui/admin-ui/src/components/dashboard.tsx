@@ -44,7 +44,7 @@ import { DashboardDialogs } from '@/components/dashboard/dialogs'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { DashboardHeadMetrics } from '@/components/dashboard/head-metrics'
 import { useBalanceFetcher } from '@/components/dashboard/use-balance-fetcher'
-import { ACCOUNT_SORT_STORAGE_KEY, ACCOUNT_SORT_STORAGE_KEY_DIR, CREDITS_DELTA_MIN_BASE, formatLocalDate, SIDEBAR_TRANSITION_MS, readStoredSidebarCollapsed, writeStoredSidebarCollapsed } from '@/components/dashboard/panel-constants'
+import { ACCOUNT_SORT_STORAGE_KEY, ACCOUNT_SORT_STORAGE_KEY_DIR, CREDITS_DELTA_MIN_BASE, formatLocalDate, SIDEBAR_MOTION_BASE, readStoredSidebarCollapsed, writeStoredSidebarCollapsed } from '@/components/dashboard/panel-constants'
 
 interface DashboardProps {
   onLogout: () => void
@@ -55,17 +55,15 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const { theme, toggleTheme } = useTheme()
   const [activeTab, setActiveTab] = useState<'credentials' | 'apikeys' | 'settings' | 'logs' | 'models' | 'chat' | 'changelog' | 'theme' | 'docs'>('credentials')
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed)
-  // 侧边栏内容（header/nav/footer 的 flex 方向、间距、文字显隐）无法被 CSS transition 平滑插值，
-  // 故延迟到宽度动画半程、内容淡为透明时才瞬切，避免可见的布局跳变
-  const [sidebarContentCollapsed, setSidebarContentCollapsed] = useState<boolean>(sidebarCollapsed)
-  // 与 sidebarContentCollapsed 的瞬切时机配合：切换前淡出、切换后淡入，把布局跳变藏在不可见的瞬间
-  const [sidebarContentFading, setSidebarContentFading] = useState(false)
-  // 服务端首次同步状态时直接落位，跳过淡出/淡入闪烁
-  const skipSidebarFadeRef = useRef(false)
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true,
+  )
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   useEffect(() => {
     const mql = window.matchMedia('(min-width: 768px)')
+    setIsDesktop(mql.matches)
     const onChange = (e: MediaQueryListEvent) => {
+      setIsDesktop(e.matches)
       if (e.matches) setMobileNavOpen(false)
     }
     mql.addEventListener('change', onChange)
@@ -390,7 +388,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
       { adminSidebarCollapsed: next },
       {
         onError: (err) => {
-          skipSidebarFadeRef.current = true
           setSidebarCollapsed(prev)
           writeStoredSidebarCollapsed(prev)
           toast.error(t('credentials.toastOpFailed', { message: extractErrorMessage(err) }))
@@ -404,30 +401,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
     if (!uiPreferences) return
     writeStoredSidebarCollapsed(uiPreferences.adminSidebarCollapsed)
     if (sidebarCollapsedRef.current !== uiPreferences.adminSidebarCollapsed) {
-      skipSidebarFadeRef.current = true
       setSidebarCollapsed(uiPreferences.adminSidebarCollapsed)
     }
   }, [uiPreferences?.adminSidebarCollapsed])
-
-  const isSidebarMount = useRef(true)
-  useEffect(() => {
-    if (isSidebarMount.current) {
-      isSidebarMount.current = false
-      return
-    }
-    if (skipSidebarFadeRef.current) {
-      skipSidebarFadeRef.current = false
-      setSidebarContentCollapsed(sidebarCollapsed)
-      setSidebarContentFading(false)
-      return
-    }
-    setSidebarContentFading(true)
-    const timer = window.setTimeout(() => {
-      setSidebarContentCollapsed(sidebarCollapsed)
-      setSidebarContentFading(false)
-    }, SIDEBAR_TRANSITION_MS / 2)
-    return () => window.clearTimeout(timer)
-  }, [sidebarCollapsed])
 
   // 选择管理
   const toggleSelect = (id: number) => {
@@ -836,8 +812,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       {/* 左侧 Sidebar（自本文件拆出，纯代码搬移） */}
       <Sidebar
         sidebarCollapsed={sidebarCollapsed}
-        sidebarContentCollapsed={sidebarContentCollapsed}
-        sidebarContentFading={sidebarContentFading}
+        isDesktop={isDesktop}
         navGroups={navGroups}
         serverInfo={serverInfo}
         serverInfoError={!!serverInfoError}
@@ -850,7 +825,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       />
 
       {/* 主内容 */}
-      <main className={`${sidebarCollapsed ? 'ml-16' : 'ml-[208px]'} max-md:ml-0 flex-1 min-w-0 min-h-screen px-9 py-7 max-md:px-3.5 max-md:pt-[62px] max-md:pb-5 transition-all duration-200`}>
+      <main className={`${sidebarCollapsed ? 'ml-16' : 'ml-[208px]'} max-md:ml-0 flex-1 min-w-0 min-h-screen px-9 py-7 max-md:px-3.5 max-md:pt-[62px] max-md:pb-5 transition-[margin-left] ${SIDEBAR_MOTION_BASE}`}>
         {activeTab === 'logs' ? (
           <LogViewerPage />
         ) : activeTab === 'docs' ? (

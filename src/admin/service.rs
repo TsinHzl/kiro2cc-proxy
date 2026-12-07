@@ -134,7 +134,7 @@ impl AdminService {
         }
     }
 
-    /// 读取最近一次成功拉取的模型数（不判过期：TTL 到期后仍展示旧值，待后台刷新覆盖）
+    /// 读取最近一次成功拉取的模型数（不判过期：TTL 到期后仍展示旧值，待下次模型数刷新覆盖）
     ///
     /// 若判过期，账号列表会在 TTL 到期后的每次重拉里把 `model_count` 置空，
     /// 前端徽标整列消失且无法自行恢复。是否值得刷新由 `model_count_is_fresh` 判断。
@@ -1108,7 +1108,7 @@ mod tests {
             let mut cache = service.model_count_cache.lock();
             cache.insert(1, (now, 7)); // 新鲜
             cache.insert(2, (now - MODEL_COUNT_TTL_SECS, 7)); // 恰好过期
-            cache.insert(3, (now - MODEL_COUNT_TTL_SECS - 1.0, 9)); // 已过期
+            cache.insert(3, (now - MODEL_COUNT_TTL_SECS + 1.0, 9)); // 差 1 秒未过期
         }
 
         // 过期值仍返回旧值（避免徽标消失），新鲜度单独判定
@@ -1117,7 +1117,7 @@ mod tests {
         assert_eq!(service.cached_model_count(2), Some(7));
         assert!(!service.model_count_is_fresh(2));
         assert_eq!(service.cached_model_count(3), Some(9));
-        assert!(!service.model_count_is_fresh(3));
+        assert!(service.model_count_is_fresh(3));
         assert_eq!(service.cached_model_count(99), None); // 未缓存
         assert!(!service.model_count_is_fresh(99));
     }

@@ -330,8 +330,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   // 账号列表加载后触发模型数批量刷新：仅刷新缓存缺失/过期的账号（后端 30 分钟 TTL），
   // 完成后 invalidate 列表让昵称右侧的模型数徽标自动补全。
-  // 触发签名 = 账号集合 + 非空缺失集合：服务重启或缓存过期后重拉会带出空值，
-  // 仅比较账号集合会漏掉这种变化，徽标缺席到整页刷新。补全后缺失集合清空即停；
+  // 触发签名 = 账号集合 + 缺失集合：后端为 stale-while-revalidate，仅服务进程重启
+  // （进程内缓存清空）会整批带出空值；仅比较账号集合会漏掉这种变化，徽标缺席到整页刷新。
+  // 基线随列表快照无条件跟进：补全后再次整批变空时仍能与旧快照区分，不会漏补刷。
+  // 补全瞬间会再空刷新一次（后端全新鲜时直接返回 0/0），之后无变化即停；
   // 上游持续失败不改变缺失集合，不会形成请求循环。
   const lastRefreshTriggerRef = useRef({ ids: '', missing: '' })
   const credentialIds = useMemo(
@@ -350,9 +352,11 @@ export function Dashboard({ onLogout }: DashboardProps) {
     if (!credentialIds) return
     const last = lastRefreshTriggerRef.current
     const idsChanged = last.ids !== credentialIds
-    const missingChanged = missingModelCountKey !== '' && missingModelCountKey !== last.missing
-    if (!idsChanged && !missingChanged) return
+    const missingChanged = missingModelCountKey !== last.missing
+    // ref 无条件跟进当前快照：即使本次不触发，也要记住「已同步过这个缺失集合」，
+    // 否则补全后再次整批变空时会因与旧 ref 相同而被永久跳过
     lastRefreshTriggerRef.current = { ids: credentialIds, missing: missingModelCountKey }
+    if (!idsChanged && !missingChanged) return
     refreshModelCounts()
   }, [credentialIds, missingModelCountKey, refreshModelCounts])
 

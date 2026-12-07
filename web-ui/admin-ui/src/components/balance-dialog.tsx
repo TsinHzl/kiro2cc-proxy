@@ -20,7 +20,7 @@ import { CardHeader } from '@/components/ui/card-header'
 import { ACCOUNT_STATE_VISUAL, deriveAccountState, loginSource } from '@/lib/account-state'
 import { parseError, getSubscriptionColor } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/clipboard'
-import { localeTag } from '@/lib/locale'
+import { formatCompactToken, localeTag } from '@/lib/locale'
 import type { CredentialStatusItem } from '@/types/api'
 
 interface BalanceDialogProps {
@@ -112,10 +112,20 @@ function UsageStatsRow({
   const formatInt = (n: number) => n.toLocaleString(localeTag())
   // 花费与 credits 统一 4 位小数，与 usage-log-table.formatCost / 详情页口径一致（保留千分位分组）
   const formatCost = (n: number) => n.toLocaleString(localeTag(), { minimumFractionDigits: 4, maximumFractionDigits: 4 })
-  const metrics: Array<{ label: string; value: string }> = [
+  // 输入/输出 tokens 用 K/M/B 紧凑缩写，避免 8 位数字撑破五列网格；
+  // 完整千分位值由单元格 title 提供（其余指标保持原口径）
+  const metrics: Array<{ label: string; value: string; exact?: string }> = [
     { label: t('credentials.usageStatsRequests'), value: stats ? formatInt(stats.totalRequests) : '--' },
-    { label: t('credentials.usageStatsInputTokens'), value: stats ? formatInt(stats.totalInputTokens) : '--' },
-    { label: t('credentials.usageStatsOutputTokens'), value: stats ? formatInt(stats.totalOutputTokens) : '--' },
+    {
+      label: t('credentials.usageStatsInputTokens'),
+      value: stats ? formatCompactToken(stats.totalInputTokens) : '--',
+      exact: stats ? formatInt(stats.totalInputTokens) : undefined,
+    },
+    {
+      label: t('credentials.usageStatsOutputTokens'),
+      value: stats ? formatCompactToken(stats.totalOutputTokens) : '--',
+      exact: stats ? formatInt(stats.totalOutputTokens) : undefined,
+    },
     { label: t('credentials.usageStatsCost'), value: stats ? `$${formatCost(stats.totalCost)}` : '--' },
     // credits 口径与使用日志页 credits 列一致（toFixed(4)）
     { label: t('credentials.usageStatsCredits'), value: stats ? stats.totalCredits.toFixed(4) : '--' },
@@ -128,7 +138,10 @@ function UsageStatsRow({
         {metrics.map((m) => (
           <div key={m.label} className="min-w-0 px-1">
             <div className="truncate text-[10px] text-ink-3">{m.label}</div>
-            <div className="truncate font-mono text-[12.5px] font-semibold text-ink" title={m.value}>
+            <div
+              className="truncate font-mono text-[12.5px] font-semibold text-ink"
+              title={m.exact ?? m.value}
+            >
               {m.value}
             </div>
           </div>

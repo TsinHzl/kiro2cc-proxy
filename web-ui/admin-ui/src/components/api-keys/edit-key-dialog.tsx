@@ -1,49 +1,78 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-// 编辑 API Key 对话框（自 api-keys-panel.tsx 拆出，纯代码搬移）
+// 编辑 API Key 对话框
 import { useTranslation } from 'react-i18next'
-import { Clock, DollarSign } from 'lucide-react'
+import {
+  AlertTriangle,
+  CalendarClock,
+  Clock,
+  Infinity as InfinityIcon,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { ApiKeyItem, BalanceResponse, CredentialStatusItem } from '@/types/api'
-import { CredentialMultiSelect } from '@/components/api-keys/credential-multi-select'
-import { localeTag } from '@/lib/locale'
-
-const quickDurationOptions = [
-  { value: 1, unit: 'hours' as const },
-  { value: 3, unit: 'hours' as const },
-  { value: 6, unit: 'hours' as const },
-  { value: 12, unit: 'hours' as const },
-  { value: 1, unit: 'days' as const },
-  { value: 3, unit: 'days' as const },
-  { value: 7, unit: 'days' as const },
-]
+import { STATUS_VISUAL, TAG_BASE, type KeyStatus } from '@/components/api-key-row'
+import {
+  DurationUnitSwitch,
+  KeyAccountSection,
+  KeyNameSection,
+  KeyQuotaFields,
+  KeySection,
+  LimitModeSwitch,
+  OutcomeBanner,
+  PRESET_TILE_ACTIVE,
+  PRESET_TILE_BASE,
+  PRESET_TILE_IDLE,
+  formatUnitWord,
+} from '@/components/api-keys/key-form-shared'
+import {
+  QUICK_DURATION_OPTIONS,
+  computeEditedExpiryPreview,
+  formatMaskedApiKey,
+  getRemainingBreakdown,
+  parsePositiveQuota,
+  sanitizeDurationInput,
+  type DurationUnit,
+  type LimitMode,
+  type QuotaUnit,
+} from '@/lib/api-key-form'
+import type { ApiKeyItem, BalanceResponse, CredentialStatusItem, UsageSummary } from '@/types/api'
 
 interface EditKeyDialogProps {
   editingKey: ApiKeyItem | null
   setEditingKey: (key: ApiKeyItem | null) => void
   editName: string
   setEditName: (v: string) => void
-  editMode: 'date' | 'quota'
-  setEditMode: (v: 'date' | 'quota') => void
-  editDuration: number | null | string
-  setEditDuration: (v: number | null | string) => void
+  nameConflict: boolean
+  editMode: LimitMode
+  setEditMode: (v: LimitMode) => void
+  editDuration: number | null | ''
+  setEditDuration: (v: number | null | '') => void
+  editExpiryDirty: boolean
   /** 用户是否主动改过有效期；未改过时不提交 durationDays/expiresAt，避免旧版固定到期 Key 被静默清除 */
   setEditExpiryDirty: (v: boolean) => void
-  editDurationUnit: 'days' | 'hours'
-  setEditDurationUnit: (v: 'days' | 'hours') => void
+  onResetExpiry: () => void
+  editDurationUnit: DurationUnit
+  setEditDurationUnit: (v: DurationUnit) => void
   editBoundCredentialIds: number[]
   setEditBoundCredentialIds: (ids: number[]) => void
-  editSpendingLimit: number
-  setEditSpendingLimit: (v: number) => void
-  editLimitUnit: 'usd' | 'credits'
-  setEditLimitUnit: (v: 'usd' | 'credits') => void
+  editSpendingLimitInput: string
+  setEditSpendingLimitInput: (v: string) => void
+  editLimitUnit: QuotaUnit
+  setEditLimitUnit: (v: QuotaUnit) => void
+  editUnlimited: boolean
+  setEditUnlimited: (v: boolean) => void
+  editingUsage?: UsageSummary
   credentials: CredentialStatusItem[] | undefined
   credentialBalanceMap: Map<number, BalanceResponse>
   editCredDropdownRef: React.RefObject<HTMLDivElement>
@@ -51,11 +80,12 @@ interface EditKeyDialogProps {
   setEditCredDropdownOpen: (v: boolean) => void
   credSearchQuery: string
   setCredSearchQuery: (q: string) => void
-  unitLabel: (unit: 'days' | 'hours') => string
+  unitLabel: (unit: DurationUnit) => string
   formatDuration: (days: number) => string
   formatDate: (dateStr: string) => string
-  getKeyStatus: (key: ApiKeyItem) => 'active' | 'expired' | 'pending' | 'disabled'
+  getKeyStatus: (key: ApiKeyItem) => KeyStatus
   handleUpdate: () => void
+  isUpdating: boolean
 }
 
 export function EditKeyDialog({
@@ -63,19 +93,25 @@ export function EditKeyDialog({
   setEditingKey,
   editName,
   setEditName,
+  nameConflict,
   editMode,
   setEditMode,
   editDuration,
   setEditDuration,
+  editExpiryDirty,
   setEditExpiryDirty,
+  onResetExpiry,
   editDurationUnit,
   setEditDurationUnit,
   editBoundCredentialIds,
   setEditBoundCredentialIds,
-  editSpendingLimit,
-  setEditSpendingLimit,
+  editSpendingLimitInput,
+  setEditSpendingLimitInput,
   editLimitUnit,
   setEditLimitUnit,
+  editUnlimited,
+  setEditUnlimited,
+  editingUsage,
   credentials,
   credentialBalanceMap,
   editCredDropdownRef,
@@ -88,163 +124,372 @@ export function EditKeyDialog({
   formatDate,
   getKeyStatus,
   handleUpdate,
+  isUpdating,
 }: EditKeyDialogProps) {
   const { t } = useTranslation()
 
+  if (!editingKey) {
+    return <Dialog open={false} onOpenChange={(open) => !open && setEditingKey(null)} />
+  }
+
+  const status = getKeyStatus(editingKey)
+  const visual = STATUS_VISUAL[status]
+  const serial = `#${String(editingKey.id).padStart(3, '0')}`
+  const currentlyPending = editingKey.durationDays != null && !editingKey.activatedAt
+  const remaining = getRemainingBreakdown(editingKey.expiresAt)
+  const isActiveWithExpiry =
+    editingKey.enabled &&
+    !currentlyPending &&
+    editingKey.activatedAt != null &&
+    editingKey.expiresAt != null &&
+    remaining !== null &&
+    !remaining.expired
+
+  const preview = computeEditedExpiryPreview(
+    editingKey,
+    editDuration,
+    editDurationUnit,
+    editExpiryDirty,
+  )
+
+  const isDurationValid =
+    editMode !== 'date' ||
+    !editExpiryDirty ||
+    editDuration === null ||
+    (typeof editDuration === 'number' && Number.isFinite(editDuration) && editDuration >= 1)
+
+  const isQuotaValid =
+    editMode !== 'quota' || editUnlimited || parsePositiveQuota(editSpendingLimitInput) !== null
+
+  const canSubmit =
+    Boolean(editName.trim()) && !nameConflict && isDurationValid && isQuotaValid && !isUpdating
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!canSubmit) return
+    handleUpdate()
+  }
+
+  const renderRemainingBadge = () => {
+    if (!remaining) return null
+    if (remaining.expired) {
+      return (
+        <span className="shrink-0 rounded-[5px] bg-warn-soft px-1.5 py-0.5 text-[10.5px] font-semibold text-warn">
+          {t('apiKeys.expiredStatusNote')}
+        </span>
+      )
+    }
+    const text =
+      remaining.days > 0
+        ? t('apiKeys.remainingDaysHours', { days: remaining.days, hours: remaining.hours })
+        : remaining.hours > 0
+          ? t('apiKeys.remainingHoursMinutes', {
+              hours: remaining.hours,
+              minutes: remaining.minutes,
+            })
+          : t('apiKeys.remainingMinutesOnly', { minutes: remaining.minutes })
+    return (
+      <span className="shrink-0 rounded-[5px] bg-surface-3 px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums text-ink-2">
+        {text}
+      </span>
+    )
+  }
+
+  const renderExpiryPreviewBanner = () => {
+    switch (preview.kind) {
+      case 'unchanged_expiry':
+        return (
+          <OutcomeBanner tone="neutral" icon={Clock}>
+            {t('apiKeys.keepCurrentExpiryHint')}
+          </OutcomeBanner>
+        )
+      case 'unchanged_expired':
+        return (
+          <OutcomeBanner tone="warn" icon={AlertTriangle}>
+            {t('apiKeys.keepCurrentExpiredHint')}
+          </OutcomeBanner>
+        )
+      case 'unchanged_pending':
+        return (
+          <OutcomeBanner tone="neutral" icon={Clock}>
+            {t('apiKeys.keepCurrentPendingHint', {
+              duration: formatDuration(editingKey.durationDays ?? 1),
+            })}
+          </OutcomeBanner>
+        )
+      case 'unchanged_never':
+        return (
+          <OutcomeBanner tone="neutral" icon={InfinityIcon}>
+            {t('apiKeys.keepCurrentNeverHint')}
+          </OutcomeBanner>
+        )
+      case 'unchanged_from_quota':
+        return (
+          <OutcomeBanner tone="warn" icon={AlertTriangle}>
+            {t('apiKeys.switchingFromQuotaHint')}
+          </OutcomeBanner>
+        )
+      case 'never':
+        return (
+          <OutcomeBanner tone="brand" icon={InfinityIcon}>
+            {t('apiKeys.neverExpiresPreviewHint')}
+          </OutcomeBanner>
+        )
+      case 'invalid':
+        return (
+          <OutcomeBanner tone="warn" icon={AlertTriangle}>
+            {t('apiKeys.durationInvalidHint')}
+          </OutcomeBanner>
+        )
+      case 'extend_existing':
+        return (
+          <OutcomeBanner tone="brand" icon={CalendarClock}>
+            {t('apiKeys.renewPreviewHint', {
+              date: formatDate(new Date(preview.targetDateMs).toISOString()),
+            })}
+          </OutcomeBanner>
+        )
+      case 'activate_now':
+        return (
+          <OutcomeBanner tone="brand" icon={CalendarClock}>
+            {t('apiKeys.activateNowPreviewHint', {
+              date: formatDate(new Date(preview.targetDateMs).toISOString()),
+            })}
+          </OutcomeBanner>
+        )
+      case 'pending_lazy':
+        return (
+          <OutcomeBanner tone="brand" icon={Clock}>
+            {t('apiKeys.pendingResetPreviewHint', {
+              value: preview.value,
+              unit: formatUnitWord(preview.value, preview.unit, t),
+            })}
+          </OutcomeBanner>
+        )
+    }
+  }
+
   return (
-    <Dialog open={!!editingKey} onOpenChange={(open) => !open && setEditingKey(null)}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t('apiKeys.editDialogTitle')}</DialogTitle>
+    <Dialog open onOpenChange={(open) => !open && !isUpdating && setEditingKey(null)}>
+      <DialogContent
+        className="flex max-h-[88vh] flex-col gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[540px] sm:p-0"
+        onEscapeKeyDown={(e) => {
+          if (editCredDropdownOpen) {
+            e.preventDefault()
+            setEditCredDropdownOpen(false)
+          }
+        }}
+      >
+        <DialogHeader className="shrink-0 border-b-[0.5px] border-hairline px-5 pt-4 pb-3 text-left sm:px-6 sm:pt-4 sm:pb-3.5">
+          <div className="flex flex-wrap items-center gap-2 pr-6">
+            <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-brand-soft text-brand">
+              <Pencil className="size-4" aria-hidden="true" />
+            </span>
+            <DialogTitle className="text-[17px] font-semibold tracking-tight text-ink">
+              {t('apiKeys.editDialogTitle')}
+            </DialogTitle>
+            <span className="rounded-[5px] bg-surface-3 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-2">
+              {serial}
+            </span>
+            <span className={`${TAG_BASE} ${visual.cls}`}>
+              <span className={`size-[5px] flex-none rounded-full ${visual.pip}`} aria-hidden="true" />
+              {t(visual.labelKey)}
+            </span>
+          </div>
+          <DialogDescription className="truncate font-mono text-[11.5px]">
+            {t('apiKeys.editDialogMeta', {
+              maskedKey: formatMaskedApiKey(editingKey.key),
+              date: formatDate(editingKey.createdAt),
+            })}
+          </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <div>
-            <label className="text-sm font-medium">{t('apiKeys.nameLabel')}</label>
-            <Input
-              className="mt-2"
-              maxLength={64}
+
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-3.5 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden">
+            <KeyNameSection
+              inputId="edit-key-name"
               value={editName}
-              onChange={(e) => setEditName(e.target.value)}
+              onChange={setEditName}
+              nameConflict={nameConflict}
+              showRequiredError={editName.trim() === ''}
+              disabled={isUpdating}
+            />
+
+            <KeySection icon={Shield} title={t('apiKeys.sectionAccessLimits')}>
+              <LimitModeSwitch value={editMode} onChange={setEditMode} disabled={isUpdating} />
+
+              {editMode === 'date' ? (
+                <div className="space-y-2.5">
+                  {/* 当前有效期状态概览 */}
+                  {editingKey.spendingLimit == null && (
+                    <div className="flex items-center justify-between gap-2 rounded-[8px] border-[0.5px] border-hairline bg-surface px-3 py-2 text-[11.5px]">
+                      <div className="min-w-0 truncate text-ink-2">
+                        {currentlyPending ? (
+                          t('apiKeys.pendingWithDuration', {
+                            duration: formatDuration(editingKey.durationDays ?? 1),
+                          })
+                        ) : editingKey.expiresAt ? (
+                          <span className="font-mono tabular-nums">
+                            {t('apiKeys.currentExpiryLabel', {
+                              date: formatDate(editingKey.expiresAt),
+                            })}
+                          </span>
+                        ) : (
+                          t('apiKeys.neverExpires')
+                        )}
+                      </div>
+                      {!currentlyPending && renderRemainingBadge()}
+                    </div>
+                  )}
+
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-medium text-ink-2">
+                        {t('apiKeys.renewDurationLabel')}
+                      </span>
+                      {editExpiryDirty ? (
+                        <button
+                          type="button"
+                          disabled={isUpdating}
+                          onClick={onResetExpiry}
+                          className="inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium text-brand transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand disabled:opacity-50"
+                        >
+                          <RotateCcw className="size-3" aria-hidden="true" />
+                          {t('apiKeys.resetKeepCurrent')}
+                        </button>
+                      ) : (
+                        <span className="rounded-[5px] bg-surface-3 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-3">
+                          {t('apiKeys.keepCurrentLabel')}
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      role="radiogroup"
+                      aria-label={t('apiKeys.renewDurationLabel')}
+                      className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+                    >
+                      {QUICK_DURATION_OPTIONS.map((opt) => {
+                        const active = editDuration === opt.value && editDurationUnit === opt.unit
+                        const label = isActiveWithExpiry
+                          ? `+${opt.value} ${unitLabel(opt.unit)}`
+                          : `${opt.value} ${unitLabel(opt.unit)}`
+                        return (
+                          <button
+                            key={`${opt.value}-${opt.unit}`}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            disabled={isUpdating}
+                            onClick={() => {
+                              setEditDuration(opt.value)
+                              setEditDurationUnit(opt.unit)
+                              setEditExpiryDirty(true)
+                            }}
+                            className={`${PRESET_TILE_BASE} ${active ? PRESET_TILE_ACTIVE : PRESET_TILE_IDLE}`}
+                          >
+                            {label}
+                          </button>
+                        )
+                      })}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={editDuration === null}
+                        disabled={isUpdating}
+                        onClick={() => {
+                          setEditDuration(null)
+                          setEditExpiryDirty(true)
+                        }}
+                        className={`${PRESET_TILE_BASE} ${
+                          editDuration === null ? PRESET_TILE_ACTIVE : PRESET_TILE_IDLE
+                        }`}
+                      >
+                        {t('apiKeys.neverExpires')}
+                      </button>
+                    </div>
+
+                    {editDuration !== null && (
+                      <div className="mt-2.5 flex items-center justify-between gap-3">
+                        <span className="shrink-0 text-[11.5px] font-medium text-ink-2">
+                          {t('apiKeys.customDurationLabel')}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <div className="w-20 shrink-0">
+                            <Input
+                              type="text"
+                              inputMode="numeric"
+                              placeholder={t('apiKeys.customDurationPlaceholder')}
+                              value={editDuration}
+                              onChange={(e) => {
+                                setEditDuration(sanitizeDurationInput(e.target.value))
+                                setEditExpiryDirty(true)
+                              }}
+                              onFocus={(e) => e.target.select()}
+                              disabled={isUpdating}
+                              className="text-center font-mono tabular-nums"
+                            />
+                          </div>
+                          <DurationUnitSwitch
+                            value={editDurationUnit}
+                            onChange={(unit) => {
+                              setEditDurationUnit(unit)
+                              setEditExpiryDirty(true)
+                            }}
+                            disabled={isUpdating}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {renderExpiryPreviewBanner()}
+                </div>
+              ) : (
+                <KeyQuotaFields
+                  limitUnit={editLimitUnit}
+                  onLimitUnitChange={setEditLimitUnit}
+                  unlimited={editUnlimited}
+                  onUnlimitedChange={setEditUnlimited}
+                  limitInput={editSpendingLimitInput}
+                  onLimitInputChange={setEditSpendingLimitInput}
+                  usage={editingUsage}
+                  currentSpendingLimit={editingKey.spendingLimit}
+                  currentLimitUnit={editingKey.limitUnit}
+                  disabled={isUpdating}
+                />
+              )}
+            </KeySection>
+
+            <KeyAccountSection
+              credentials={credentials}
+              balanceMap={credentialBalanceMap}
+              selected={editBoundCredentialIds}
+              onChange={setEditBoundCredentialIds}
+              dropdownRef={editCredDropdownRef}
+              open={editCredDropdownOpen}
+              onOpenChange={setEditCredDropdownOpen}
+              searchQuery={credSearchQuery}
+              onSearchChange={setCredSearchQuery}
+              disabled={isUpdating}
             />
           </div>
-          <div>
-            <label className="text-sm font-medium">{t('apiKeys.limitModeLabel')}</label>
-            <div className="flex gap-2 mt-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={editMode === 'date' ? 'default' : 'outline'}
-                onClick={() => setEditMode('date')}
-              >
-                <Clock className="h-3.5 w-3.5 mr-1.5" />
-                {t('apiKeys.byDateButton')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={editMode === 'quota' ? 'default' : 'outline'}
-                onClick={() => setEditMode('quota')}
-              >
-                <DollarSign className="h-3.5 w-3.5 mr-1.5" />
-                {t('apiKeys.byQuotaButton')}
-              </Button>
-            </div>
-          </div>
-          {editMode === 'date' ? (
-            <div>
-              <label className="text-sm font-medium">{t('apiKeys.renewDurationLabel')}</label>
-              {editingKey?.activatedAt ? (
-                <div className="text-xs text-muted-foreground mt-1">
-                  {t('apiKeys.activatedAtLabel', { date: formatDate(editingKey.activatedAt) })}
-                  {editingKey.expiresAt && t('apiKeys.expiresSuffix', { date: formatDate(editingKey.expiresAt) })}
-                </div>
-              ) : editingKey?.durationDays != null ? (
-                <div className="text-xs text-muted-foreground mt-1">
-                  {t('apiKeys.pendingWithDuration', { duration: formatDuration(editingKey.durationDays) })}
-                </div>
-              ) : editingKey?.expiresAt && new Date(editingKey.expiresAt) > new Date() ? (
-                <div className="text-xs text-muted-foreground mt-1">
-                  {t('apiKeys.currentExpiryLabel', { date: new Date(editingKey.expiresAt).toLocaleString(localeTag(), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) })}
-                </div>
-              ) : null}
-              <div className="flex flex-wrap gap-2 mt-2">
-                {quickDurationOptions.map((opt) => (
-                  <Button
-                    key={`${opt.value}-${opt.unit}`}
-                    type="button"
-                    size="sm"
-                    variant={editDuration === opt.value && editDurationUnit === opt.unit ? 'default' : 'outline'}
-                    onClick={() => { setEditDuration(opt.value); setEditDurationUnit(opt.unit); setEditExpiryDirty(true) }}
-                  >
-                    {opt.value} {unitLabel(opt.unit)}
-                  </Button>
-                ))}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={editDuration === null ? 'default' : 'outline'}
-                  onClick={() => { setEditDuration(null); setEditExpiryDirty(true) }}
-                >
-                  {t('apiKeys.neverExpires')}
-                </Button>
-              </div>
-              {editDuration !== null && (
-                <div className="flex items-center gap-2 mt-2">
-                  <Input
-                    type="number"
-                    min={1}
-                    value={editDuration}
-                    onChange={(e) => {
-                      const v = e.target.value
-                      setEditDuration(v === '' ? '' : Math.max(1, Number(v)))
-                      setEditExpiryDirty(true)
-                    }}
-                    className="w-24"
-                  />
-                  <div className="flex gap-1">
-                    <Button type="button" size="sm" variant={editDurationUnit === 'hours' ? 'default' : 'outline'} onClick={() => setEditDurationUnit('hours')}>{t('apiKeys.hoursUnit')}</Button>
-                    <Button type="button" size="sm" variant={editDurationUnit === 'days' ? 'default' : 'outline'} onClick={() => setEditDurationUnit('days')}>{t('apiKeys.daysUnit')}</Button>
-                  </div>
-                </div>
-              )}
-              <div className="text-xs text-muted-foreground mt-2">
-                <Clock className="h-3 w-3 inline mr-1" />
-                {editDuration !== null && editDuration !== ''
-                  ? (editingKey && getKeyStatus(editingKey) === 'active'
-                      ? t('apiKeys.renewOnCurrentExpiry', { value: editDuration, unit: unitLabel(editDurationUnit) })
-                      : t('apiKeys.activatesAfterFirstUse', { value: editDuration, unit: unitLabel(editDurationUnit) }))
-                  : t('apiKeys.neverExpires')}
-              </div>
-            </div>
-          ) : (
-            <div>
-              <label className="text-sm font-medium">{t('apiKeys.meteringUnitLabel')}</label>
-              <div className="flex gap-2 mt-2">
-                <Button type="button" size="sm" variant={editLimitUnit === 'usd' ? 'default' : 'outline'} onClick={() => setEditLimitUnit('usd')}>{t('apiKeys.usdEstimate')}</Button>
-                <Button type="button" size="sm" variant={editLimitUnit === 'credits' ? 'default' : 'outline'} onClick={() => setEditLimitUnit('credits')}>{t('apiKeys.realCredits')}</Button>
-              </div>
-              <label className="text-sm font-medium mt-3 block">
-                {t('apiKeys.quotaLimitLabel', { unit: editLimitUnit === 'credits' ? 'credits' : t('apiKeys.unitUsd') })}
-              </label>
-              <div className="flex items-center gap-2 mt-2">
-                <span className="text-sm text-muted-foreground">{editLimitUnit === 'credits' ? '' : '$'}</span>
-                <Input
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={editSpendingLimit}
-                  onChange={(e) => setEditSpendingLimit(Number(e.target.value))}
-                  className="w-32"
-                />
-              </div>
-              <div className="text-xs text-muted-foreground mt-2">
-                <DollarSign className="h-3 w-3 inline mr-1" />
-                {t('apiKeys.quotaAutoStopHint', { amount: editLimitUnit === 'credits' ? `${editSpendingLimit} credits` : `$${editSpendingLimit}` })}
-              </div>
-            </div>
-          )}
-          {credentials && credentials.length > 0 && (
-            <div>
-              <label className="text-sm font-medium">{t('apiKeys.boundAccountsLabel')}</label>
-              <p className="text-xs text-muted-foreground mt-0.5">{t('apiKeys.bindAccountsHint')}</p>
-              <CredentialMultiSelect
-                credentials={credentials}
-                balanceMap={credentialBalanceMap}
-                selected={editBoundCredentialIds}
-                onChange={setEditBoundCredentialIds}
-                dropdownRef={editCredDropdownRef}
-                open={editCredDropdownOpen}
-                onOpenChange={setEditCredDropdownOpen}
-                searchQuery={credSearchQuery}
-                onSearchChange={setCredSearchQuery}
-              />
-            </div>
-          )}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setEditingKey(null)}>{t('common.cancel')}</Button>
-          <Button onClick={handleUpdate}>{t('common.save')}</Button>
-        </DialogFooter>
+
+          <DialogFooter className="shrink-0 border-t-[0.5px] border-hairline bg-panel-foot px-5 py-3 sm:px-6 sm:py-3.5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditingKey(null)}
+              disabled={isUpdating}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" disabled={!canSubmit}>
+              {isUpdating && <RefreshCw className="animate-spin" aria-hidden="true" />}
+              {isUpdating ? t('apiKeys.savingButton') : t('common.save')}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

@@ -27,6 +27,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import type { ApiKeyItem, UsageSummary } from '@/types/api'
 import { ApiKeysUsageMetrics } from '@/components/api-keys/usage-metrics'
 import { EXPIRING_SOON_MS, ITEMS_PER_PAGE, formatLocalDate, type KeyStatusFilter, type SortBy } from '@/components/api-keys/panel-constants'
+import { getInitialEditDuration, parsePositiveQuota, toDurationDays } from '@/lib/api-key-form'
 
 interface ApiKeysPanelProps {
   onViewDetail: (key: ApiKeyItem) => void
@@ -38,23 +39,24 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
   const [editingKey, setEditingKey] = useState<ApiKeyItem | null>(null)
   const [newName, setNewName] = useState('')
   const [newMode, setNewMode] = useState<'date' | 'quota'>('date')
-  const [newDuration, setNewDuration] = useState<number | null>(1) // 数值，null 表示永不过期
+  const [newDuration, setNewDuration] = useState<number | null | ''>(1) // 数值，null 表示永不过期
   const [newDurationUnit, setNewDurationUnit] = useState<'days' | 'hours'>('days')
-  const [newSpendingLimit, setNewSpendingLimit] = useState(100)
+  const [newSpendingLimitInput, setNewSpendingLimitInput] = useState('100')
   const [newLimitUnit, setNewLimitUnit] = useState<'usd' | 'credits'>('usd')
   /** 是否选择"无限额度"，默认开启（不限制消费额度） */
   const [newUnlimited, setNewUnlimited] = useState(true)
   const [newBoundCredentialIds, setNewBoundCredentialIds] = useState<number[]>([])
   const [editName, setEditName] = useState('')
   const [editMode, setEditMode] = useState<'date' | 'quota'>('date')
-  const [editDuration, setEditDuration] = useState<number | null | string>(1)
+  const [editDuration, setEditDuration] = useState<number | null | ''>(1)
   // 用户是否主动改过有效期；未改过时不提交 durationDays/expiresAt，
   // 避免旧版固定到期 Key 仅改名称/绑定账号时被静默清除到期时间
   const [editExpiryDirty, setEditExpiryDirty] = useState(false)
   const [editDurationUnit, setEditDurationUnit] = useState<'days' | 'hours'>('days')
   const [editBoundCredentialIds, setEditBoundCredentialIds] = useState<number[]>([])
-  const [editSpendingLimit, setEditSpendingLimit] = useState(50)
+  const [editSpendingLimitInput, setEditSpendingLimitInput] = useState('100')
   const [editLimitUnit, setEditLimitUnit] = useState<'usd' | 'credits'>('usd')
+  const [editUnlimited, setEditUnlimited] = useState(false)
   const [copiedId, setCopiedId] = useState<number | null>(null)
   const [copiedType, setCopiedType] = useState<'cc' | 'codex' | null>(null)
   const [sortBy, setSortBy] = useState<SortBy>('serial')
@@ -73,8 +75,6 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
   const editCredDropdownRef = useRef<HTMLDivElement>(null)
 
   const unitLabel = (unit: 'days' | 'hours') => t(unit === 'hours' ? 'apiKeys.hoursUnit' : 'apiKeys.daysUnit')
-
-  const toDays = (value: number, unit: 'days' | 'hours') => unit === 'hours' ? value / 24 : value
 
   const formatDuration = (days: number) => {
     if (days < 1) {
@@ -193,26 +193,49 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
     toast.success(t('apiKeys.toastCopiedToClipboard'))
   }
 
+  const openCreate = () => {
+    setNewName('')
+    setNewMode('date')
+    setNewDuration(1)
+    setNewDurationUnit('days')
+    setNewSpendingLimitInput('100')
+    setNewLimitUnit('usd')
+    setNewUnlimited(true)
+    setNewBoundCredentialIds([])
+    setCreateCredDropdownOpen(false)
+    setCredSearchQuery('')
+    setCreateDialogOpen(true)
+  }
+
   const handleCreate = () => {
+    if (newMode === 'date' && newDuration !== null && (typeof newDuration !== 'number' || newDuration < 1)) {
+      return
+    }
+    const parsedQuota = parsePositiveQuota(newSpendingLimitInput)
+    if (newMode === 'quota' && !newUnlimited && parsedQuota === null) {
+      return
+    }
     createKey(
       {
         name: newName.trim(),
         ...(newMode === 'date'
-          ? newDuration !== null
-            ? { durationDays: toDays(newDuration, newDurationUnit) }
+          ? typeof newDuration === 'number'
+            ? { durationDays: toDurationDays(newDuration, newDurationUnit) }
             : {}
-          : { spendingLimit: newUnlimited ? null : newSpendingLimit, limitUnit: newLimitUnit }),
+          : { spendingLimit: newUnlimited ? null : parsedQuota, limitUnit: newLimitUnit }),
         boundCredentialIds: newBoundCredentialIds.length > 0 ? newBoundCredentialIds : null,
       },
       {
         onSuccess: () => {
           toast.success(t('apiKeys.toastCreateSuccess'))
           setCreateDialogOpen(false)
+          setCreateCredDropdownOpen(false)
+          setCredSearchQuery('')
           setNewName('')
           setNewMode('date')
           setNewDuration(1)
           setNewDurationUnit('days')
-          setNewSpendingLimit(100)
+          setNewSpendingLimitInput('100')
           setNewLimitUnit('usd')
           setNewUnlimited(true)
           setNewBoundCredentialIds([])
@@ -224,13 +247,16 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
 
   const handleUpdate = () => {
     if (!editingKey) return
-    const duration = editDuration === '' ? null : editDuration
-    const data: Record<string, unknown> = { name: editName.trim() || undefined }
+    const trimmedName = editName.trim()
+    if (!trimmedName || editNameConflict) return
+    const data: Record<string, unknown> = { name: trimmedName }
     if (editMode === 'date') {
       if (!editExpiryDirty) {
         // 用户未触碰有效期控件：不提交有效期字段，保留现有 durationDays/expiresAt
-      } else if (duration !== null) {
-        data.durationDays = toDays(Number(duration), editDurationUnit)
+      } else if (editDuration === '') {
+        return
+      } else if (editDuration !== null) {
+        data.durationDays = toDurationDays(Number(editDuration), editDurationUnit)
         // 活跃 Key 不清除 expiresAt，由后端增量计算
         if (getKeyStatus(editingKey) !== 'active') {
           data.expiresAt = null
@@ -241,7 +267,9 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
       }
       data.spendingLimit = null // 清除额度限制
     } else {
-      data.spendingLimit = editSpendingLimit
+      const parsedQuota = parsePositiveQuota(editSpendingLimitInput)
+      if (!editUnlimited && parsedQuota === null) return
+      data.spendingLimit = editUnlimited ? null : parsedQuota
       data.limitUnit = editLimitUnit
       data.expiresAt = null // 清除过期时间
       data.durationDays = null // 清除懒激活
@@ -253,6 +281,8 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
         onSuccess: () => {
           toast.success(t('apiKeys.toastUpdated'))
           setEditingKey(null)
+          setEditCredDropdownOpen(false)
+          setCredSearchQuery('')
         },
         onError: (err) => toast.error(t('apiKeys.toastUpdateFailed', { message: extractErrorMessage(err) })),
       }
@@ -281,25 +311,32 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
     setEditingKey(key)
     setEditName(key.name)
     setEditExpiryDirty(false)
+    setEditCredDropdownOpen(false)
+    setCredSearchQuery('')
+    const initDur = getInitialEditDuration(key)
+    setEditDuration(initDur.duration)
+    setEditDurationUnit(initDur.unit)
     // 根据 key 类型设置编辑模式
     if (key.spendingLimit != null) {
       setEditMode('quota')
-      setEditSpendingLimit(key.spendingLimit)
+      setEditUnlimited(false)
+      setEditSpendingLimitInput(String(key.spendingLimit))
       setEditLimitUnit(key.limitUnit ?? 'usd')
-      setEditDuration(1)
     } else {
       setEditMode('date')
-      setEditSpendingLimit(50)
-      setEditLimitUnit('usd')
-      if (key.durationDays != null && key.durationDays < 1) {
-        setEditDuration(Math.round(key.durationDays * 24 * 100) / 100)
-        setEditDurationUnit('hours')
-      } else {
-        setEditDuration(key.durationDays ?? null) // null = 永不过期，带入当前配置
-        setEditDurationUnit('days')
-      }
+      setEditUnlimited(false)
+      setEditSpendingLimitInput('100')
+      setEditLimitUnit(key.limitUnit ?? 'usd')
     }
     setEditBoundCredentialIds(key.boundCredentialIds ?? [])
+  }
+
+  const resetEditExpiry = () => {
+    if (!editingKey) return
+    const initDur = getInitialEditDuration(editingKey)
+    setEditDuration(initDur.duration)
+    setEditDurationUnit(initDur.unit)
+    setEditExpiryDirty(false)
   }
 
   const formatDate = (dateStr: string) => {
@@ -314,6 +351,13 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
     const trimmed = newName.trim()
     if (!trimmed) return false
     return (apiKeys ?? []).some((k) => k.name.trim() === trimmed)
+  })()
+
+  const editNameConflict = (() => {
+    if (!editingKey) return false
+    const trimmed = editName.trim()
+    if (!trimmed || trimmed === editingKey.name.trim()) return false
+    return (apiKeys ?? []).some((k) => k.id !== editingKey.id && k.name.trim() === trimmed)
   })()
 
   // refetch() 不抛异常（TanStack Query 默认 throwOnError: false），故检查返回结果的 isError 而非 try/catch
@@ -662,7 +706,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
         )}
         <div className="ml-auto flex items-center gap-2">
           <Segmented value={sortBy} onChange={setSortBy} groupLabel={t('apiKeys.sortGroupLabel')} options={sortSegments} />
-          <Button onClick={() => { setNewName(''); setCreateDialogOpen(true) }}>
+          <Button onClick={openCreate}>
             <Plus />
             {t('apiKeys.createButton')}
           </Button>
@@ -747,7 +791,13 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
       {/* 创建对话框 */}
       <CreateKeyDialog
         open={createDialogOpen}
-        onOpenChange={setCreateDialogOpen}
+        onOpenChange={(next) => {
+          if (!next) {
+            setCreateCredDropdownOpen(false)
+            setCredSearchQuery('')
+          }
+          setCreateDialogOpen(next)
+        }}
         newName={newName}
         setNewName={setNewName}
         nameConflict={nameConflict}
@@ -757,8 +807,8 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
         setNewDuration={setNewDuration}
         newDurationUnit={newDurationUnit}
         setNewDurationUnit={setNewDurationUnit}
-        newSpendingLimit={newSpendingLimit}
-        setNewSpendingLimit={setNewSpendingLimit}
+        newSpendingLimitInput={newSpendingLimitInput}
+        setNewSpendingLimitInput={setNewSpendingLimitInput}
         newLimitUnit={newLimitUnit}
         setNewLimitUnit={setNewLimitUnit}
         newUnlimited={newUnlimited}
@@ -780,22 +830,34 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
       {/* 编辑对话框 */}
       <EditKeyDialog
         editingKey={editingKey}
-        setEditingKey={setEditingKey}
+        setEditingKey={(next) => {
+          if (!next) {
+            setEditCredDropdownOpen(false)
+            setCredSearchQuery('')
+          }
+          setEditingKey(next)
+        }}
         editName={editName}
         setEditName={setEditName}
+        nameConflict={editNameConflict}
         editMode={editMode}
         setEditMode={setEditMode}
         editDuration={editDuration}
         setEditDuration={setEditDuration}
+        editExpiryDirty={editExpiryDirty}
         setEditExpiryDirty={setEditExpiryDirty}
+        onResetExpiry={resetEditExpiry}
         editDurationUnit={editDurationUnit}
         setEditDurationUnit={setEditDurationUnit}
         editBoundCredentialIds={editBoundCredentialIds}
         setEditBoundCredentialIds={setEditBoundCredentialIds}
-        editSpendingLimit={editSpendingLimit}
-        setEditSpendingLimit={setEditSpendingLimit}
+        editSpendingLimitInput={editSpendingLimitInput}
+        setEditSpendingLimitInput={setEditSpendingLimitInput}
         editLimitUnit={editLimitUnit}
         setEditLimitUnit={setEditLimitUnit}
+        editUnlimited={editUnlimited}
+        setEditUnlimited={setEditUnlimited}
+        editingUsage={editingKey ? usageMap.get(editingKey.id) : undefined}
         credentials={credentials?.credentials}
         credentialBalanceMap={credentialBalanceMap}
         editCredDropdownRef={editCredDropdownRef}
@@ -808,6 +870,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
         formatDate={formatDate}
         getKeyStatus={getKeyStatus}
         handleUpdate={handleUpdate}
+        isUpdating={isUpdatingKey}
       />
 
       {/* 清除无效 Key 对话框 */}

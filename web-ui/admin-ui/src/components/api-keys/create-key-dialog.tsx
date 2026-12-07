@@ -1,28 +1,40 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-// 创建 API Key 对话框（自 api-keys-panel.tsx 拆出，纯代码搬移）
+// 创建 API Key 对话框
 import { useTranslation } from 'react-i18next'
-import { Clock, DollarSign } from 'lucide-react'
+import { AlertTriangle, Clock, Infinity as InfinityIcon, KeyRound, RefreshCw, Shield } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Field } from '@/components/credential-form-kit'
+import {
+  DurationUnitSwitch,
+  KeyAccountSection,
+  KeyNameSection,
+  KeyQuotaFields,
+  KeySection,
+  LimitModeSwitch,
+  OutcomeBanner,
+  PRESET_TILE_ACTIVE,
+  PRESET_TILE_BASE,
+  PRESET_TILE_IDLE,
+  formatUnitWord,
+} from '@/components/api-keys/key-form-shared'
+import {
+  QUICK_DURATION_OPTIONS,
+  parsePositiveQuota,
+  sanitizeDurationInput,
+  type DurationUnit,
+  type LimitMode,
+  type QuotaUnit,
+} from '@/lib/api-key-form'
 import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
-import { CredentialMultiSelect } from '@/components/api-keys/credential-multi-select'
-
-const quickDurationOptions = [
-  { value: 1, unit: 'hours' as const },
-  { value: 3, unit: 'hours' as const },
-  { value: 6, unit: 'hours' as const },
-  { value: 12, unit: 'hours' as const },
-  { value: 1, unit: 'days' as const },
-  { value: 3, unit: 'days' as const },
-  { value: 7, unit: 'days' as const },
-]
 
 interface CreateKeyDialogProps {
   open: boolean
@@ -30,16 +42,16 @@ interface CreateKeyDialogProps {
   newName: string
   setNewName: (v: string) => void
   nameConflict: boolean
-  newMode: 'date' | 'quota'
-  setNewMode: (v: 'date' | 'quota') => void
-  newDuration: number | null
-  setNewDuration: (v: number | null) => void
-  newDurationUnit: 'days' | 'hours'
-  setNewDurationUnit: (v: 'days' | 'hours') => void
-  newSpendingLimit: number
-  setNewSpendingLimit: (v: number) => void
-  newLimitUnit: 'usd' | 'credits'
-  setNewLimitUnit: (v: 'usd' | 'credits') => void
+  newMode: LimitMode
+  setNewMode: (v: LimitMode) => void
+  newDuration: number | null | ''
+  setNewDuration: (v: number | null | '') => void
+  newDurationUnit: DurationUnit
+  setNewDurationUnit: (v: DurationUnit) => void
+  newSpendingLimitInput: string
+  setNewSpendingLimitInput: (v: string) => void
+  newLimitUnit: QuotaUnit
+  setNewLimitUnit: (v: QuotaUnit) => void
   newUnlimited: boolean
   setNewUnlimited: (v: boolean) => void
   newBoundCredentialIds: number[]
@@ -51,7 +63,7 @@ interface CreateKeyDialogProps {
   setCreateCredDropdownOpen: (v: boolean) => void
   credSearchQuery: string
   setCredSearchQuery: (q: string) => void
-  unitLabel: (unit: 'days' | 'hours') => string
+  unitLabel: (unit: DurationUnit) => string
   handleCreate: () => void
   isCreating: boolean
 }
@@ -68,8 +80,8 @@ export function CreateKeyDialog({
   setNewDuration,
   newDurationUnit,
   setNewDurationUnit,
-  newSpendingLimit,
-  setNewSpendingLimit,
+  newSpendingLimitInput,
+  setNewSpendingLimitInput,
   newLimitUnit,
   setNewLimitUnit,
   newUnlimited,
@@ -89,174 +101,187 @@ export function CreateKeyDialog({
 }: CreateKeyDialogProps) {
   const { t } = useTranslation()
 
+  const isDurationValid =
+    newMode !== 'date' ||
+    newDuration === null ||
+    (typeof newDuration === 'number' && Number.isFinite(newDuration) && newDuration >= 1)
+
+  const isQuotaValid =
+    newMode !== 'quota' || newUnlimited || parsePositiveQuota(newSpendingLimitInput) !== null
+
+  const canSubmit = Boolean(newName.trim()) && !nameConflict && isDurationValid && isQuotaValid && !isCreating
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!canSubmit) return
+    handleCreate()
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t('apiKeys.createDialogTitle')}</DialogTitle>
+    <Dialog open={open} onOpenChange={(next) => !isCreating && onOpenChange(next)}>
+      <DialogContent
+        className="flex max-h-[88vh] flex-col gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[540px] sm:p-0"
+        onEscapeKeyDown={(e) => {
+          if (createCredDropdownOpen) {
+            e.preventDefault()
+            setCreateCredDropdownOpen(false)
+          }
+        }}
+      >
+        <DialogHeader className="shrink-0 border-b-[0.5px] border-hairline px-5 pt-4 pb-3 text-left sm:px-6 sm:pt-4 sm:pb-3.5">
+          <div className="flex items-center gap-2.5 pr-6">
+            <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-brand-soft text-brand">
+              <KeyRound className="size-4" aria-hidden="true" />
+            </span>
+            <DialogTitle className="text-[17px] font-semibold tracking-tight text-ink">
+              {t('apiKeys.createDialogTitle')}
+            </DialogTitle>
+          </div>
+          <DialogDescription>{t('apiKeys.createDialogDesc')}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <div>
-            <label className="text-sm font-medium">{t('apiKeys.nameLabel')}</label>
-            <Input
-              className="mt-2"
-              maxLength={64}
-              placeholder={t('apiKeys.namePlaceholder')}
+
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-3.5 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden">
+            <KeyNameSection
+              inputId="create-key-name"
+              autoFocus
               value={newName}
-              onChange={(e) => setNewName(e.target.value)}
+              onChange={setNewName}
+              nameConflict={nameConflict}
+              disabled={isCreating}
             />
-            {nameConflict && (
-              <p className="text-xs text-destructive mt-1">{t('apiKeys.nameConflict')}</p>
-            )}
-          </div>
-          <div>
-            <label className="text-sm font-medium">{t('apiKeys.limitModeLabel')}</label>
-            <div className="flex gap-2 mt-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={newMode === 'date' ? 'default' : 'outline'}
-                onClick={() => setNewMode('date')}
-              >
-                <Clock className="h-3.5 w-3.5 mr-1.5" />
-                {t('apiKeys.byDateButton')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={newMode === 'quota' ? 'default' : 'outline'}
-                onClick={() => setNewMode('quota')}
-              >
-                <DollarSign className="h-3.5 w-3.5 mr-1.5" />
-                {t('apiKeys.byQuotaButton')}
-              </Button>
-            </div>
-          </div>
-          {newMode === 'date' ? (
-            <div>
-              <label className="text-sm font-medium">{t('apiKeys.validityLabel')}</label>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {quickDurationOptions.map((opt) => (
-                  <Button
-                    key={`${opt.value}-${opt.unit}`}
-                    type="button"
-                    size="sm"
-                    variant={newDuration === opt.value && newDurationUnit === opt.unit ? 'default' : 'outline'}
-                    onClick={() => { setNewDuration(opt.value); setNewDurationUnit(opt.unit) }}
-                  >
-                    {opt.value} {unitLabel(opt.unit)}
-                  </Button>
-                ))}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={newDuration === null ? 'default' : 'outline'}
-                  onClick={() => setNewDuration(null)}
-                >
-                  {t('apiKeys.neverExpires')}
-                </Button>
-              </div>
-              {newDuration !== null && (
-                <div className="flex items-center gap-2 mt-2">
-                  <Input
-                    type="number"
-                    min={1}
-                    value={newDuration}
-                    onChange={(e) => setNewDuration(Math.max(1, Number(e.target.value)))}
-                    className="w-24"
-                  />
-                  <div className="flex gap-1">
-                    <Button type="button" size="sm" variant={newDurationUnit === 'hours' ? 'default' : 'outline'} onClick={() => setNewDurationUnit('hours')}>{t('apiKeys.hoursUnit')}</Button>
-                    <Button type="button" size="sm" variant={newDurationUnit === 'days' ? 'default' : 'outline'} onClick={() => setNewDurationUnit('days')}>{t('apiKeys.daysUnit')}</Button>
-                  </div>
+
+            <KeySection icon={Shield} title={t('apiKeys.sectionAccessLimits')}>
+              <LimitModeSwitch value={newMode} onChange={setNewMode} disabled={isCreating} />
+
+              {newMode === 'date' ? (
+                <div className="space-y-2.5">
+                  <Field label={t('apiKeys.validityLabel')}>
+                    <div
+                      role="radiogroup"
+                      aria-label={t('apiKeys.validityLabel')}
+                      className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+                    >
+                      {QUICK_DURATION_OPTIONS.map((opt) => {
+                        const active = newDuration === opt.value && newDurationUnit === opt.unit
+                        return (
+                          <button
+                            key={`${opt.value}-${opt.unit}`}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            disabled={isCreating}
+                            onClick={() => {
+                              setNewDuration(opt.value)
+                              setNewDurationUnit(opt.unit)
+                            }}
+                            className={`${PRESET_TILE_BASE} ${active ? PRESET_TILE_ACTIVE : PRESET_TILE_IDLE}`}
+                          >
+                            {opt.value} {unitLabel(opt.unit)}
+                          </button>
+                        )
+                      })}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={newDuration === null}
+                        disabled={isCreating}
+                        onClick={() => setNewDuration(null)}
+                        className={`${PRESET_TILE_BASE} ${
+                          newDuration === null ? PRESET_TILE_ACTIVE : PRESET_TILE_IDLE
+                        }`}
+                      >
+                        {t('apiKeys.neverExpires')}
+                      </button>
+                    </div>
+
+                    {newDuration !== null && (
+                      <div className="mt-2.5 flex items-center justify-between gap-3">
+                        <span className="shrink-0 text-[11.5px] font-medium text-ink-2">
+                          {t('apiKeys.customDurationLabel')}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <div className="w-20 shrink-0">
+                            <Input
+                              type="text"
+                              inputMode="numeric"
+                              placeholder={t('apiKeys.customDurationPlaceholder')}
+                              value={newDuration}
+                              onChange={(e) => setNewDuration(sanitizeDurationInput(e.target.value))}
+                              onFocus={(e) => e.target.select()}
+                              disabled={isCreating}
+                              className="text-center font-mono tabular-nums"
+                            />
+                          </div>
+                          <DurationUnitSwitch
+                            value={newDurationUnit}
+                            onChange={setNewDurationUnit}
+                            disabled={isCreating}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </Field>
+
+                  {newDuration === null ? (
+                    <OutcomeBanner tone="brand" icon={InfinityIcon}>
+                      {t('apiKeys.neverExpiresDetail')}
+                    </OutcomeBanner>
+                  ) : typeof newDuration === 'number' && newDuration >= 1 ? (
+                    <OutcomeBanner tone="brand" icon={Clock}>
+                      {t('apiKeys.activatesAfterFirstUseDetail', {
+                        value: newDuration,
+                        unit: formatUnitWord(newDuration, newDurationUnit, t),
+                      })}
+                    </OutcomeBanner>
+                  ) : (
+                    <OutcomeBanner tone="warn" icon={AlertTriangle}>
+                      {t('apiKeys.durationInvalidHint')}
+                    </OutcomeBanner>
+                  )}
                 </div>
+              ) : (
+                <KeyQuotaFields
+                  limitUnit={newLimitUnit}
+                  onLimitUnitChange={setNewLimitUnit}
+                  unlimited={newUnlimited}
+                  onUnlimitedChange={setNewUnlimited}
+                  limitInput={newSpendingLimitInput}
+                  onLimitInputChange={setNewSpendingLimitInput}
+                  disabled={isCreating}
+                />
               )}
-              <div className="text-xs text-muted-foreground mt-2">
-                <Clock className="h-3 w-3 inline mr-1" />
-                {newDuration !== null ? t('apiKeys.activatesAfterFirstUse', { value: newDuration, unit: unitLabel(newDurationUnit) }) : t('apiKeys.neverExpires')}
-              </div>
-            </div>
-          ) : (
-            <div>
-              <label className="text-sm font-medium">{t('apiKeys.meteringUnitLabel')}</label>
-              <div className="flex gap-2 mt-2">
-                <Button type="button" size="sm" variant={newLimitUnit === 'usd' ? 'default' : 'outline'} onClick={() => setNewLimitUnit('usd')}>{t('apiKeys.usdEstimate')}</Button>
-                <Button type="button" size="sm" variant={newLimitUnit === 'credits' ? 'default' : 'outline'} onClick={() => setNewLimitUnit('credits')}>{t('apiKeys.realCredits')}</Button>
-              </div>
-              <label className="text-sm font-medium mt-3 block">
-                {t('apiKeys.quotaLimitLabel', { unit: newLimitUnit === 'credits' ? 'credits' : t('apiKeys.unitUsd') })}
-              </label>
-              <div className="flex flex-wrap gap-2 mt-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={newUnlimited ? 'default' : 'outline'}
-                  onClick={() => setNewUnlimited(true)}
-                >
-                  {t('apiKeys.unlimitedQuotaButton')}
-                </Button>
-                {(newLimitUnit === 'credits' ? [1000, 5000, 10000] : [100, 500, 1000]).map((amount) => (
-                  <Button
-                    key={amount}
-                    type="button"
-                    size="sm"
-                    variant={!newUnlimited && newSpendingLimit === amount ? 'default' : 'outline'}
-                    onClick={() => { setNewUnlimited(false); setNewSpendingLimit(amount) }}
-                  >
-                    {newLimitUnit === 'credits' ? amount : `$${amount}`}
-                  </Button>
-                ))}
-              </div>
-              {!newUnlimited && (
-                <div className="flex items-center gap-2 mt-2">
-                  <span className="text-sm text-muted-foreground">
-                    {newLimitUnit === 'credits' ? t('apiKeys.customCredits') : t('apiKeys.customUsd')}
-                  </span>
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    value={newSpendingLimit || ''}
-                    onChange={(e) => {
-                      const v = e.target.value.replace(/\D/g, '')
-                      setNewSpendingLimit(v === '' ? 0 : Number(v))
-                    }}
-                    onFocus={(e) => e.target.select()}
-                    className="w-32"
-                  />
-                </div>
-              )}
-              <div className="text-xs text-muted-foreground mt-2">
-                <DollarSign className="h-3 w-3 inline mr-1" />
-                {newUnlimited
-                  ? t('apiKeys.unlimitedQuotaHint')
-                  : t('apiKeys.quotaAutoStopHint', { amount: newLimitUnit === 'credits' ? `${newSpendingLimit} credits` : `$${newSpendingLimit}` })}
-              </div>
-            </div>
-          )}
-          {credentials && credentials.length > 0 && (
-            <div>
-              <label className="text-sm font-medium">{t('apiKeys.boundAccountsLabel')}</label>
-              <p className="text-xs text-muted-foreground mt-0.5">{t('apiKeys.bindAccountsHint')}</p>
-              <CredentialMultiSelect
-                credentials={credentials}
-                balanceMap={credentialBalanceMap}
-                selected={newBoundCredentialIds}
-                onChange={setNewBoundCredentialIds}
-                dropdownRef={createCredDropdownRef}
-                open={createCredDropdownOpen}
-                onOpenChange={setCreateCredDropdownOpen}
-                searchQuery={credSearchQuery}
-                onSearchChange={setCredSearchQuery}
-              />
-            </div>
-          )}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
-          <Button onClick={handleCreate} disabled={!newName.trim() || nameConflict || isCreating}>
-            {isCreating ? t('apiKeys.creatingButton') : t('apiKeys.createConfirmButton')}
-          </Button>
-        </DialogFooter>
+            </KeySection>
+
+            <KeyAccountSection
+              credentials={credentials}
+              balanceMap={credentialBalanceMap}
+              selected={newBoundCredentialIds}
+              onChange={setNewBoundCredentialIds}
+              dropdownRef={createCredDropdownRef}
+              open={createCredDropdownOpen}
+              onOpenChange={setCreateCredDropdownOpen}
+              searchQuery={credSearchQuery}
+              onSearchChange={setCredSearchQuery}
+              disabled={isCreating}
+            />
+          </div>
+
+          <DialogFooter className="shrink-0 border-t-[0.5px] border-hairline bg-panel-foot px-5 py-3 sm:px-6 sm:py-3.5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isCreating}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" disabled={!canSubmit}>
+              {isCreating && <RefreshCw className="animate-spin" aria-hidden="true" />}
+              {isCreating ? t('apiKeys.creatingButton') : t('apiKeys.createConfirmButton')}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

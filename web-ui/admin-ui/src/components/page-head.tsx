@@ -21,7 +21,9 @@ export function PageHead({ crumb, title, note, actions, onBack }: PageHeadProps)
 
   return (
     <div className="mb-5 flex flex-wrap items-end gap-4">
-      <div>
+      {/* md+ 允许左侧占据弹性余量并先让副标题折行，避免整体提前把右侧操作条挤到第二行；
+          保留默认 min-width: auto（不加 min-w-0），防止标题本身被挤压 */}
+      <div className="md:flex-1">
         {/* 仅当面包屑末级与 h1 同文案时才对读屏隐藏（避免连读两次）；
             末级文案与标题不一致的页面必须保留导航层级可读 */}
         {crumb.length > 0 && (
@@ -52,7 +54,7 @@ export function PageHead({ crumb, title, note, actions, onBack }: PageHeadProps)
               窄屏放不下时副标题折到下一行（从标题左缘起排），不挤压标题 */}
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
             <h1 className="shrink-0 whitespace-nowrap text-[20px] font-semibold leading-[1.2] tracking-[-.025em] text-ink">{title}</h1>
-            {note && <p className="min-w-0 truncate text-[12px] text-ink-3">{note}</p>}
+            {note && <p className="min-w-0 max-md:truncate text-[12px] text-ink-3">{note}</p>}
           </div>
         </div>
       </div>

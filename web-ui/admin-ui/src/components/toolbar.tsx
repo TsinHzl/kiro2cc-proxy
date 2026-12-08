@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Search, X } from 'lucide-react'
 import { useNowTick } from '@/hooks/use-now-tick'
+import { cn } from '@/lib/utils'
 
 /**
  * 设计稿 `.toolbar` 系视觉原语（design.md 决策 8）。
@@ -30,8 +31,8 @@ function formatAgo(timestamp: number, t: TFunction, nowMs: number = Date.now()):
 }
 
 /** 工具栏容器（设计稿 .toolbar） */
-export function Toolbar({ children }: { children: ReactNode }) {
-  return <div className="flex shrink-0 flex-wrap items-center gap-2 pb-[11px] pt-[14px]">{children}</div>
+export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('flex shrink-0 flex-wrap items-center gap-2 pb-[11px] pt-[14px]', className)}>{children}</div>
 }
 
 export interface SearchBoxProps {

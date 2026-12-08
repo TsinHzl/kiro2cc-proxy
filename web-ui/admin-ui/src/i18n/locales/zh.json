@@ -672,6 +672,7 @@
     "customSpanTooLong": "自定义区间最长 {{days}} 天，请缩小范围",
     "rangeToday": "今日",
     "rangeDays": "{{days}} 天",
+    "rangeDaysShort": "{{days}} 天",
     "rangeSpanLabel": "当前区间",
     "toastRefreshed": "已刷新使用日志",
     "unitCredits": "积分",

@@ -17,7 +17,7 @@ import {
 import { ModelAggPanel } from '@/components/model-agg-panel'
 import { PageHead } from '@/components/page-head'
 import { PANEL, PANEL_FOOT, PANEL_TITLE, Pager, TableScroll } from '@/components/table-kit'
-import { Segmented } from '@/components/toolbar'
+import { Segmented, Toolbar } from '@/components/toolbar'
 import { UsageLogTable } from '@/components/usage-log-table'
 import { useDailyUsage, useDailyUsageRecords, useUsageRecordsByRange } from '@/hooks/use-credentials'
 import { useIpGeo } from '@/hooks/use-ip-geo'
@@ -121,6 +121,39 @@ export function DailyStatsPage({
     }
   }
 
+  // 筛选与时间范围控件：2xl+ 并入页头右侧保持单行；<2xl 下沉到独立 Toolbar 避免页头拥挤折行
+  const filterControls = (
+    <>
+      <UsageFilterSelects
+        apiKeyId={apiKeyId}
+        onApiKeyChange={onApiKeyChange}
+        credentialId={credentialId}
+        onCredentialChange={onCredentialChange}
+      />
+      <Segmented
+        value={range}
+        onChange={onRangeChange}
+        groupLabel={t('dailyStats.rangeGroupLabel')}
+        options={[
+          { key: 'today', label: t('dailyStats.rangeToday') },
+          { key: '7', label: t('dailyStats.rangeDaysShort', { days: 7 }) },
+          { key: '14', label: t('dailyStats.rangeDaysShort', { days: 14 }) },
+          { key: '30', label: t('dailyStats.rangeDaysShort', { days: 30 }) },
+        ]}
+      />
+      {/* 日期范围按钮：点击弹出自定义日期对话框（应用成功才切到 custom 视图） */}
+      <Button
+        variant="outline"
+        className="gap-[7px] px-2.5 font-mono text-[11.5px] tabular-nums"
+        title={t('dailyStats.rangeSpanLabel')}
+        onClick={() => setDialogOpen(true)}
+      >
+        <CalendarDays strokeWidth={1.7} aria-hidden="true" />
+        {`${displayRange.from} — ${displayRange.to}`}
+      </Button>
+    </>
+  )
+
   return (
     <div className="flex h-[calc(100vh-56px)] min-h-[480px] flex-col">
       <PageHead
@@ -130,33 +163,7 @@ export function DailyStatsPage({
         onBack={showBack ? onBack : undefined}
         actions={
           <>
-            <UsageFilterSelects
-              apiKeyId={apiKeyId}
-              onApiKeyChange={onApiKeyChange}
-              credentialId={credentialId}
-              onCredentialChange={onCredentialChange}
-            />
-            <Segmented
-              value={range}
-              onChange={onRangeChange}
-              groupLabel={t('dailyStats.rangeGroupLabel')}
-              options={[
-                { key: 'today', label: t('dailyStats.rangeToday') },
-                { key: '7', label: t('dailyStats.rangeDays', { days: 7 }) },
-                { key: '14', label: t('dailyStats.rangeDays', { days: 14 }) },
-                { key: '30', label: t('dailyStats.rangeDays', { days: 30 }) },
-              ]}
-            />
-            {/* 日期范围按钮：点击弹出自定义日期对话框（应用成功才切到 custom 视图） */}
-            <Button
-              variant="outline"
-              className="gap-[7px] px-2.5 font-mono text-[11.5px] tabular-nums"
-              title={t('dailyStats.rangeSpanLabel')}
-              onClick={() => setDialogOpen(true)}
-            >
-              <CalendarDays strokeWidth={1.7} aria-hidden="true" />
-              {`${displayRange.from} — ${displayRange.to}`}
-            </Button>
+            <div className="hidden 2xl:flex 2xl:items-center 2xl:gap-2">{filterControls}</div>
             {/* 每日统计入口：进入独立汇总页（指标卡 + 趋势图 + 日期汇总表） */}
             <Button variant="outline" onClick={onOpenSummary}>
               <BarChart3 aria-hidden="true" />
@@ -172,6 +179,8 @@ export function DailyStatsPage({
           </>
         }
       />
+
+      <Toolbar className="-mt-1.5 pb-[14px] pt-0 2xl:hidden">{filterControls}</Toolbar>
 
       {/* 三态均为明细记录表：今日 / 自定义区间 / 最近 N 天固定区间（与自定义区间呈现一致） */}
       {range === 'today' ? (

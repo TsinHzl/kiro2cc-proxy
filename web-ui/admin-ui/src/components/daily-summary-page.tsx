@@ -202,9 +202,9 @@ export function DailySummaryPage({
               onChange={onSumRangeChange}
               groupLabel={t('dailyStats.rangeGroupLabel')}
               options={[
-                { key: '7', label: t('dailyStats.rangeDays', { days: 7 }) },
-                { key: '14', label: t('dailyStats.rangeDays', { days: 14 }) },
-                { key: '30', label: t('dailyStats.rangeDays', { days: 30 }) },
+                { key: '7', label: t('dailyStats.rangeDaysShort', { days: 7 }) },
+                { key: '14', label: t('dailyStats.rangeDaysShort', { days: 14 }) },
+                { key: '30', label: t('dailyStats.rangeDaysShort', { days: 30 }) },
               ]}
             />
             {/* 日期范围按钮：点击弹出自定义日期对话框（与使用日志页同款交互） */}

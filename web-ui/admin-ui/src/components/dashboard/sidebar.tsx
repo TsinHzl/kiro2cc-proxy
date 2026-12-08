@@ -195,13 +195,16 @@ export function Sidebar({
               </div>
             </div>
           </div>
+          {/* 外层只承担 right 过渡动画；折叠态下它的静态 hitbox 仍停在 top 19px，
+              会盖住上方 logo 链接（内层 translate-y 只是视觉位移），故禁用其指针事件，
+              由内层恢复 —— 折叠按钮本身仍可点击 */}
           <div
-            className={`absolute top-[19px] h-7 w-7 transition-[right] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            className={`pointer-events-none absolute top-[19px] h-7 w-7 transition-[right] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
               collapsed ? 'right-[17.5px] delay-[50ms] duration-[280ms]' : 'right-4 delay-0 duration-[240ms]'
             }`}
           >
             <div
-              className={`h-7 w-7 transition-transform ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              className={`pointer-events-auto h-7 w-7 transition-transform ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
                 collapsed ? 'translate-y-[31px] delay-0 duration-[200ms]' : 'translate-y-0 delay-[40ms] duration-[240ms]'
               }`}
             >

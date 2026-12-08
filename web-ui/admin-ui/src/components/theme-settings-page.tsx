@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useTheme, type ThemeMode } from '@/hooks/use-theme'
+import { useWindowScrolled } from '@/hooks/use-window-scrolled'
 import { readableText, secondaryText } from '@/lib/preview-contrast'
 import {
   COLOR_THEMES,
@@ -488,6 +489,8 @@ function ThemeLivePreview({
 
 export function ThemeSettingsPage() {
   const { t } = useTranslation()
+  // 吸顶页头用：滚动离顶后切换极光实底，防止正文内容透字（与更新日志页同款）
+  const scrolled = useWindowScrolled()
   const { themeMode, colorTheme, theme, canvasGradient, setThemeMode, setColorTheme, setCanvasGradient, resetTheme } =
     useTheme()
   const [search, setSearch] = useState('')
@@ -531,31 +534,38 @@ export function ThemeSettingsPage() {
 
   return (
     <>
-      <PageHead
-        crumb={[t('dashboard.navSystem'), t('dashboard.navTheme')]}
-        title={t('themeSettings.title')}
-        note={t('themeSettings.description')}
-        actions={
-          <>
-            <span className="inline-flex items-center gap-1 text-[11px] text-ink-3">
-              <CheckCheck className="h-3.5 w-3.5" />
-              {t('themeSettings.autoSave')}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                resetTheme()
-                clearFilters()
-              }}
-              title={t('themeSettings.resetDesc')}
-              className="inline-flex items-center gap-1 rounded-md border border-transparent bg-surface bg-control-glass px-2.5 py-1.5 text-[11.5px] text-ink-2 transition-colors hover:text-ink"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              {t('themeSettings.reset')}
-            </button>
-          </>
-        }
-      />
+      {/* 吸顶页头：与更新日志页 / 使用文档页 / 设置页同款（sticky + 滚动后切换极光实底防正文透字）；
+          负边距抵消 <main> 的 px-9 py-7，让吸顶背景铺满内容区 */}
+      <div
+        data-scrolled={scrolled ? '' : undefined}
+        className="sticky top-0 max-md:top-12 z-20 -mx-9 max-md:-mx-3.5 -mt-7 max-md:mt-0 bg-sticky-canvas px-9 max-md:px-3.5 pb-3 pt-7 max-md:pt-3"
+      >
+        <PageHead
+          crumb={[t('dashboard.navSystem'), t('dashboard.navTheme')]}
+          title={t('themeSettings.title')}
+          note={t('themeSettings.description')}
+          actions={
+            <>
+              <span className="inline-flex items-center gap-1 text-[11px] text-ink-3">
+                <CheckCheck className="h-3.5 w-3.5" />
+                {t('themeSettings.autoSave')}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  resetTheme()
+                  clearFilters()
+                }}
+                title={t('themeSettings.resetDesc')}
+                className="inline-flex items-center gap-1 rounded-md border border-transparent bg-surface bg-control-glass px-2.5 py-1.5 text-[11.5px] text-ink-2 transition-colors hover:text-ink"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t('themeSettings.reset')}
+              </button>
+            </>
+          }
+        />
+      </div>
 
       <div className="space-y-6">
         {/* 外观模式三卡 */}

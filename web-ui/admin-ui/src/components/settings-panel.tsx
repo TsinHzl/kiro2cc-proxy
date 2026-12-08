@@ -21,6 +21,7 @@ import {
   useAuthKeys, useSetAuthKeys,
 } from '@/hooks/use-credentials'
 import { extractErrorMessage } from '@/lib/utils'
+import { useWindowScrolled } from '@/hooks/use-window-scrolled'
 import { LANG_STORAGE_KEY } from '@/i18n'
 
 /** 分区标题（设计稿 .set-cap） */
@@ -182,6 +183,8 @@ export function SettingsPanel({
   onOpenChangelog,
 }: SettingsPanelProps) {
   const { t, i18n } = useTranslation()
+  // 吸顶页头用：滚动离顶后切换极光实底，防止正文内容透字（与更新日志页同款）
+  const scrolled = useWindowScrolled()
   const { data: loadBalancingData, isLoading: isLoadingMode } = useLoadBalancingMode()
   const { mutate: setLoadBalancingMode, isPending: isSettingMode } = useSetLoadBalancingMode()
   const { data: suggestionModeData, isError: suggestionModeError, isLoading: isLoadingSuggestionMode } = useSuggestionMode()
@@ -326,11 +329,18 @@ export function SettingsPanel({
 
   return (
     <div>
-      <PageHead
-        crumb={[t('dashboard.navSystem'), t('settings.title')]}
-        title={t('settings.title')}
-        note={t('settings.headNote')}
-      />
+      {/* 吸顶页头：与更新日志页 / 使用文档页同款（sticky + 滚动后切换极光实底防正文透字）；
+          负边距抵消 <main> 的 px-9 py-7，让吸顶背景铺满内容区 */}
+      <div
+        data-scrolled={scrolled ? '' : undefined}
+        className="sticky top-0 max-md:top-12 z-20 -mx-9 max-md:-mx-3.5 -mt-7 max-md:mt-0 bg-sticky-canvas px-9 max-md:px-3.5 pb-3 pt-7 max-md:pt-3"
+      >
+        <PageHead
+          crumb={[t('dashboard.navSystem'), t('settings.title')]}
+          title={t('settings.title')}
+          note={t('settings.headNote')}
+        />
+      </div>
 
       <div className="flex flex-col gap-5 pb-[26px]">
         <Section icon={Server} title={t('settings.capService')}>

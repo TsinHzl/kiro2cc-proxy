@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/lib/constants.ts
+  9d9242c522cbf75e 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "6aa33575aa57007a08af74e5a0847d130ebce761",
+  "prompts": {
+    "9d9242c522cbf75e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da30ba13-707a-4126-8cb4-0d3e113f89d2",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -747,6 +747,7 @@ mod tests {
             user_agent: user_agent.map(str::to_string),
             outcome: None,
             error_message: None,
+            protocol: None,
         });
     }
 
@@ -1092,6 +1093,7 @@ mod tests {
                 user_agent: None,
                 outcome: None,
                 error_message: None,
+                protocol: None,
             };
             tracker.daily.write().add(&rec);
             tracker.records.write().push(rec);

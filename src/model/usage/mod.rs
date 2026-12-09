@@ -85,6 +85,10 @@ pub struct UsageRecord {
     /// 失败原因（仅 `failed` 记录，已脱敏并截断；None 表示非失败记录）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+    /// 入口协议：`anthropic`（/v1/messages、/cc/v1/messages）/ `openai`（/v1/chat/completions、
+    /// /v1/responses）；None 表示旧数据
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
 }
 
 impl UsageRecord {
@@ -113,6 +117,7 @@ pub struct RecordOptions {
     pub thinking_token_count: Option<i32>,
     pub is_stream: Option<bool>,
     pub user_agent: Option<String>,
+    pub protocol: Option<String>,
 }
 
 /// 单个 API Key 的用量汇总
@@ -450,6 +455,7 @@ impl UsageTracker {
             thinking_token_count,
             is_stream,
             user_agent,
+            protocol,
         } = options;
         let cost = calculate_cost(&model, input_tokens, output_tokens);
         let record = UsageRecord {
@@ -474,6 +480,7 @@ impl UsageTracker {
             user_agent,
             outcome: None,
             error_message: None,
+            protocol,
         };
         // 先累加日汇总再入明细：明细随后可能被裁剪，汇总不受影响
         self.daily.write().add(&record);

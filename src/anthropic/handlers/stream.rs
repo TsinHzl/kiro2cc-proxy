@@ -58,6 +58,8 @@ pub(crate) async fn handle_stream_request(
     conversation_id: Option<String>,
     // 会话结束时追加 credits 汇总行（配置开启且客户端为 Claude Code 时为 Some）
     credits_footer: Option<crate::anthropic::stream::CreditsFooterRequest>,
+    // 客户端入口协议（Anthropic / OpenAI），仅随用量记录入库
+    protocol: crate::anthropic::types::ApiProtocol,
 ) -> Response {
     // 计时起点：发起上游请求之前（与 nonstream.rs 口径一致，对齐 codex2cc 的 TTFT 实现），
     // 首字/耗时均包含上游建连与故障转移耗时；ctx 计时统一用 std Instant，与 tokio 时间源无关
@@ -75,6 +77,10 @@ pub(crate) async fn handle_stream_request(
         client_ip.clone(),
         user_agent.clone(),
     );
+    // 入口协议在请求入口即可确定（guard 覆盖失败 / 客户端取消的落库路径）
+    if let Some(guard) = request_guard.as_mut() {
+        guard.set_protocol(protocol.as_str());
+    }
 
     // 调用 Kiro API（支持多账号故障转移），同时带回选中账号瞬间的 identity_version
     let (response, credential_id, credential_identity_version) = match provider
@@ -139,6 +145,7 @@ pub(crate) async fn handle_stream_request(
         // 须在 with_conversation_id 之后：按会话累计需要 conversationId
         .with_credits_footer(credits_footer, request_started_at)
         .with_effort(effort)
+        .with_protocol(protocol)
         // 计时起点在 call_api_stream 之前注入（见函数开头注释）
         .with_request_started_at(request_started_at)
         .with_thinking_as_text(thinking_as_text);

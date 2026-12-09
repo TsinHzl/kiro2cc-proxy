@@ -47,6 +47,8 @@
     "thinkingBadge": "Thinking tokens",
     "streamBadge": "Stream",
     "nonStreamBadge": "Non-stream",
+    "protocolAnthropic": "Anthropic",
+    "protocolOpenai": "OpenAI",
     "totalInputLabel": "Total Input: ",
     "pageInfoSimple": "Page {{current}} / {{total}}",
     "theme": {

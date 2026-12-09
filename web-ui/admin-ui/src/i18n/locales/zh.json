@@ -47,6 +47,8 @@
     "thinkingBadge": "深度思考 Tokens",
     "streamBadge": "流式",
     "nonStreamBadge": "非流",
+    "protocolAnthropic": "Anthropic",
+    "protocolOpenai": "OpenAI",
     "totalInputLabel": "输入总计：",
     "pageInfoSimple": "第 {{current}} / {{total}} 页",
     "theme": {

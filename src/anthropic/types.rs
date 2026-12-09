@@ -4,6 +4,31 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+// === 请求来源协议 ===
+
+/// 请求进入代理时使用的客户端协议。
+///
+/// OpenAI 兼容层（`/v1/chat/completions`、`/v1/responses`）把请求翻译成 Anthropic
+/// Messages 后复用 `post_messages` 的整条下游链路，因此 handler 内部拿到的请求形态
+/// 与 `/v1/messages` 完全一致，无法从请求体反推来源；协议由入口显式传入并随用量记录入库。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ApiProtocol {
+    /// Anthropic Messages 协议（`/v1/messages`、`/cc/v1/messages`）
+    Anthropic,
+    /// OpenAI 兼容协议（`/v1/chat/completions`、`/v1/responses`）
+    OpenAi,
+}
+
+impl ApiProtocol {
+    /// 落库值（`UsageRecord.protocol`）
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Anthropic => "anthropic",
+            Self::OpenAi => "openai",
+        }
+    }
+}
+
 // === 错误响应 ===
 
 /// API 错误响应

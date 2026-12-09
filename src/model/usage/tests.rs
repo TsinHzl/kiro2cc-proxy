@@ -208,6 +208,7 @@ fn test_usage_record_duration_serde_compat() {
         user_agent: None,
         outcome: None,
         error_message: None,
+        protocol: None,
     };
     let json = serde_json::to_value(&record).unwrap();
     assert_eq!(json["firstTokenMs"], 1234);
@@ -259,6 +260,7 @@ fn test_usage_record_thinking_token_serde_compat() {
         user_agent: Some("claude-cli/2.1.5 (external, cli)".to_string()),
         outcome: None,
         error_message: None,
+        protocol: None,
     };
     let json = serde_json::to_value(&record).unwrap();
     assert_eq!(json["thinkingTokenCount"], 1034);
@@ -345,6 +347,7 @@ fn inject_record_at(tracker: &UsageTracker, created_at: chrono::DateTime<chrono:
         user_agent: None,
         outcome: None,
         error_message: None,
+        protocol: None,
     };
     tracker.daily.write().add(&record);
     tracker.records.write().push(record);
@@ -381,6 +384,7 @@ fn inject_key_record_at(
         user_agent: None,
         outcome: None,
         error_message: None,
+        protocol: None,
     };
     tracker.daily.write().add(&record);
 }
@@ -423,6 +427,7 @@ fn inject_credential_record_at(
         user_agent: None,
         outcome: None,
         error_message: None,
+        protocol: None,
     };
     tracker.daily.write().add(&record);
     tracker.records.write().push(record);
@@ -952,6 +957,7 @@ async fn test_daily_aggregate_backfilled_from_records_when_file_missing() {
             user_agent: None,
             outcome: None,
             error_message: None,
+            protocol: None,
         })
         .collect();
     std::fs::write(&path, serde_json::to_string(&records).unwrap()).unwrap();
@@ -2048,6 +2054,7 @@ fn inject_model_record_at(
         user_agent: None,
         outcome: None,
         error_message: None,
+        protocol: None,
     };
     tracker.daily.write().add(&record);
     tracker.records.write().push(record);
@@ -2112,5 +2119,112 @@ async fn test_model_summaries_group_range_and_filter() {
     );
     assert_eq!(acct2.len(), 1);
     assert_eq!(acct2[0].model, "claude-sonnet-4.5");
+    cleanup_usage_path(&path);
+}
+
+/// 协议字段落库与分页透传：Anthropic / OpenAI 两种来源写入后在三条分页路径上都可见
+#[tokio::test]
+async fn test_record_protocol_persisted_and_paged() {
+    let path = temp_usage_path("protocol_field");
+    let tracker = UsageTracker::load(&path).unwrap();
+    tracker.record(
+        1,
+        "claude-opus-4.6".to_string(),
+        100,
+        10,
+        RecordOptions {
+            protocol: Some("anthropic".to_string()),
+            ..Default::default()
+        },
+    );
+    tracker.record(
+        1,
+        "gpt-5.6-terra".to_string(),
+        100,
+        10,
+        RecordOptions {
+            protocol: Some("openai".to_string()),
+            ..Default::default()
+        },
+    );
+    // 未设置协议的记录（旧数据语义）落库后为 None
+    tracker.record(
+        1,
+        "claude-sonnet-4.5".to_string(),
+        100,
+        10,
+        RecordOptions::default(),
+    );
+
+    let page = tracker.get_records_paged(1, 1, 10, &HashMap::new());
+    assert_eq!(page.records.len(), 3);
+    let protocols: Vec<Option<&str>> = page.records.iter().map(|r| r.protocol.as_deref()).collect();
+    // 记录按 created_at 降序：后写入的在前
+    assert_eq!(protocols, vec![None, Some("openai"), Some("anthropic")]);
+
+    // 序列化为 camelCase 且 None 时省略
+    let value = serde_json::to_value(&page.records[1]).unwrap();
+    assert_eq!(value["protocol"], "openai");
+    let value_none = serde_json::to_value(&page.records[0]).unwrap();
+    assert!(value_none.get("protocol").is_none());
+
+    // 日期路径与账号路径同样透传
+    let cst_today = {
+        let cst = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        chrono::Utc::now()
+            .with_timezone(&cst)
+            .format("%Y-%m-%d")
+            .to_string()
+    };
+    let daily = tracker.get_records_paged_by_date(&cst_today, 1, 10, &HashMap::new());
+    assert_eq!(daily.records.len(), 3);
+    assert_eq!(daily.records[1].protocol.as_deref(), Some("openai"));
+
+    cleanup_usage_path(&path);
+}
+
+/// protocol 字段的 serde 兼容：旧 JSON（无该字段）反序列化为 None，且不回写
+#[test]
+fn test_usage_record_protocol_serde_compat() {
+    let old_json = serde_json::json!({
+        "apiKeyId": 1,
+        "model": "claude-opus-4.6",
+        "inputTokens": 100,
+        "outputTokens": 10,
+        "estimatedCost": 0.0,
+        "cacheCreation5mInputTokens": 0,
+        "cacheCreation1hInputTokens": 0,
+        "createdAt": "2026-01-01T00:00:00Z"
+    });
+    let parsed: crate::model::usage::UsageRecord = serde_json::from_value(old_json).unwrap();
+    assert_eq!(parsed.protocol, None);
+    let reserialized = serde_json::to_value(&parsed).unwrap();
+    assert!(reserialized.get("protocol").is_none());
+}
+
+/// 失败 / 客户端取消记录同样携带协议（RequestGuard 在入口设置）
+#[tokio::test]
+async fn test_protocol_recorded_on_failed_outcome() {
+    let path = temp_usage_path("protocol_outcome");
+    let tracker = Arc::new(UsageTracker::load(&path).unwrap());
+    let now = std::time::Instant::now();
+    {
+        let mut guard = RequestGuard::new(
+            Some(&tracker),
+            Some(1),
+            "claude-opus-4.6",
+            true,
+            now,
+            None,
+            None,
+        )
+        .unwrap();
+        guard.set_protocol("openai");
+        guard.fail("upstream error");
+    }
+    let page = tracker.get_records_paged(1, 1, 10, &HashMap::new());
+    assert_eq!(page.records.len(), 1);
+    assert_eq!(page.records[0].protocol.as_deref(), Some("openai"));
+    assert_eq!(page.records[0].outcome.as_deref(), Some(OUTCOME_FAILED));
     cleanup_usage_path(&path);
 }

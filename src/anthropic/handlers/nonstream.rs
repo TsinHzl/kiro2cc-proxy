@@ -261,6 +261,8 @@ pub(crate) async fn handle_non_stream_request(
     cache_accounting: Option<crate::cache::breakpoint::CacheAccounting>,
     // 会话 conversationId（cache-miss 诊断按会话计算结算间隔与凭据变化）
     conversation_id: Option<String>,
+    // 客户端入口协议（Anthropic / OpenAI），仅随用量记录入库
+    protocol: crate::anthropic::types::ApiProtocol,
 ) -> Response {
     // 总耗时起点：进入 handler 即计时（到 record 落库前，口径见 proposal）
     let request_started_at = std::time::Instant::now();
@@ -276,6 +278,10 @@ pub(crate) async fn handle_non_stream_request(
         client_ip.clone(),
         user_agent.clone(),
     );
+    // 入口协议在请求入口即可确定（guard 覆盖失败 / 客户端取消的落库路径）
+    if let Some(guard) = request_guard.as_mut() {
+        guard.set_protocol(protocol.as_str());
+    }
 
     // 调用 Kiro API（支持多账号故障转移），同时带回选中账号瞬间的 identity_version
     let (response, credential_id, credential_identity_version) = match provider
@@ -786,6 +792,7 @@ pub(crate) async fn handle_non_stream_request(
                 thinking_token_count,
                 is_stream: Some(false),
                 user_agent,
+                protocol: Some(protocol.as_str().to_string()),
             },
         );
     }

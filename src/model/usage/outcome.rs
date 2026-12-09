@@ -36,6 +36,7 @@ pub struct OutcomeOptions {
     pub is_stream: bool,
     pub first_token_ms: Option<u64>,
     pub duration_ms: Option<u64>,
+    pub protocol: Option<String>,
 }
 
 /// 上游 HTTP 错误文本的固定前缀标记（见 `kiro/provider/retry.rs` 的 `"{api_type} API 请求失败: {status} {body}"`）
@@ -113,6 +114,7 @@ impl UsageTracker {
             is_stream,
             first_token_ms,
             duration_ms,
+            protocol,
         } = options;
         self.push_record(UsageRecord {
             api_key_id,
@@ -136,6 +138,7 @@ impl UsageTracker {
             user_agent,
             outcome: Some(outcome.to_string()),
             error_message: error_message.as_deref().map(sanitize_error_message),
+            protocol,
         });
     }
 }
@@ -152,6 +155,7 @@ pub struct RequestGuard {
     effort: Option<String>,
     credential_id: Option<u64>,
     first_token_ms: Option<u64>,
+    protocol: Option<String>,
     settled: bool,
 }
 
@@ -177,6 +181,7 @@ impl RequestGuard {
             effort: None,
             credential_id: None,
             first_token_ms: None,
+            protocol: None,
             settled: false,
         })
     }
@@ -189,6 +194,11 @@ impl RequestGuard {
     /// 生效的 effort 确定后补充
     pub fn set_effort(&mut self, effort: Option<String>) {
         self.effort = effort;
+    }
+
+    /// 入口协议在请求入口即可确定，创建 guard 后立即补充
+    pub fn set_protocol(&mut self, protocol: &str) {
+        self.protocol = Some(protocol.to_string());
     }
 
     /// 记录首个客户端可见输出的时刻（幂等，仅首次生效）
@@ -226,6 +236,7 @@ impl RequestGuard {
                 is_stream: self.is_stream,
                 first_token_ms: self.first_token_ms,
                 duration_ms: Some(self.started_at.elapsed().as_millis() as u64),
+                protocol: self.protocol.clone(),
             },
         );
     }

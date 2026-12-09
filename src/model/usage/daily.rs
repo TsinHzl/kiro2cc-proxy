@@ -494,6 +494,7 @@ impl UsageTracker {
                     user_agent: r.user_agent,
                     outcome: r.outcome,
                     error_message: r.error_message,
+                    protocol: r.protocol,
                 }
             })
             .collect();

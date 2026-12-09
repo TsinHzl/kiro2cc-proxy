@@ -5,7 +5,7 @@ use crate::anthropic::converter::{
     ConversionError, additional_fields_skipped, convert_request, is_gpt_model, is_luna_model,
 };
 use crate::anthropic::middleware::{ApiKeyContext, AppState};
-use crate::anthropic::types::ErrorResponse;
+use crate::anthropic::types::{ApiProtocol, ErrorResponse};
 
 use crate::kiro::model::requests::kiro::KiroRequest;
 use crate::token;
@@ -37,6 +37,19 @@ pub async fn post_messages(
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     headers: axum::http::HeaderMap,
     body: Bytes,
+) -> Response {
+    post_messages_inner(state, identity, addr, headers, body, ApiProtocol::Anthropic).await
+}
+
+/// `post_messages` 的共享实现：Anthropic 端点传 [`ApiProtocol::Anthropic`]，OpenAI 兼容层
+/// 翻译后以 [`ApiProtocol::OpenAi`] 调用，协议仅随用量记录入库，不影响请求内容。
+pub(crate) async fn post_messages_inner(
+    state: AppState,
+    identity: Option<Extension<ApiKeyContext>>,
+    addr: std::net::SocketAddr,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+    protocol: ApiProtocol,
 ) -> Response {
     let mut payload = match parse_messages_request(&body) {
         Ok(p) => p,
@@ -334,6 +347,7 @@ pub async fn post_messages(
             cache_accounting,
             conversation_id,
             credits_footer,
+            protocol,
         )
         .await
     } else {
@@ -360,6 +374,7 @@ pub async fn post_messages(
             user_agent,
             cache_accounting,
             conversation_id,
+            protocol,
         )
         .await
     }

@@ -15,7 +15,7 @@ use std::time::Duration;
 use super::bridge::build_bridge_context;
 use crate::anthropic::converter::{ConversionError, convert_request};
 use crate::anthropic::middleware::{ApiKeyContext, AppState};
-use crate::anthropic::types::ErrorResponse;
+use crate::anthropic::types::{ApiProtocol, ErrorResponse};
 
 use super::error::parse_messages_request;
 use super::helpers::{
@@ -295,6 +295,7 @@ pub async fn post_messages_cc(
             cache_accounting,
             conversation_id,
             credits_footer,
+            ApiProtocol::Anthropic,
         )
         .await
     } else {
@@ -321,6 +322,7 @@ pub async fn post_messages_cc(
             user_agent,
             cache_accounting,
             conversation_id,
+            ApiProtocol::Anthropic,
         )
         .await
     }

@@ -347,7 +347,12 @@ export interface UsageRecord {
   outcome?: UsageOutcome
   /** 失败原因（仅 failed 记录，仅管理端返回） */
   errorMessage?: string
+  /** 入口协议：anthropic / openai；缺省表示旧数据 */
+  protocol?: ApiProtocol
 }
+
+/** 请求入口协议 */
+export type ApiProtocol = 'anthropic' | 'openai'
 
 /** 非完成的请求结果：失败 / 客户端取消 */
 export type UsageOutcome = 'failed' | 'client_aborted'

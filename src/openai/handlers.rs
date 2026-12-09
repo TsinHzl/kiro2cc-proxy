@@ -21,7 +21,7 @@ use axum::{Extension, Json};
 use futures::StreamExt;
 use serde_json::{Value, json};
 
-use crate::anthropic::handlers::post_messages;
+use crate::anthropic::handlers::post_messages_inner;
 use crate::anthropic::middleware::{ApiKeyContext, AppState};
 
 use super::chat_request;
@@ -293,7 +293,15 @@ fn forward_to_anthropic(
             header::HeaderValue::from_static("1"),
         );
     }
-    post_messages(State(state), identity, ConnectInfo(addr), headers, bytes)
+    // 协议显式传 OpenAi：下游仅据此把来源写进用量记录，请求内容不变
+    post_messages_inner(
+        state,
+        identity,
+        addr,
+        headers,
+        bytes,
+        crate::anthropic::types::ApiProtocol::OpenAi,
+    )
 }
 
 fn is_event_stream(headers: &HeaderMap) -> bool {

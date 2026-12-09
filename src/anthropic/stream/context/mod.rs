@@ -109,6 +109,8 @@ pub struct StreamContext {
     credits_recorded: bool,
     /// 本请求是子代理请求：credits 计入主对话 turn，但不输出汇总行
     credits_is_sub: bool,
+    /// 客户端入口协议（None = 未注入，落库缺省；正常路径均由 handler 注入）
+    protocol: Option<crate::anthropic::types::ApiProtocol>,
     /// 请求结果守卫：正常落库时解除，未走到终点就被丢弃即记为客户端取消
     request_guard: Option<RequestGuard>,
     /// 多账号 Token 管理器（用于按轮次上报真实 credits 消耗，驱动保留额度保护）
@@ -172,6 +174,7 @@ impl StreamContext {
             credits_footer: None,
             credits_recorded: false,
             credits_is_sub: false,
+            protocol: None,
             request_guard: None,
             token_manager: None,
             round_credential_id: None,
@@ -320,6 +323,12 @@ impl StreamContext {
     /// 设置 effort 级别（随 usage 记录入库）
     pub fn with_effort(mut self, effort: Option<String>) -> Self {
         self.effort = effort;
+        self
+    }
+
+    /// 设置入口协议（随 usage 记录入库）
+    pub fn with_protocol(mut self, protocol: crate::anthropic::types::ApiProtocol) -> Self {
+        self.protocol = Some(protocol);
         self
     }
 
@@ -1207,6 +1216,7 @@ impl StreamContext {
                     thinking_token_count: (thinking_tokens > 0).then_some(thinking_tokens),
                     is_stream: Some(true),
                     user_agent: self.user_agent.clone(),
+                    protocol: self.protocol.map(|p| p.as_str().to_string()),
                 },
             );
         }

@@ -154,6 +154,11 @@ static COLUMNS: &[Column] = &[
         },
     },
     Column {
+        name: "protocol",
+        admin_only: false,
+        value: |r, _| Cell::opt_text(r.protocol.as_deref()),
+    },
+    Column {
         name: "result",
         admin_only: false,
         value: |r, _| Cell::Raw(r.outcome.as_deref().unwrap_or("completed").to_string()),
@@ -353,6 +358,7 @@ mod tests {
             user_agent: Some("claude-cli/2.1.5 (external, cli)".to_string()),
             outcome: None,
             error_message: None,
+            protocol: None,
         }
     }
 

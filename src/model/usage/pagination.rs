@@ -87,6 +87,7 @@ impl UsageTracker {
                     user_agent: r.user_agent,
                     outcome: r.outcome,
                     error_message: r.error_message,
+                    protocol: r.protocol,
                 }
             })
             .collect();
@@ -167,6 +168,9 @@ pub struct UsageRecordItem {
     /// 失败原因（仅 `failed` 记录）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+    /// 入口协议：`anthropic` / `openai`（None 表示旧数据）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
 }
 
 impl UsageTracker {
@@ -247,6 +251,7 @@ impl UsageTracker {
                     user_agent: r.user_agent,
                     outcome: r.outcome,
                     error_message: r.error_message,
+                    protocol: r.protocol,
                 }
             })
             .collect();

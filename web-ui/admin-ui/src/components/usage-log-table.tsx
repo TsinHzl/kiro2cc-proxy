@@ -127,6 +127,12 @@ function durationTone(ms: number, fastMs: number, slowMs: number): string {
 /** 徽章胶囊统一样式：细边框占宽度、小号加粗字号 */
 const BADGE_CLS = 'rounded-[4px] border border-transparent px-1 text-[9.5px] font-semibold'
 
+/** 入口协议徽章底色：Anthropic 走中性，OpenAI 走品牌色以在行内可快速区分 */
+const PROTOCOL_TONE: Record<NonNullable<UsageRecord['protocol']>, string> = {
+  anthropic: 'bg-surface-3 text-ink-2',
+  openai: 'bg-brand-soft text-brand',
+}
+
 /** 「用时」单元格：流式双徽章（首字/耗时），非流式仅耗时，缺数据以 — 占位保证列宽稳定 */
 export function DurationCell({ record }: { record: UsageRecord }) {
   const { t } = useTranslation()
@@ -275,8 +281,17 @@ export function UsageLogTable({
                 <td className={`${CELL} text-[11.5px]`}>
                   <div className="flex flex-col items-start gap-px">
                     <span className={`font-mono ${getModelColor(record.model)}`}>{record.model}</span>
-                    {(record.isStream != null || record.effort) && (
+                    {(record.isStream != null || record.effort || record.protocol) && (
                       <div className="flex items-center gap-1">
+                        {record.protocol && (
+                          <span
+                            className={`${BADGE_CLS} py-px leading-tight ${PROTOCOL_TONE[record.protocol]}`}
+                          >
+                            {record.protocol === 'openai'
+                              ? t('common.protocolOpenai')
+                              : t('common.protocolAnthropic')}
+                          </span>
+                        )}
                         {record.isStream != null && (
                           <span
                             className={`${BADGE_CLS} py-px leading-tight ${

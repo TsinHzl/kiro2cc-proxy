@@ -1,0 +1,29 @@
+tools/event-viewer.html
+  feb89b42a3ec9732 382-391,487,541
+web-ui/admin-ui/src/components/ui/card.tsx
+  feb89b42a3ec9732 29
+test-cache.sh
+  feb89b42a3ec9732 210
+web-ui/user-ui/src/components/ui/card.tsx
+  feb89b42a3ec9732 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a4ec023ec3082d953687b943ea41b8cb14696d09",
+  "prompts": {
+    "feb89b42a3ec9732": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0314dfd3-898f-4532-9cf9-dd4405fc11ff",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 16,
+      "total_deletions": 377,
+      "accepted_lines": 15,
+      "overriden_lines": 0
+    }
+  }
+}

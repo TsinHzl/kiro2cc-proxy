@@ -135,7 +135,7 @@ export interface SetPriorityRequest {
 // 添加凭据请求
 export interface AddCredentialRequest {
   refreshToken: string
-  authMethod?: 'social' | 'idc'
+  authMethod?: 'social' | 'idc' | 'external_idp'
   email?: string
   nickname?: string
   clientId?: string
@@ -153,7 +153,9 @@ export interface AddCredentialRequest {
   tokenEndpoint?: string
   /** external_idp 账号的 OAuth2 scope（需含 offline_access） */
   scopes?: string
-  /** 登录来源 / IdP 标识（social 账号：Google / GitHub） */
+  /** external_idp 账号的 issuer（KAM 导出字段，用于校验/推导 tokenEndpoint） */
+  issuerUrl?: string
+  /** 登录来源 / IdP 标识（social 账号：Google / GitHub；external_idp：AzureAD 等） */
   provider?: string
 }
 

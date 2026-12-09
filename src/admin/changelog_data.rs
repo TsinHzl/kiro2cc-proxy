@@ -69,6 +69,44 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.9".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![Bilingual::new(
+                    "模型列表静态回退表补充 Claude Opus / Sonnet / Haiku 5.5 系列（含 thinking 版本）",
+                    "The static fallback model list now includes the Claude Opus, Sonnet and Haiku 5.5 series, with thinking variants",
+                )]),
+                improve_group(vec![
+                    Bilingual::new(
+                        "导入 Entra ID（External IdP）账号时新增校验：clientId 须为 UUID；tokenEndpoint 与 issuerUrl 须同租户且属于 Microsoft 登录域名；scopes 须包含 offline_access 与 codewhisperer scope；profileArn 必填",
+                        "Importing Entra ID (External IdP) accounts now validates the clientId (must be a UUID), same-tenant tokenEndpoint and issuerUrl on Microsoft login domains, scopes (must include offline_access and a codewhisperer scope), and a required profileArn",
+                    ),
+                    Bilingual::new(
+                        "External IdP 账号刷新前校验 tokenEndpoint：非 loopback 地址须为默认 443 端口的 https，且不能是 IP 地址，也不能带用户信息、查询参数或 fragment（本机 loopback 联调除外）",
+                        "External IdP accounts now validate tokenEndpoint before refresh: non-loopback URLs must use https on the default port 443, must not be IP addresses, and must not contain userinfo, a query or a fragment (loopback is still allowed for local testing)",
+                    ),
+                ]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复 External IdP 账号的用量、模型列表、Profile 与 MCP 请求未携带 TokenType 头，控制面返回 Invalid token 的问题",
+                        "Fixed usage, model list, profile and MCP requests of External IdP accounts missing the TokenType header, which made the control plane return Invalid token",
+                    ),
+                    Bilingual::new(
+                        "修复持有真实 profileArn 的 External IdP 企业账号被排除出 Opus 路由的问题",
+                        "Fixed External IdP enterprise accounts with a real profileArn being excluded from Opus routing",
+                    ),
+                    Bilingual::new(
+                        "修复 KAM 导入时 External IdP 公共客户端（无 clientSecret）被误判为 social、走错刷新链路的问题",
+                        "Fixed KAM import treating External IdP public clients (no clientSecret) as social, which sent them down the wrong refresh path",
+                    ),
+                    Bilingual::new(
+                        "修复智能路由伪模型 auto 被计入账号模型数、模型页汇总与余额弹窗支持模型数的问题",
+                        "Fixed the auto smart-routing pseudo model being counted in account model counts, model page totals and the balance dialog's supported-model count",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.8".to_string(),
             is_latest: false,
             groups: vec![

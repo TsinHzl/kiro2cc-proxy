@@ -27,6 +27,7 @@ import { KAM_RELEASES_URL } from '@/lib/constants'
 import { extractErrorMessage } from '@/lib/utils'
 import { sha256Hex } from '@/lib/hash'
 import { normalizeImportProvider } from '@/lib/account-state'
+import { inferAuthMethod, isExternalIdpAuthHint } from '@/lib/import-auth'
 
 interface BatchImportDialogProps {
   open: boolean
@@ -54,30 +55,6 @@ interface CredentialInput {
   provider?: string
 }
 
-const EXTERNAL_IDP_AUTH_HINTS = ['external_idp', 'external-idp', 'azuread', 'entraid', 'azure_ad']
-const IDC_AUTH_HINTS = ['idc', 'builder-id', 'builder_id', 'iam']
-const SOCIAL_AUTH_HINTS = ['social', 'google', 'github']
-
-/**
- * 推断 KAM 导出的认证方式。
- *
- * KAM 的 external_idp 是公共客户端：有 clientId 但没有 clientSecret，因此不能沿用
- * 「clientId + clientSecret → idc，否则 social」的旧规则，否则会被误判成 social
- * 并走上错误的刷新链路。
- */
-function inferAuthMethod(cred: CredentialInput): 'social' | 'idc' | 'external_idp' {
-  const explicit = cred.authMethod?.trim().toLowerCase()
-  if (explicit && EXTERNAL_IDP_AUTH_HINTS.includes(explicit)) return 'external_idp'
-  if (explicit && IDC_AUTH_HINTS.includes(explicit)) return 'idc'
-  if (explicit && SOCIAL_AUTH_HINTS.includes(explicit)) return 'social'
-
-  if ((cred.tokenEndpoint?.trim() || cred.issuerUrl?.trim()) && cred.clientId?.trim()) {
-    return 'external_idp'
-  }
-  if (cred.clientId?.trim() && cred.clientSecret?.trim()) return 'idc'
-  return 'social'
-}
-
 interface VerificationResult {
   index: number
   status:
@@ -102,9 +79,7 @@ function kamAccountToCredential(a: Record<string, any>): CredentialInput {
   const rawProvider: string | undefined = a.credentials?.provider || a.idp
   const authHint: string | undefined = a.credentials?.authMethod
   const looksExternalIdp =
-    Boolean(a.credentials?.tokenEndpoint) ||
-    (typeof authHint === 'string' &&
-      EXTERNAL_IDP_AUTH_HINTS.includes(authHint.trim().toLowerCase()))
+    Boolean(a.credentials?.tokenEndpoint) || isExternalIdpAuthHint(authHint)
 
   return {
     refreshToken: a.credentials?.refreshToken,

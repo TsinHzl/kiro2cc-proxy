@@ -129,7 +129,7 @@ pub(crate) fn validate_external_idp_token_endpoint(raw: &str) -> Result<(), Stri
         if url.port_or_known_default() != Some(443) {
             return Err("URL 必须使用默认 https 端口（443）".to_string());
         }
-        if IpAddr::from_str(host).is_ok() {
+        if is_ip_literal_host(host) {
             return Err("URL 不允许使用 IP 地址".to_string());
         }
     }
@@ -144,6 +144,18 @@ fn is_loopback_host(host: &str) -> bool {
         || host == "127.0.0.1"
         || host == "::1"
         || host == "[::1]"
+}
+
+/// URL 主机是否为 IP 字面量。
+///
+/// `Url::host_str()` 对 IPv6 返回带方括号的 `[2001:db8::1]`，直接
+/// `IpAddr::from_str` 会失败；这里先剥掉方括号再解析，覆盖 IPv4 与 IPv6。
+fn is_ip_literal_host(host: &str) -> bool {
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(host);
+    IpAddr::from_str(bare).is_ok()
 }
 
 fn reject_forbidden_components(url: &Url) -> Result<(), String> {
@@ -226,7 +238,7 @@ fn parse_https_url(raw: &str, require_entra_host: bool) -> Result<Url, String> {
         return Err("URL 必须使用默认 https 端口（443）".to_string());
     }
     let host = url.host_str().ok_or_else(|| "URL 缺少主机名".to_string())?;
-    if IpAddr::from_str(host).is_ok() {
+    if is_ip_literal_host(host) {
         return Err("URL 不允许使用 IP 地址".to_string());
     }
     if require_entra_host
@@ -568,10 +580,14 @@ mod tests {
             validate_external_idp_token_endpoint("http://tenant.okta.com/oauth2/token").is_err()
         );
         assert!(validate_external_idp_token_endpoint("https://10.0.0.1/token").is_err());
+        // IPv6 字面量（host_str 带方括号）同样必须被拒绝
+        assert!(validate_external_idp_token_endpoint("https://[2001:db8::1]/token").is_err());
+        assert!(validate_external_idp_token_endpoint("https://[::ffff:10.0.0.1]/token").is_err());
         assert!(validate_external_idp_token_endpoint("https://tenant.okta.com/token?x=1").is_err());
         assert!(validate_external_idp_token_endpoint("https://tenant.okta.com").is_err());
         // loopback 例外：本地 mock / 本地 IdP 联调
         assert!(validate_external_idp_token_endpoint("http://127.0.0.1:8080/token").is_ok());
         assert!(validate_external_idp_token_endpoint("http://localhost/token").is_ok());
+        assert!(validate_external_idp_token_endpoint("http://[::1]:8080/token").is_ok());
     }
 }

@@ -125,8 +125,14 @@ fn normalize_add_request(
         .token_endpoint
         .as_deref()
         .is_some_and(|value| !value.trim().is_empty());
-    let is_external_idp =
-        auth_method == "external_idp" || (has_token_endpoint && req.client_secret.is_none());
+    let has_client_secret = req
+        .client_secret
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
+    // 只在未显式声明其他认证方式（反序列化缺省为 social）时，才按公共客户端
+    // 字段推断 external_idp；显式 idc 不会被 tokenEndpoint 覆盖。
+    let is_external_idp = auth_method == "external_idp"
+        || (auth_method == "social" && has_token_endpoint && !has_client_secret);
     if is_external_idp {
         let import = prepare_external_idp_import(
             req.client_id.as_deref(),
@@ -1165,6 +1171,30 @@ mod tests {
             matches!(&err, AdminServiceError::InvalidCredential(msg) if msg.contains("profileArn")),
             "{err}"
         );
+    }
+
+    #[test]
+    fn normalize_add_request_does_not_override_explicit_idc() {
+        // 显式 idc + tokenEndpoint + 缺 clientSecret：不能改判成 external_idp
+        let req = normalize_add_request(add_req(serde_json::json!({
+            "refreshToken": "idc-refresh-token",
+            "authMethod": "idc",
+            "clientId": "client-id",
+            "tokenEndpoint": format!("https://login.microsoftonline.com/{EXT_TENANT_ID}/oauth2/v2.0/token"),
+        })))
+        .unwrap();
+        assert_eq!(req.auth_method, "idc");
+    }
+
+    #[test]
+    fn normalize_add_request_treats_blank_client_secret_as_absent() {
+        let mut json = external_idp_json();
+        json.as_object_mut()
+            .unwrap()
+            .insert("clientSecret".into(), "   ".into());
+        let req = normalize_add_request(add_req(json)).unwrap();
+        assert_eq!(req.auth_method, "external_idp");
+        assert!(req.client_secret.is_none());
     }
 
     #[test]

@@ -421,7 +421,7 @@ pub(crate) fn build_model_list() -> Vec<Model> {
             owned_by: "anthropic".to_string(),
             display_name: "Claude Haiku 5.5".to_string(),
             model_type: "chat".to_string(),
-            max_tokens: 64000,
+            max_tokens: 128000,
         },
         Model {
             id: "claude-haiku-5.5-thinking".to_string(),
@@ -430,7 +430,7 @@ pub(crate) fn build_model_list() -> Vec<Model> {
             owned_by: "anthropic".to_string(),
             display_name: "Claude Haiku 5.5 (Thinking)".to_string(),
             model_type: "chat".to_string(),
-            max_tokens: 64000,
+            max_tokens: 128000,
         },
         Model {
             id: "claude-fable-5".to_string(),

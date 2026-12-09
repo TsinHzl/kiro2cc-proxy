@@ -876,8 +876,15 @@ fn test_default_headers_keep_legacy_format() {
 
 #[test]
 fn test_external_idp_token_type() {
-    let headers = build_test_headers(Some("external_idp"), 0, None);
-    assert_eq!(headers.get("TokenType").unwrap(), "EXTERNAL_IDP");
+    // 文件加载路径不会归一大小写，大写/混合写法也必须携带 TokenType
+    for auth_method in ["external_idp", "EXTERNAL_IDP", "External_IdP"] {
+        let headers = build_test_headers(Some(auth_method), 0, None);
+        assert_eq!(
+            headers.get("TokenType").unwrap(),
+            "EXTERNAL_IDP",
+            "auth_method={auth_method}"
+        );
+    }
 }
 
 #[test]

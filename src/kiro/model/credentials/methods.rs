@@ -160,9 +160,9 @@ impl KiroCredentials {
     /// 与 `refresh_token` 的判定保持一致：`AzureAD` / `EntraID` 会先归一为
     /// `external_idp`，因此这里统一走 `canonicalize_auth_method_value`。
     pub fn is_external_idp(&self) -> bool {
-        self.auth_method
-            .as_deref()
-            .is_some_and(|m| canonicalize_auth_method_value(m.trim()) == "external_idp")
+        self.auth_method.as_deref().is_some_and(|m| {
+            canonicalize_auth_method_value(m.trim()).eq_ignore_ascii_case("external_idp")
+        })
     }
 
     /// External IdP 账号在控制面/数据面请求中需要携带的 `TokenType` 值。

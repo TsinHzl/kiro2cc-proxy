@@ -375,7 +375,11 @@ mod tests {
             128000
         );
         assert_eq!(find_by_id("claude-sonnet-5.5").unwrap().max_tokens, 64000);
-        assert_eq!(find_by_id("claude-haiku-5.5").unwrap().max_tokens, 64000);
+        assert_eq!(find_by_id("claude-haiku-5.5").unwrap().max_tokens, 128000);
+        assert_eq!(
+            find_by_id("claude-haiku-5.5-thinking").unwrap().max_tokens,
+            128000
+        );
     }
 
     #[test]

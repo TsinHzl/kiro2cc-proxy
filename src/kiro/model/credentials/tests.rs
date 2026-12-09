@@ -98,7 +98,16 @@ fn test_supports_opus_external_idp_without_real_profile_arn_stays_rejected() {
 
 #[test]
 fn test_external_idp_token_type_aliases() {
-    for auth_method in ["external_idp", "AzureAD", "EntraID", "azuread", "entraid"] {
+    for auth_method in [
+        "external_idp",
+        "EXTERNAL_IDP",
+        "External_IdP",
+        " external_idp ",
+        "AzureAD",
+        "EntraID",
+        "azuread",
+        "entraid",
+    ] {
         let credentials = KiroCredentials {
             auth_method: Some(auth_method.to_string()),
             ..Default::default()

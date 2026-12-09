@@ -1,0 +1,57 @@
+src/anthropic/stream/context/mod.rs
+  7efca85706ff7683 112-113,177,329-334,1219
+src/model/usage/tests.rs
+  7efca85706ff7683 211,263,350,387,430,960,2057,2124-2228
+src/model/usage/outcome.rs
+  7efca85706ff7683 39,117,141,158,184,199-203,239
+web-ui/admin-ui/src/types/api.ts
+  7efca85706ff7683 350-351,354-355
+src/model/usage/mod.rs
+  7efca85706ff7683 88-91,120,458,483
+web-ui/admin-ui/src/i18n/locales/zh.json
+  7efca85706ff7683 50-51
+src/anthropic/handlers/mod.rs
+  7efca85706ff7683 27
+src/model/usage/pagination.rs
+  7efca85706ff7683 90,171-173,254
+web-ui/admin-ui/src/i18n/locales/en.json
+  7efca85706ff7683 50-51
+src/anthropic/handlers/post_messages.rs
+  7efca85706ff7683 8,41-52,350,377
+src/model/usage/daily.rs
+  7efca85706ff7683 497
+web-ui/admin-ui/src/components/usage-log-table.tsx
+  7efca85706ff7683 130-135,284,286-294
+src/anthropic/handlers/nonstream.rs
+  7efca85706ff7683 264-265,281-284,795
+src/model/usage/export.rs
+  7efca85706ff7683 157-160,361
+src/anthropic/types.rs
+  7efca85706ff7683 7-31
+src/anthropic/handlers/stream.rs
+  7efca85706ff7683 61-62,80-83,148
+src/anthropic/handlers/post_messages_cc/mod.rs
+  7efca85706ff7683 18,298,325
+src/openai/handlers.rs
+  7efca85706ff7683 24,296-304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "668a60aa079e4a8ca794704ab61c09b2287547d9",
+  "prompts": {
+    "7efca85706ff7683": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f664b9fb-cb26-4580-821e-e5310769c3da",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 253,
+      "total_deletions": 6,
+      "accepted_lines": 248,
+      "overriden_lines": 0
+    }
+  }
+}

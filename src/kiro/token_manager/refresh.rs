@@ -4,7 +4,7 @@ use super::is_token_expiring_within;
 use crate::http_client::{ProxyConfig, build_client};
 use crate::kiro::machine_id;
 use crate::kiro::model::available_models::AvailableModelsResponse;
-use crate::kiro::model::credentials::KiroCredentials;
+use crate::kiro::model::credentials::{KiroCredentials, validate_external_idp_token_endpoint};
 use crate::kiro::model::token_refresh::{
     IdcRefreshRequest, IdcRefreshResponse, RefreshRequest, RefreshResponse,
 };
@@ -425,6 +425,10 @@ async fn refresh_external_idp_token(
         .token_endpoint
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("external_idp 刷新需要 tokenEndpoint"))?;
+    // 导入时已做过严格的 Entra 租户校验；这里再拦一次明显的危险 URL，
+    // 防止手工编辑 credentials.json 把 refreshToken 发到 http / IP / 带用户信息的地址。
+    validate_external_idp_token_endpoint(token_endpoint)
+        .map_err(|e| anyhow::anyhow!("external_idp tokenEndpoint 不安全: {e}"))?;
 
     let mut params = vec![
         ("grant_type", "refresh_token"),

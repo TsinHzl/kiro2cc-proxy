@@ -622,6 +622,10 @@ bash start_server.sh restart   # 重启
 6. 点击「导入」后，账号会先以禁用状态创建，管理面板随后自动执行额度验活
 7. 验活成功后账号自动启用；验活失败时账号会保留并保持禁用，请检查账号配置
 
+> 🔐 **企业 IdP（Microsoft Entra ID）账号导入**
+>
+> 带 `authMethod: "external_idp"`（或 `AzureAD` / `EntraID`）的账号按企业公共客户端处理：必须有 `clientId`、`tokenEndpoint`（或 `issuerUrl`）、包含 `offline_access` 与 `api://<clientId>/codewhisperer:*` 的 `scopes`，以及 `profileArn`。`profileArn` 无法通过 `ListAvailableProfiles` 可靠枚举，可从 Kiro IDE 的 `profile.json` 获取或向管理员索取。导入时会校验 Entra 租户与端点一致性，缺失任何字段都会被拒绝并提示具体原因。
+
 > ℹ️ **HTTP 访问管理面板导入账号**
 >
 > v2.7.3 起已内置纯 JS 降级实现，通过 `http://服务器IP:端口/admin`（非 HTTPS、非 localhost）访问管理面板也可正常导入账号，无需再配置 HTTPS 或浏览器 flags。

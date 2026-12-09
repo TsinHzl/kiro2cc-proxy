@@ -618,6 +618,10 @@ Follow the "Local Deployment" or "Server Deployment" section to start the servic
 6. Click **Import**; accounts are created disabled, then the panel automatically runs quota verification
 7. Successfully verified accounts are enabled automatically; accounts that fail verification remain retained and disabled for configuration review
 
+> 🔐 **Enterprise IdP (Microsoft Entra ID) account import**
+>
+> Accounts with `authMethod: "external_idp"` (or `AzureAD` / `EntraID`) are treated as enterprise public clients: they must provide `clientId`, `tokenEndpoint` (or `issuerUrl`), `scopes` containing `offline_access` and an `api://<clientId>/codewhisperer:*` scope, plus `profileArn`. `profileArn` cannot be reliably enumerated via `ListAvailableProfiles`; obtain it from the Kiro IDE `profile.json` or from your administrator. Import validates Entra tenant/endpoint consistency and rejects missing fields with a specific reason.
+
 > ℹ️ **Importing accounts over HTTP**
 >
 > Since v2.7.3, a pure-JS fallback is built in, so importing accounts works fine even when accessing the admin panel via `http://server-ip:port/admin` (not HTTPS, not localhost) — no need to configure HTTPS or browser flags.

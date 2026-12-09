@@ -75,6 +75,45 @@ fn test_build_headers() {
 }
 
 #[test]
+fn test_build_headers_external_idp_token_type() {
+    let config = Config::default();
+    let credentials = KiroCredentials {
+        auth_method: Some("external_idp".to_string()),
+        ..Default::default()
+    };
+    let provider = create_test_provider(config, credentials.clone());
+    let ctx = CallContext {
+        id: 1,
+        identity_version: 0,
+        credentials,
+        token: "test_token".to_string(),
+    };
+    let endpoint = Endpoint::by_name(EndpointName::Ide, "us-east-1");
+    let headers = provider
+        .build_headers(&ctx, "{}", 0, &endpoint, None, false)
+        .unwrap();
+    assert_eq!(headers.get("TokenType").unwrap(), "EXTERNAL_IDP");
+}
+
+#[test]
+fn test_build_mcp_headers_external_idp_token_type() {
+    let config = Config::default();
+    let credentials = KiroCredentials {
+        auth_method: Some("external_idp".to_string()),
+        ..Default::default()
+    };
+    let provider = create_test_provider(config, credentials.clone());
+    let ctx = CallContext {
+        id: 1,
+        identity_version: 0,
+        credentials,
+        token: "test_token".to_string(),
+    };
+    let headers = provider.build_mcp_headers(&ctx, 0).unwrap();
+    assert_eq!(headers.get("TokenType").unwrap(), "EXTERNAL_IDP");
+}
+
+#[test]
 fn test_is_monthly_request_limit_detects_reason() {
     let body = r#"{"message":"You have reached the limit.","reason":"MONTHLY_REQUEST_COUNT"}"#;
     assert!(KiroProvider::is_monthly_request_limit(body));
@@ -837,8 +876,15 @@ fn test_default_headers_keep_legacy_format() {
 
 #[test]
 fn test_external_idp_token_type() {
-    let headers = build_test_headers(Some("external_idp"), 0, None);
-    assert_eq!(headers.get("TokenType").unwrap(), "EXTERNAL_IDP");
+    // 文件加载路径不会归一大小写，大写/混合写法也必须携带 TokenType
+    for auth_method in ["external_idp", "EXTERNAL_IDP", "External_IdP"] {
+        let headers = build_test_headers(Some(auth_method), 0, None);
+        assert_eq!(
+            headers.get("TokenType").unwrap(),
+            "EXTERNAL_IDP",
+            "auth_method={auth_method}"
+        );
+    }
 }
 
 #[test]

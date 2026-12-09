@@ -9,7 +9,9 @@ use chrono::Utc;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::kiro::model::credentials::KiroCredentials;
+use crate::kiro::model::credentials::{
+    KiroCredentials, canonicalize_auth_method_value, prepare_external_idp_import,
+};
 use crate::kiro::model::usage_limits::UsageLimitsResponse;
 use crate::kiro::token_manager::{MultiTokenManager, UsageLimitsUnsupportedError};
 use crate::model::throttle_log::ThrottleLogStore;
@@ -110,6 +112,58 @@ pub struct AdminService {
 
 /// 模型数缓存有效期：30 分钟（`ListAvailableModels` 是上游实时调用，不宜过频）
 const MODEL_COUNT_TTL_SECS: f64 = 30.0 * 60.0;
+
+/// 归一化添加账号请求：统一认证方式别名，并对 external_idp 做导入校验。
+///
+/// Enterprise External IdP 是公共客户端，KAM 导出可能只带 `clientId` +
+/// `tokenEndpoint` 而没有 `clientSecret`，因此不能只按显式 `authMethod` 分流。
+fn normalize_add_request(
+    mut req: AddCredentialRequest,
+) -> Result<AddCredentialRequest, AdminServiceError> {
+    let auth_method = canonicalize_auth_method_value(req.auth_method.trim()).to_ascii_lowercase();
+    let has_token_endpoint = req
+        .token_endpoint
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
+    let has_issuer_url = req
+        .issuer_url
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
+    let has_client_secret = req
+        .client_secret
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
+    // 只在未显式声明其他认证方式（反序列化缺省为 social）时，才按公共客户端
+    // 字段推断 external_idp；显式 idc 不会被 tokenEndpoint 覆盖。
+    let is_external_idp = auth_method == "external_idp"
+        || (auth_method == "social"
+            && (has_token_endpoint || has_issuer_url)
+            && !has_client_secret);
+    if is_external_idp {
+        let import = prepare_external_idp_import(
+            req.client_id.as_deref(),
+            req.token_endpoint.as_deref(),
+            req.issuer_url.as_deref(),
+            req.scopes.as_deref(),
+            req.profile_arn.as_deref(),
+            req.provider.as_deref(),
+        )
+        .map_err(|e| {
+            AdminServiceError::InvalidCredential(format!("external_idp 导入校验失败: {e}"))
+        })?;
+        tracing::debug!(issuer = %import.issuer_url, "external_idp 导入校验通过");
+        req.auth_method = "external_idp".to_string();
+        req.client_id = Some(import.client_id);
+        req.token_endpoint = Some(import.token_endpoint);
+        req.scopes = Some(import.scopes);
+        req.profile_arn = Some(import.profile_arn);
+        req.provider = Some(import.provider);
+        req.client_secret = None;
+    } else {
+        req.auth_method = auth_method;
+    }
+    Ok(req)
+}
 
 impl AdminService {
     pub fn new(token_manager: Arc<MultiTokenManager>) -> Self {
@@ -478,6 +532,8 @@ impl AdminService {
         &self,
         req: AddCredentialRequest,
     ) -> Result<AddCredentialResponse, AdminServiceError> {
+        let req = normalize_add_request(req)?;
+
         // 构建账号对象
         let email = req.email.clone();
         let initially_disabled = req.disabled;
@@ -1078,6 +1134,119 @@ mod tests {
     use crate::kiro::token_manager::MultiTokenManager;
     use crate::model::config::Config;
     use chrono::Duration;
+
+    const EXT_CLIENT_ID: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const EXT_TENANT_ID: &str = "11111111-2222-4333-8444-555555555555";
+    const EXT_PROFILE_ARN: &str =
+        "arn:aws:codewhisperer:us-east-1:123456789012:profile/TENANTPROFILE";
+
+    fn add_req(json: serde_json::Value) -> AddCredentialRequest {
+        serde_json::from_value(json).unwrap()
+    }
+
+    fn external_idp_json() -> serde_json::Value {
+        serde_json::json!({
+            "refreshToken": "external-refresh-token",
+            "clientId": EXT_CLIENT_ID.to_uppercase(),
+            "tokenEndpoint": format!("https://login.microsoftonline.com/{EXT_TENANT_ID}/oauth2/v2.0/token"),
+            "issuerUrl": format!("https://login.microsoftonline.com/{EXT_TENANT_ID}/v2.0"),
+            "scopes": format!("api://{EXT_CLIENT_ID}/codewhisperer:conversations offline_access"),
+            "profileArn": EXT_PROFILE_ARN,
+            "provider": "ExternalIdp",
+        })
+    }
+
+    #[test]
+    fn normalize_add_request_infers_external_idp_from_public_client_fields() {
+        // 不带 authMethod、也没有 clientSecret：按 tokenEndpoint + clientId 推断
+        let req = normalize_add_request(add_req(external_idp_json())).unwrap();
+        assert_eq!(req.auth_method, "external_idp");
+        assert_eq!(req.client_id.as_deref(), Some(EXT_CLIENT_ID));
+        assert_eq!(req.profile_arn.as_deref(), Some(EXT_PROFILE_ARN));
+        assert_eq!(req.provider.as_deref(), Some("AzureAD"));
+        assert!(req.client_secret.is_none());
+        assert!(req.scopes.as_deref().unwrap().contains("offline_access"));
+    }
+
+    #[test]
+    fn normalize_add_request_rejects_external_idp_without_profile_arn() {
+        let mut json = external_idp_json();
+        json.as_object_mut().unwrap().remove("profileArn");
+        let err = normalize_add_request(add_req(json)).unwrap_err();
+        assert!(
+            matches!(&err, AdminServiceError::InvalidCredential(msg) if msg.contains("profileArn")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn normalize_add_request_does_not_override_explicit_idc() {
+        // 显式 idc + tokenEndpoint + 缺 clientSecret：不能改判成 external_idp
+        let req = normalize_add_request(add_req(serde_json::json!({
+            "refreshToken": "idc-refresh-token",
+            "authMethod": "idc",
+            "clientId": "client-id",
+            "tokenEndpoint": format!("https://login.microsoftonline.com/{EXT_TENANT_ID}/oauth2/v2.0/token"),
+        })))
+        .unwrap();
+        assert_eq!(req.auth_method, "idc");
+    }
+
+    #[test]
+    fn normalize_add_request_infers_external_idp_from_issuer_url_only() {
+        // 只带 issuerUrl（无 tokenEndpoint / clientSecret）：与前端 inferAuthMethod 一致，
+        // 推断为 external_idp 并由 issuerUrl 推导 tokenEndpoint
+        let mut json = external_idp_json();
+        json.as_object_mut().unwrap().remove("tokenEndpoint");
+        let req = normalize_add_request(add_req(json)).unwrap();
+        assert_eq!(req.auth_method, "external_idp");
+        assert!(
+            req.token_endpoint
+                .as_deref()
+                .is_some_and(|v| v.ends_with("/oauth2/v2.0/token"))
+        );
+    }
+
+    #[test]
+    fn normalize_add_request_issuer_url_does_not_override_explicit_idc() {
+        let req = normalize_add_request(add_req(serde_json::json!({
+            "refreshToken": "idc-refresh-token",
+            "authMethod": "idc",
+            "clientId": "client-id",
+            "issuerUrl": format!("https://login.microsoftonline.com/{EXT_TENANT_ID}/v2.0"),
+        })))
+        .unwrap();
+        assert_eq!(req.auth_method, "idc");
+    }
+
+    #[test]
+    fn normalize_add_request_treats_blank_client_secret_as_absent() {
+        let mut json = external_idp_json();
+        json.as_object_mut()
+            .unwrap()
+            .insert("clientSecret".into(), "   ".into());
+        let req = normalize_add_request(add_req(json)).unwrap();
+        assert_eq!(req.auth_method, "external_idp");
+        assert!(req.client_secret.is_none());
+    }
+
+    #[test]
+    fn normalize_add_request_keeps_social_and_idc_auth_methods() {
+        let social = normalize_add_request(add_req(serde_json::json!({
+            "refreshToken": "social-refresh-token",
+        })))
+        .unwrap();
+        assert_eq!(social.auth_method, "social");
+
+        let idc = normalize_add_request(add_req(serde_json::json!({
+            "refreshToken": "idc-refresh-token",
+            "authMethod": "IDC",
+            "clientId": "client-id",
+            "clientSecret": "client-secret",
+        })))
+        .unwrap();
+        assert_eq!(idc.auth_method, "idc");
+    }
 
     fn fake_info(
         model_id: &str,

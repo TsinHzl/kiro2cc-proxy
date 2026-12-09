@@ -27,6 +27,7 @@ import { KAM_RELEASES_URL } from '@/lib/constants'
 import { extractErrorMessage } from '@/lib/utils'
 import { sha256Hex } from '@/lib/hash'
 import { normalizeImportProvider } from '@/lib/account-state'
+import { inferAuthMethod, isExternalIdpAuthHint } from '@/lib/import-auth'
 
 interface BatchImportDialogProps {
   open: boolean
@@ -39,6 +40,7 @@ interface CredentialInput {
   nickname?: string
   clientId?: string
   clientSecret?: string
+  authMethod?: string
   region?: string
   authRegion?: string
   apiRegion?: string
@@ -47,7 +49,9 @@ interface CredentialInput {
   machineId?: string
   tokenEndpoint?: string
   scopes?: string
-  /** 登录来源（仅 Google / GitHub 会被归一化后写入） */
+  /** IdP issuer（KAM 导出字段；用于后端校验/推导 tokenEndpoint） */
+  issuerUrl?: string
+  /** 登录来源（social：Google / GitHub；external_idp：AzureAD 等） */
   provider?: string
 }
 
@@ -72,6 +76,11 @@ const MAX_FILE_SIZE = 2 * 1024 * 1024
 
 /** KAM 导出的单个账号项 → 导入用凭据 */
 function kamAccountToCredential(a: Record<string, any>): CredentialInput {
+  const rawProvider: string | undefined = a.credentials?.provider || a.idp
+  const authHint: string | undefined = a.credentials?.authMethod
+  const looksExternalIdp =
+    Boolean(a.credentials?.tokenEndpoint) || isExternalIdpAuthHint(authHint)
+
   return {
     refreshToken: a.credentials?.refreshToken,
     email: a.email || a.nickname,
@@ -79,16 +88,19 @@ function kamAccountToCredential(a: Record<string, any>): CredentialInput {
     machineId: a.machineId,
     authRegion: a.credentials?.region,
     apiRegion: a.credentials?.apiRegion,
-    authMethod: a.credentials?.authMethod,
+    authMethod: authHint,
     clientId: a.credentials?.clientId || undefined,
     clientSecret: a.credentials?.clientSecret || undefined,
     tokenEndpoint: a.credentials?.tokenEndpoint || undefined,
     scopes: a.credentials?.scopes || undefined,
+    issuerUrl: a.credentials?.issuerUrl || undefined,
     profileArn: a.credentials?.profileArn || a.profileArn || undefined,
-    // 登录来源：KAM 在 credentials.provider 与顶层 idp 两处都可能带；
-    // 归一化后仅 Google / GitHub / Enterprise 入库，其余（含 BuilderId）不写入；
-    // Enterprise 必须保留：后端据此避免给企业版 IdC 账号补 BuilderId 占位 ARN（issue #43）
-    provider: normalizeImportProvider(a.credentials?.provider) ?? normalizeImportProvider(a.idp),
+    // 登录来源：KAM 在 credentials.provider 与顶层 idp 两处都可能带。
+    // - social：仅保留 Google / GitHub（BuilderId 由 authMethod 推断，不写入）；
+    // - external_idp：provider 存的是 IdP 名称（AzureAD 等），不能走 social 归一化。
+    provider: looksExternalIdp
+      ? rawProvider?.trim() || 'AzureAD'
+      : (normalizeImportProvider(rawProvider) ?? normalizeImportProvider(a.idp)),
   } as CredentialInput
 }
 
@@ -214,10 +226,27 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
           // 添加凭据
           const clientId = cred.clientId?.trim() || undefined
           const clientSecret = cred.clientSecret?.trim() || undefined
-          const authMethod = clientId && clientSecret ? 'idc' : 'social'
+          const tokenEndpoint = cred.tokenEndpoint?.trim() || undefined
+          const issuerUrl = cred.issuerUrl?.trim() || undefined
+          const scopes = cred.scopes?.trim() || undefined
+          const profileArn = cred.profileArn?.trim() || undefined
+          const authMethod = inferAuthMethod(cred)
 
-          // idc 模式下必须同时提供 clientId 和 clientSecret
-          if (authMethod === 'social' && (clientId || clientSecret)) {
+          if (authMethod === 'idc') {
+            // idc 模式必须同时提供 clientId 和 clientSecret
+            if (!clientId || !clientSecret) {
+              throw new Error(t('credentials.idcRequiresBoth'))
+            }
+          } else if (authMethod === 'external_idp') {
+            // Enterprise External IdP（Entra）公共客户端：没有 clientSecret，
+            // 但 clientId / tokenEndpoint（或 issuerUrl）/ scopes / profileArn 缺一不可。
+            if (!clientId) throw new Error(t('credentials.externalIdpRequiresClientId'))
+            if (!tokenEndpoint && !issuerUrl) {
+              throw new Error(t('credentials.externalIdpRequiresTokenEndpoint'))
+            }
+            if (!scopes) throw new Error(t('credentials.externalIdpRequiresScopes'))
+            if (!profileArn) throw new Error(t('credentials.externalIdpRequiresProfileArn'))
+          } else if (clientId || clientSecret) {
             throw new Error(t('credentials.idcRequiresBoth'))
           }
 
@@ -226,13 +255,14 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
             authMethod,
             email: cred.email?.trim() || undefined,
             nickname: cred.nickname?.trim() || undefined,
-            tokenEndpoint: cred.tokenEndpoint?.trim() || undefined,
-            scopes: cred.scopes?.trim() || undefined,
+            tokenEndpoint,
+            scopes,
+            issuerUrl,
             authRegion: cred.authRegion?.trim() || cred.region?.trim() || undefined,
             apiRegion: cred.apiRegion?.trim() || undefined,
             clientId,
-            clientSecret,
-            profileArn: cred.profileArn?.trim() || undefined,
+            clientSecret: authMethod === 'external_idp' ? undefined : clientSecret,
+            profileArn,
             priority: cred.priority || 0,
             machineId: cred.machineId?.trim() || undefined,
             provider: cred.provider,

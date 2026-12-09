@@ -141,6 +141,9 @@ pub struct AddCredentialRequest {
     /// OAuth2 scope（external_idp 使用；需含 offline_access）
     pub scopes: Option<String>,
 
+    /// IdP issuer（KAM 导出字段；用于校验/推导 tokenEndpoint，不落盘）
+    pub issuer_url: Option<String>,
+
     /// Profile ARN（可选，企业版 IdC 账号调用 Q 端点必需，Social 刷新会自动获取）
     pub profile_arn: Option<String>,
 

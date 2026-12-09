@@ -7,6 +7,7 @@
 //! 按功能拆分：model（结构体与 ARN 常量）、config（配置加载）、methods（行为方法）、tests（测试）。
 
 mod config;
+mod external_idp;
 mod methods;
 mod model;
 
@@ -14,6 +15,7 @@ mod model;
 mod tests;
 
 pub use config::CredentialsConfig;
+pub(crate) use external_idp::{prepare_external_idp_import, validate_external_idp_token_endpoint};
 pub use model::KiroCredentials;
 #[cfg(test)] // 跨模块测试（provider/token_manager）引用
 pub(crate) use model::{

@@ -15,6 +15,7 @@
     "nextPage": "下一页",
     "retry": "重试",
     "logout": "退出登录",
+    "confirmLogout": "确定退出登录吗？退出后需要重新输入密码才能进入管理后台。",
     "relogin": "重新登录",
     "loadFailed": "加载失败",
     "back": "返回",

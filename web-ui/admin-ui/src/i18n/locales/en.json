@@ -15,6 +15,7 @@
     "nextPage": "Next",
     "retry": "Retry",
     "logout": "Log Out",
+    "confirmLogout": "Log out? You will need to enter the password again to access the admin panel.",
     "relogin": "Log In Again",
     "loadFailed": "Failed to Load",
     "back": "Back",

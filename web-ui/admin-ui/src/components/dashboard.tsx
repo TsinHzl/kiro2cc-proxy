@@ -393,6 +393,13 @@ export function Dashboard({ onLogout }: DashboardProps) {
     onLogout()
   }
 
+  // 侧栏「退出登录」按钮：二次确认，避免误点丢失当前管理会话；
+  // 数据加载失败页的「重新登录」按钮仍走 handleLogout 直接退出
+  const handleLogoutWithConfirm = async () => {
+    if (!(await confirmDialog(t('common.confirmLogout')))) return
+    handleLogout()
+  }
+
   const sidebarCollapsedRef = useRef(sidebarCollapsed)
   sidebarCollapsedRef.current = sidebarCollapsed
 
@@ -835,7 +842,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
         serverInfoError={!!serverInfoError}
         theme={theme}
         toggleSidebarCollapsed={toggleSidebarCollapsed}
-        handleLogout={handleLogout}
+        handleLogout={handleLogoutWithConfirm}
         toggleTheme={toggleTheme}
         mobileOpen={mobileNavOpen}
         onMobileClose={() => setMobileNavOpen(false)}

@@ -347,8 +347,6 @@ pub(crate) async fn handle_non_stream_request(
     let mut tool_uses: Vec<serde_json::Value> = Vec::new();
     let mut has_tool_use = false;
     let mut stop_reason = "end_turn".to_string();
-    // 从 contextUsageEvent 计算的实际输入 tokens（已弃用，保留诊断字段恒为 None）
-    let context_input_tokens: Option<i32> = None;
     let mut metering_cache_read_tokens: Option<i32> = None;
     let mut metering_cache_creation_tokens: Option<i32> = None;
     let mut round_metering_usage: Option<f64> = None;
@@ -672,8 +670,6 @@ pub(crate) async fn handle_non_stream_request(
     }
 
     // contextUsage 本地化后 input_tokens 来源优先级：metering 真值 → 本地 count_all_tokens 估算
-    // `context_input_tokens` 已弃用（始终为 None），保留参数仅供 cap_input_tokens 签名兼容
-    let _ = context_input_tokens; // 标记已读以避免 unused
     let raw_final_input_tokens = input_tokens;
     let final_input_tokens =
         super::super::stream::cap_input_tokens_pub(raw_final_input_tokens, input_tokens, model);

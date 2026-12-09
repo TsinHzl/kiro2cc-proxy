@@ -24,7 +24,6 @@ use parking_lot::{Mutex, RwLock};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +54,6 @@ pub struct ContentSegment {
 pub struct FingerprintTracker {
     tables: Arc<RwLock<HashMap<String, Mutex<FingerprintTable>>>>,
     config: CacheSimulationConfig,
-    shutdown: Arc<AtomicBool>,
 }
 
 const CACHE_READ_CAP_RATIO: f64 = 0.85;
@@ -65,7 +63,6 @@ impl FingerprintTracker {
         let tracker = Arc::new(Self {
             tables: Arc::new(RwLock::new(HashMap::new())),
             config,
-            shutdown: Arc::new(AtomicBool::new(false)),
         });
         tracker.start_background_evict(Duration::from_secs(30));
         tracker
@@ -76,7 +73,6 @@ impl FingerprintTracker {
         Arc::new(Self {
             tables: Arc::new(RwLock::new(HashMap::new())),
             config,
-            shutdown: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -88,9 +84,6 @@ impl FingerprintTracker {
             loop {
                 ticker.tick().await;
                 let Some(this) = weak.upgrade() else { break };
-                if this.shutdown.load(Ordering::SeqCst) {
-                    break;
-                }
                 this.evict_expired();
             }
         });

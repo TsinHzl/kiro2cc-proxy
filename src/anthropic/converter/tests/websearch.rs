@@ -6,8 +6,6 @@ use super::super::websearch::{
     collect_history_tool_names, is_web_search_server_tool, split_web_search_tool,
 };
 use super::fallback_req;
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
 use crate::anthropic::types::MessagesRequest;
 #[allow(unused_imports)]
 use crate::kiro::model::requests::conversation::Message;

@@ -8,8 +8,6 @@ use super::super::tools::{
     write_chunking_system_note,
 };
 use super::super::websearch::{collect_history_tool_names, create_placeholder_tool};
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
 use crate::anthropic::types::MessagesRequest;
 #[allow(unused_imports)]
 use crate::kiro::model::requests::conversation::Message;

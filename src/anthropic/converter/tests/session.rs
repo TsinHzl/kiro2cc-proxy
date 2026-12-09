@@ -9,11 +9,7 @@ use super::super::session::{
     fill_session_if_absent, is_compact_request, is_valid_uuid,
 };
 use super::fallback_req;
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
 use crate::anthropic::types::MessagesRequest;
-#[allow(unused_imports)]
-use crate::kiro::model::requests::conversation::Message;
 
 #[test]
 fn test_determine_chat_trigger_type() {

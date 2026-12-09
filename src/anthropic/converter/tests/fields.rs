@@ -3,11 +3,7 @@
 
 use super::super::convert::convert_request;
 use super::super::fields::model_max_output_tokens;
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
 use crate::anthropic::types::MessagesRequest;
-#[allow(unused_imports)]
-use crate::kiro::model::requests::conversation::Message;
 
 #[test]
 fn test_model_max_output_tokens_fable() {

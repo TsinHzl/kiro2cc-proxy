@@ -10,7 +10,6 @@ import {
   Infinity as InfinityIcon,
   KeyRound,
   Link2,
-  Shield,
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react'
@@ -551,5 +550,3 @@ export function KeyAccountSection({
     </KeySection>
   )
 }
-
-export { Shield }

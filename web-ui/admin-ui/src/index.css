@@ -341,7 +341,6 @@
   --glass-control-bg: color-mix(in srgb, var(--surface) 38%, transparent);
   --glass-control-hover: color-mix(in srgb, var(--surface) 64%, transparent);
   --glass-track-bg: color-mix(in srgb, var(--surface-3) 32%, transparent);
-  --glass-sheen: rgba(255, 255, 255, .60);
   --glass-edge: rgba(255, 255, 255, .85);
   --glass-border: color-mix(in srgb, var(--brand-line) 56%, var(--hairline-2));
   --glass-shadow-tint: color-mix(in srgb, hsl(var(--primary)) 16%, transparent);
@@ -387,7 +386,6 @@
   --glass-control-bg: color-mix(in srgb, var(--surface-3) 44%, rgba(255, 255, 255, .035));
   --glass-control-hover: color-mix(in srgb, var(--surface-3) 68%, rgba(255, 255, 255, .065));
   --glass-track-bg: color-mix(in srgb, var(--surface-3) 42%, rgba(255, 255, 255, .025));
-  --glass-sheen: rgba(255, 255, 255, .065);
   --glass-edge: rgba(255, 255, 255, .21);
   --glass-rim: rgba(255, 255, 255, .065);
   --glass-border: color-mix(in srgb, var(--brand-line) 56%, rgba(255, 255, 255, .15));

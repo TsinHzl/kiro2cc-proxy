@@ -2,10 +2,6 @@
 #![cfg(test)]
 
 use super::super::model::map_model;
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
-#[allow(unused_imports)]
-use crate::kiro::model::requests::conversation::Message;
 
 #[test]
 fn test_map_model_sonnet() {

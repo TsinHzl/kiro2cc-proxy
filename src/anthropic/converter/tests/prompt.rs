@@ -3,11 +3,7 @@
 
 use super::super::convert::convert_request;
 use super::super::prompt::append_recent_knowledge_hints;
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
 use crate::anthropic::types::{MessagesRequest, OutputConfig};
-#[allow(unused_imports)]
-use crate::kiro::model::requests::conversation::Message;
 
 #[test]
 fn test_json_schema_output_config_appends_instruction() {

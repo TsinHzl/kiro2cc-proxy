@@ -2,10 +2,6 @@
 #![cfg(test)]
 
 use super::super::pdf::extract_pdf_text_from_base64;
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
-#[allow(unused_imports)]
-use crate::kiro::model::requests::conversation::Message;
 
 #[test]
 fn test_extract_pdf_text_from_simple_tj_pdf() {

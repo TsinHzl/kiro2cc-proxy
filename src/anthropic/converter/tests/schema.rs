@@ -2,10 +2,6 @@
 #![cfg(test)]
 
 use super::super::schema::normalize_json_schema;
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
-#[allow(unused_imports)]
-use crate::kiro::model::requests::conversation::Message;
 
 #[test]
 fn test_normalize_json_schema_repairs_nested_invalid_values() {

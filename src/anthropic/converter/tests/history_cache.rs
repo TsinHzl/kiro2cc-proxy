@@ -3,8 +3,6 @@
 
 use super::super::convert::convert_request;
 use super::super::result::ConversionResult;
-#[allow(unused_imports)]
-use crate::anthropic::types::ContentBlock as _;
 use crate::anthropic::types::MessagesRequest;
 #[allow(unused_imports)]
 use crate::kiro::model::requests::conversation::Message;

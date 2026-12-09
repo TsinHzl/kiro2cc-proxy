@@ -142,9 +142,6 @@ pub fn parse_headers(data: &[u8], header_length: usize) -> ParseResult<Headers> 
 
     while offset < header_length {
         // 读取头部名称长度 (1 byte)
-        if offset >= data.len() {
-            break;
-        }
         let name_len = data[offset] as usize;
         offset += 1;
 

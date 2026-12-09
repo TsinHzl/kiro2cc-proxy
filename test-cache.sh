@@ -204,18 +204,10 @@ parse_proxy_usage() {
     | sed 's/^data: //' | jq -r '.usage // empty' 2>/dev/null
 }
 
-# ──────── 从 admin API 取最新 N 条记录 ────────
-fetch_latest_records() {
-  local n="$1"
-  curl -s "${BASE_URL}/api/admin/api-keys/1/usage/records" \
-    -H "Authorization: Bearer ${ADMIN_KEY}" \
-    | jq --argjson n "$n" '.records[0:$n]' 2>/dev/null
-}
-
 # ──────── credits 反推命中率 ────────
 infer_hit_rate() {
   python3 - "$@" <<'PYEOF'
-import sys, json
+import sys
 
 k        = float(sys.argv[1])
 inp_p    = float(sys.argv[2])
@@ -316,7 +308,6 @@ for round in $(seq 1 $ROUNDS); do
   INFER=$(infer_hit_rate "$K_REF" "$INPUT_PRICE" "$OUTPUT_PRICE" "$CREDITS" "$INP_TOK" "$OUT_TOK")
   CACHE_READ_REAL=$(echo "$INFER" | awk '{print $1}')
   HIT_REAL=$(echo "$INFER" | awk '{print $2}')
-  SAVED=$(echo "$INFER" | awk '{print $3}')
 
   TOTAL_CACHE_READ_REAL=$(echo "$TOTAL_CACHE_READ_REAL + $CACHE_READ_REAL" | bc)
   TOTAL_INPUT_ALL=$(( TOTAL_INPUT_ALL + INP_TOK ))

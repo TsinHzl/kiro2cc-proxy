@@ -295,13 +295,6 @@
             color: #f85149;
             margin-bottom: 16px;
         }
-        .hex-view {
-            display: grid;
-            grid-template-columns: 80px 1fr 1fr;
-            gap: 8px;
-            font-family: 'SF Mono', Monaco, 'Courier New', monospace;
-            font-size: 12px;
-        }
         .hex-offset {
             color: #8b949e;
         }
@@ -386,16 +379,16 @@
 
         // 值类型定义
         const VALUE_TYPES = {
-            0: { name: 'BoolTrue', size: 0 },
-            1: { name: 'BoolFalse', size: 0 },
-            2: { name: 'Byte', size: 1 },
-            3: { name: 'Short', size: 2 },
-            4: { name: 'Integer', size: 4 },
-            5: { name: 'Long', size: 8 },
-            6: { name: 'ByteArray', size: -1 },
-            7: { name: 'String', size: -1 },
-            8: { name: 'Timestamp', size: 8 },
-            9: { name: 'UUID', size: 16 }
+            0: { name: 'BoolTrue' },
+            1: { name: 'BoolFalse' },
+            2: { name: 'Byte' },
+            3: { name: 'Short' },
+            4: { name: 'Integer' },
+            5: { name: 'Long' },
+            6: { name: 'ByteArray' },
+            7: { name: 'String' },
+            8: { name: 'Timestamp' },
+            9: { name: 'UUID' }
         };
 
         // 输入格式检测
@@ -491,9 +484,9 @@
                 const valueType = data[offset];
                 offset++;
 
-                const typeInfo = VALUE_TYPES[valueType] || { name: 'Unknown', size: 0 };
+                const typeInfo = VALUE_TYPES[valueType] || { name: 'Unknown' };
                 let value;
-                let valueSize = typeInfo.size;
+                let valueSize;
 
                 // 解析值
                 switch (valueType) {
@@ -545,7 +538,7 @@
                         value = '(unknown type)';
                 }
 
-                headers.push({ name, type: typeInfo.name, typeCode: valueType, value });
+                headers.push({ name, type: typeInfo.name, value });
             }
 
             return headers;
@@ -591,19 +584,15 @@
             // 获取消息类型
             const messageType = headers.find(h => h.name === ':message-type')?.value || 'event';
             const eventType = headers.find(h => h.name === ':event-type')?.value || '';
-            const contentType = headers.find(h => h.name === ':content-type')?.value || 'application/json';
 
             return {
                 totalLength,
-                headerLength,
                 preludeCrc: { expected: preludeCrc, actual: actualPreludeCrc, valid: preludeCrcValid },
                 messageCrc: { expected: messageCrc, actual: actualMessageCrc, valid: messageCrcValid },
                 headers,
                 payload,
                 messageType,
                 eventType,
-                contentType,
-                rawBytes: data.slice(offset, offset + totalLength)
             };
         }
 

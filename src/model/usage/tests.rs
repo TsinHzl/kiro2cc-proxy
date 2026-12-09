@@ -325,6 +325,15 @@ async fn test_record_user_agent_persisted_and_paged() {
 /// 构造指定 UTC 时间戳的记录并直接注入（绕过 record() 的 Utc::now()，
 /// 供 date_range 系列测试控制记录的 CST 归属日）
 fn inject_record_at(tracker: &UsageTracker, created_at: chrono::DateTime<chrono::Utc>) {
+    inject_record_at_with_protocol(tracker, created_at, None);
+}
+
+/// 同 [`inject_record_at`]，额外指定入口协议（协议透传测试用）
+fn inject_record_at_with_protocol(
+    tracker: &UsageTracker,
+    created_at: chrono::DateTime<chrono::Utc>,
+    protocol: Option<&str>,
+) {
     let record = crate::model::usage::UsageRecord {
         api_key_id: 1,
         credential_id: None,
@@ -347,7 +356,7 @@ fn inject_record_at(tracker: &UsageTracker, created_at: chrono::DateTime<chrono:
         user_agent: None,
         outcome: None,
         error_message: None,
-        protocol: None,
+        protocol: protocol.map(str::to_string),
     };
     tracker.daily.write().add(&record);
     tracker.records.write().push(record);
@@ -2122,39 +2131,20 @@ async fn test_model_summaries_group_range_and_filter() {
     cleanup_usage_path(&path);
 }
 
-/// 协议字段落库与分页透传：Anthropic / OpenAI 两种来源写入后在三条分页路径上都可见
+/// 协议字段分页透传：两种来源与旧数据（None）在 Key / 日期路径上都正确返回
 #[tokio::test]
 async fn test_record_protocol_persisted_and_paged() {
     let path = temp_usage_path("protocol_field");
     let tracker = UsageTracker::load(&path).unwrap();
-    tracker.record(
-        1,
-        "claude-opus-4.6".to_string(),
-        100,
-        10,
-        RecordOptions {
-            protocol: Some("anthropic".to_string()),
-            ..Default::default()
-        },
+    // CST 2026-10-01 10:00 起三条记录，间隔 1s（显式时间戳，不依赖 Utc::now）
+    let base = utc_at("2026-10-01T02:00:00Z");
+    inject_record_at_with_protocol(&tracker, base, Some("anthropic"));
+    inject_record_at_with_protocol(
+        &tracker,
+        base + chrono::Duration::seconds(1),
+        Some("openai"),
     );
-    tracker.record(
-        1,
-        "gpt-5.6-terra".to_string(),
-        100,
-        10,
-        RecordOptions {
-            protocol: Some("openai".to_string()),
-            ..Default::default()
-        },
-    );
-    // 未设置协议的记录（旧数据语义）落库后为 None
-    tracker.record(
-        1,
-        "claude-sonnet-4.5".to_string(),
-        100,
-        10,
-        RecordOptions::default(),
-    );
+    inject_record_at_with_protocol(&tracker, base + chrono::Duration::seconds(2), None);
 
     let page = tracker.get_records_paged(1, 1, 10, &HashMap::new());
     assert_eq!(page.records.len(), 3);
@@ -2168,18 +2158,32 @@ async fn test_record_protocol_persisted_and_paged() {
     let value_none = serde_json::to_value(&page.records[0]).unwrap();
     assert!(value_none.get("protocol").is_none());
 
-    // 日期路径与账号路径同样透传
-    let cst_today = {
-        let cst = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
-        chrono::Utc::now()
-            .with_timezone(&cst)
-            .format("%Y-%m-%d")
-            .to_string()
-    };
-    let daily = tracker.get_records_paged_by_date(&cst_today, 1, 10, &HashMap::new());
+    // 日期路径同样透传（固定查询 2026-10-01，与执行时刻无关）
+    let daily = tracker.get_records_paged_by_date("2026-10-01", 1, 10, &HashMap::new());
     assert_eq!(daily.records.len(), 3);
     assert_eq!(daily.records[1].protocol.as_deref(), Some("openai"));
 
+    cleanup_usage_path(&path);
+}
+
+/// record() 生产写入路径透传协议（RecordOptions.protocol → UsageRecord）
+#[tokio::test]
+async fn test_record_options_protocol_wired() {
+    let path = temp_usage_path("protocol_record_options");
+    let tracker = UsageTracker::load(&path).unwrap();
+    tracker.record(
+        1,
+        "gpt-5.6-terra".to_string(),
+        100,
+        10,
+        RecordOptions {
+            protocol: Some("openai".to_string()),
+            ..Default::default()
+        },
+    );
+    let page = tracker.get_records_paged(1, 1, 10, &HashMap::new());
+    assert_eq!(page.records.len(), 1);
+    assert_eq!(page.records[0].protocol.as_deref(), Some("openai"));
     cleanup_usage_path(&path);
 }
 
@@ -2226,5 +2230,27 @@ async fn test_protocol_recorded_on_failed_outcome() {
     assert_eq!(page.records.len(), 1);
     assert_eq!(page.records[0].protocol.as_deref(), Some("openai"));
     assert_eq!(page.records[0].outcome.as_deref(), Some(OUTCOME_FAILED));
+
+    // Drop 路径：不 settle、不 fail，离开作用域由 Drop 记为 client_aborted
+    {
+        let mut guard = RequestGuard::new(
+            Some(&tracker),
+            Some(9),
+            "claude-opus-4.6",
+            true,
+            now,
+            None,
+            None,
+        )
+        .unwrap();
+        guard.set_protocol("anthropic");
+    }
+    let page = tracker.get_records_paged(9, 1, 10, &HashMap::new());
+    assert_eq!(page.records.len(), 1);
+    assert_eq!(page.records[0].protocol.as_deref(), Some("anthropic"));
+    assert_eq!(
+        page.records[0].outcome.as_deref(),
+        Some(OUTCOME_CLIENT_ABORTED)
+    );
     cleanup_usage_path(&path);
 }

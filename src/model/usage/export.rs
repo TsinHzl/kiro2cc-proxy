@@ -154,11 +154,6 @@ static COLUMNS: &[Column] = &[
         },
     },
     Column {
-        name: "protocol",
-        admin_only: false,
-        value: |r, _| Cell::opt_text(r.protocol.as_deref()),
-    },
-    Column {
         name: "result",
         admin_only: false,
         value: |r, _| Cell::Raw(r.outcome.as_deref().unwrap_or("completed").to_string()),
@@ -246,6 +241,13 @@ static COLUMNS: &[Column] = &[
         name: "user_agent",
         admin_only: false,
         value: |r, _| Cell::opt_text(r.user_agent.as_deref()),
+    },
+    // 追加在表末：保持既有列序号不变，按序号解析外部脚本不受影响
+    Column {
+        name: "protocol",
+        admin_only: true,
+        // 服务端枚举（anthropic / openai），与 request_type 同属受控取值
+        value: |r, _| Cell::Raw(r.protocol.clone().unwrap_or_default()),
     },
 ];
 
@@ -569,6 +571,35 @@ mod tests {
         let rows = lines(&csv);
         assert!(rows[0].starts_with("seq,time_cst,model,"));
         assert!(rows[1].starts_with("1,"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// protocol 列追加在表末（不扰动既有列序），且仅管理端导出包含
+    #[tokio::test]
+    async fn test_export_protocol_column_appended_admin_only() {
+        let mut rec = record(1, None, "2026-10-01T00:00:00Z");
+        rec.protocol = Some("openai".to_string());
+        rec.user_agent = None; // 默认 UA 含逗号，避免影响按逗号取列
+        let (tracker, dir) = tracker_with(vec![rec]).await;
+
+        let admin = tracker.export_records_csv(
+            ExportScope::ApiKey(1),
+            ExportAudience::Admin,
+            &HashMap::new(),
+        );
+        let rows = lines(&admin);
+        let header: Vec<&str> = rows[0].split(',').collect();
+        assert_eq!(header.last(), Some(&"protocol"), "protocol 应为最后一列");
+        let idx = header.len() - 1;
+        assert_eq!(rows[1].split(',').nth(idx).unwrap(), "openai");
+
+        // 用户端导出保持原状（不包含该列，与已确认的 admin-ui 范围一致）
+        let user = tracker.export_records_csv(
+            ExportScope::ApiKey(1),
+            ExportAudience::User,
+            &HashMap::new(),
+        );
+        assert!(!lines(&user)[0].split(',').any(|h| h == "protocol"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

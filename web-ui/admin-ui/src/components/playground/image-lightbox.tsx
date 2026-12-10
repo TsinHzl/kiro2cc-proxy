@@ -219,7 +219,7 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
                     onClick={() => step(-1)}
                     title={t('playground.imagePrev')}
                     aria-label={t('playground.imagePrev')}
-                    className="pointer-events-auto absolute left-4 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
+                    className="pointer-events-auto absolute left-[12vw] top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
                   >
                     <ChevronLeft className="size-5" aria-hidden="true" />
                   </button>
@@ -228,7 +228,7 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
                     onClick={() => step(1)}
                     title={t('playground.imageNext')}
                     aria-label={t('playground.imageNext')}
-                    className="pointer-events-auto absolute right-4 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
+                    className="pointer-events-auto absolute right-[12vw] top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
                   >
                     <ChevronRight className="size-5" aria-hidden="true" />
                   </button>

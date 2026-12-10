@@ -210,24 +210,29 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
             />
             {multiple && (
               <>
-                <button
-                  type="button"
-                  onClick={() => step(-1)}
-                  title={t('playground.imagePrev')}
-                  aria-label={t('playground.imagePrev')}
-                  className="absolute left-2 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
-                >
-                  <ChevronLeft className="size-5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => step(1)}
-                  title={t('playground.imageNext')}
-                  aria-label={t('playground.imageNext')}
-                  className="absolute right-2 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
-                >
-                  <ChevronRight className="size-5" aria-hidden="true" />
-                </button>
+                {/* 定位层与视口等大、与弹窗同心（DialogContent 恒在视口中心），
+                    左右按钮位置因此只与视口相关，不随图片尺寸变化；
+                    fixed 在此不可用：DialogContent 的 translate 会成为 fixed 子元素的定位容器 */}
+                <div className="pointer-events-none absolute left-1/2 top-1/2 h-screen w-screen -translate-x-1/2 -translate-y-1/2">
+                  <button
+                    type="button"
+                    onClick={() => step(-1)}
+                    title={t('playground.imagePrev')}
+                    aria-label={t('playground.imagePrev')}
+                    className="pointer-events-auto absolute left-4 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
+                  >
+                    <ChevronLeft className="size-5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => step(1)}
+                    title={t('playground.imageNext')}
+                    aria-label={t('playground.imageNext')}
+                    className="pointer-events-auto absolute right-4 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
+                  >
+                    <ChevronRight className="size-5" aria-hidden="true" />
+                  </button>
+                </div>
                 <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/45 px-2.5 py-0.5 text-[12px] font-medium text-white backdrop-blur-sm">
                   {index + 1} / {images.length}
                 </div>

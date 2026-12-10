@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/playground/image-lightbox.tsx
+  8a77c285c10f6a2f 222,231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "c09d0c116b5cdb446d0bc3f8ee490927ea47036c",
+  "prompts": {
+    "8a77c285c10f6a2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b39a8f72-e91e-430c-a544-f82e01ee0e9b",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 4,
+      "total_deletions": 4,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    }
+  }
+}

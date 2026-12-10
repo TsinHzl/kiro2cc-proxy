@@ -552,6 +552,13 @@ export function usePlayground() {
     [openSession],
   )
 
+  /** 重新加载当前会话的消息：与切换会话走同一条加载流程（等保存落地、重置视图、失败回滚） */
+  const reloadSession = useCallback(() => {
+    if (abortRef.current || activeIdRef.current === null) return
+    dirtyRef.current = false
+    void openSession(activeIdRef.current)
+  }, [openSession])
+
   /** 删除一个会话；删除的是当前会话时回到新对话。当前会话生成中不可删除 */
   const deleteSession = useCallback(
     async (id: string) => {
@@ -635,6 +642,7 @@ export function usePlayground() {
     stop,
     startNew,
     selectSession,
+    reloadSession,
     deleteSession,
     clearSessions,
     renameSession,

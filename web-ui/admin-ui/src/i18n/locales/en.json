@@ -839,6 +839,7 @@
     "editTitlePlaceholder": "Enter chat title",
     "pinSession": "Pin chat",
     "unpinSession": "Unpin chat",
+    "reloadSession": "Reload chat",
     "messageCount_one": "{{count}} message",
     "messageCount_other": "{{count}} messages",
     "deleteSession": "Delete chat",

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, PanelLeft, Pencil, Pin, PinOff } from 'lucide-react'
+import { Loader2, PanelLeft, Pencil, Pin, PinOff, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { readStoredChatSidebarOpen, SIDEBAR_MOTION_BASE, writeStoredChatSidebarOpen } from '@/components/dashboard/panel-constants'
 import { PageHead } from '@/components/page-head'
@@ -42,6 +42,7 @@ export function PlaygroundPage() {
     stop,
     startNew,
     selectSession,
+    reloadSession,
     deleteSession,
     clearSessions,
     renameSession,
@@ -280,6 +281,16 @@ export function PlaygroundPage() {
                     }`}
                   >
                     {activePinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={reloadSession}
+                    disabled={isGenerating}
+                    title={t('playground.reloadSession')}
+                    aria-label={t('playground.reloadSession')}
+                    className="grid size-7 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    <RefreshCw className="size-3.5" />
                   </button>
                 </>
               )}

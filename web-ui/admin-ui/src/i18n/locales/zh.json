@@ -838,6 +838,7 @@
     "editTitlePlaceholder": "输入对话标题",
     "pinSession": "置顶对话",
     "unpinSession": "取消置顶",
+    "reloadSession": "刷新对话",
     "messageCount": "{{count}} 条消息",
     "deleteSession": "删除对话",
     "clearAll": "清空全部历史对话",

@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { COPY_BTN_BESIDE_TEXT, CopyButton } from '@/components/copy-button'
 import { Select } from '@/components/ui/select'
 import { Field, Section } from '@/components/credential-form-kit'
 import { pollKiroDeviceLogin, startKiroDeviceLogin } from '@/api/credentials'
@@ -197,14 +198,21 @@ export function KiroDeviceLoginDialog({ open, onOpenChange }: KiroDeviceLoginDia
                 <div className="font-mono text-2xl tracking-[0.3em] text-ink">{pending.userCode}</div>
               </div>
               {pending.verificationUriComplete && (
-                <a
-                  href={pending.verificationUriComplete}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 block break-all font-mono text-[11px] leading-relaxed text-brand underline underline-offset-2"
-                >
-                  {pending.verificationUriComplete}
-                </a>
+                <div className="mt-2 flex items-start gap-1.5">
+                  <a
+                    href={pending.verificationUriComplete}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-brand underline underline-offset-2"
+                  >
+                    {pending.verificationUriComplete}
+                  </a>
+                  <CopyButton
+                    text={pending.verificationUriComplete}
+                    label={t('common.copyLink')}
+                    className={COPY_BTN_BESIDE_TEXT}
+                  />
+                </div>
               )}
               <div className="mt-3 flex items-center justify-center gap-1.5 text-[11.5px] text-ink-3">
                 <RefreshCw className="size-3 animate-spin" aria-hidden="true" />

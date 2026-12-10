@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { COPY_BTN_BESIDE_TEXT, CopyButton } from '@/components/copy-button'
 import { Field, Section } from '@/components/credential-form-kit'
 import { startKiroSocialLogin, finishKiroSocialLogin } from '@/api/credentials'
 import { toast } from '@/lib/toast'
@@ -125,14 +126,17 @@ export function KiroSocialLoginDialog({ open, onOpenChange }: KiroSocialLoginDia
               {t('credentials.kiroSocialOpenPage')}
             </Button>
             {session && (
-              <a
-                href={session.authUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 block break-all font-mono text-[11px] leading-relaxed text-brand underline underline-offset-2"
-              >
-                {session.authUrl}
-              </a>
+              <div className="mt-2 flex items-start gap-1.5">
+                <a
+                  href={session.authUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-brand underline underline-offset-2"
+                >
+                  {session.authUrl}
+                </a>
+                <CopyButton text={session.authUrl} label={t('common.copyLink')} className={COPY_BTN_BESIDE_TEXT} />
+              </div>
             )}
           </Section>
 

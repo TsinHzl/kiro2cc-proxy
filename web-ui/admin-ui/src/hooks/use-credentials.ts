@@ -782,6 +782,8 @@ export function useUpdateUiPreferences() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: UI_PREFERENCES_KEY,
+    // 两处侧栏共用保存队列，避免旧请求最后完成并覆盖最新点击状态。
+    scope: { id: 'ui-preferences' },
     mutationFn: (payload: UpdateUiPreferencesRequest) => updateUiPreferences(payload),
     onMutate: async (payload) => {
       await queryClient.cancelQueries({ queryKey: UI_PREFERENCES_KEY })

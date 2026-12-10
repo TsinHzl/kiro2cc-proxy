@@ -139,7 +139,7 @@
     "updateAvailable": "New version available, click to update",
     "navTheme": "Theme Settings",
     "navDocs": "Documentation",
-    "kiroLoginMenu": "Sign in"
+    "kiroLoginMenu": "Add account"
   },
   "credentials": {
     "metricPoolLabel": "Account pool",
@@ -424,7 +424,7 @@
     "importSelectFile": "Choose local files (multiple allowed)",
     "importFilesMerged": "Merged {{files}} file(s), {{count}} account(s) in total",
     "importFilesSkipped": "{{count}} file(s) skipped (not JSON, over 2MB, or unreadable): {{names}}",
-    "kiroLoginChoiceTitle": "Sign in",
+    "kiroLoginChoiceTitle": "Add account",
     "kiroLoginChoiceDesc": "Choose a sign-in method. Both add the account to the pool.",
     "kiroLoginSocialTitle": "Social sign-in",
     "kiroLoginSocialDesc": "Google / GitHub authorization, then paste the callback URL",
@@ -1161,7 +1161,7 @@
       "social": {
         "title": "Social sign-in",
         "subtitle": "Google / GitHub",
-        "step1": "Credentials → Sign in → Social sign-in, then click Open sign-in page",
+        "step1": "Credentials → Add account → Social sign-in, then click Open sign-in page",
         "step2": "Finish the Google or GitHub authorization in the new window",
         "step3": "The browser ends up on a localhost callback URL (the page will not load — that is expected). Copy the full URL from the address bar",
         "step4": "Paste the callback URL back into the dialog and click Finish sign-in"
@@ -1169,7 +1169,7 @@
       "device": {
         "title": "Device code sign-in",
         "subtitle": "AWS Builder ID / Enterprise",
-        "step1": "Credentials → Sign in → Device code sign-in, then choose the sign-in type",
+        "step1": "Credentials → Add account → Device code sign-in, then choose the sign-in type",
         "step2": "Enterprise requires Start URL and Region; Builder ID can continue directly",
         "step3": "Click Get device code, confirm the authorization in the new window — this page keeps polling until it completes"
       },

@@ -53,7 +53,7 @@
 
 | 需求 | 必须使用 | 禁止 |
 |---|---|---|
-| 按钮 | `ui/button` 的 `Button`（`variant` / `size`；图标按钮 `size="icon"`） | 手写 `<button>` 样式串 |
+| 按钮 | `ui/button` 的 `Button`（`variant` / `size`；图标按钮 `size="icon"`）；行内图标钮用 `table-kit` 的 `ICON_BTN` | 手写 `<button>` 样式串 |
 | 卡片/面板 | `ui/card` 的 `Card` 或 `table-kit` 的 `PANEL` | 自行拼 `rounded + border + shadow` |
 | 表格 | `table-kit`：`TableScroll` / `TH_BASE` / `CELL` / `ROW_HOVER` / `Pager` / `DataCheckbox` | 裸 `<table>` 自定行分隔 |
 | 页头 | `PageHead`（`crumb` / `title` / `note` / `actions` / `onBack`） | 每页手写面包屑 |

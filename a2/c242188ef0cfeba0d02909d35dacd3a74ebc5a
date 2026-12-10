@@ -1,0 +1,25 @@
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  c941fd2c89473ca4 785-786
+web-ui/admin-ui/scripts/ui-preferences.test.mjs
+  c941fd2c89473ca4 1-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a2c242188ef0cfeba0d02909d35dacd3a74ebc5a",
+  "prompts": {
+    "c941fd2c89473ca4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0ec908a9-a55f-4f56-be50-f8a918e3cd53",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 120,
+      "total_deletions": 3,
+      "accepted_lines": 117,
+      "overriden_lines": 0
+    }
+  }
+}

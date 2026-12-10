@@ -1,0 +1,44 @@
+web-ui/admin-ui/src/components/copy-button.tsx
+  8a77c285c10f6a2f 1-50
+web-ui/admin-ui/src/components/kiro-social-login-dialog.tsx
+  8a77c285c10f6a2f 16,129-139
+web-ui/admin-ui/src/components/kiro-device-login-dialog.tsx
+  8a77c285c10f6a2f 16,201-215
+web-ui/admin-ui/src/i18n/locales/zh.json
+  8a77c285c10f6a2f 13
+web-ui/admin-ui/src/i18n/locales/en.json
+  8a77c285c10f6a2f 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "6c711604d729f9d079eff0c412c1252d344eaf29",
+  "prompts": {
+    "8a77c285c10f6a2f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b39a8f72-e91e-430c-a544-f82e01ee0e9b",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 80,
+      "total_deletions": 16,
+      "accepted_lines": 80,
+      "overriden_lines": 0
+    },
+    "b80d8a654abb605f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7750742-632f-4661-b191-cb156d41584e",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 63,
+      "total_deletions": 0,
+      "accepted_lines": 63,
+      "overriden_lines": 0
+    }
+  }
+}

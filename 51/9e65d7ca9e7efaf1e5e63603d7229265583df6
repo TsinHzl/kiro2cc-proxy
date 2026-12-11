@@ -1,0 +1,27 @@
+src/anthropic/converter/tests/fields.rs
+  0cd9b0e4e3ef2ae6 297-369
+src/kiro/provider/tests.rs
+  0cd9b0e4e3ef2ae6 579-628
+src/anthropic/converter/thinking.rs
+  0cd9b0e4e3ef2ae6 135-140,146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "519e65d7ca9e7efaf1e5e63603d7229265583df6",
+  "prompts": {
+    "0cd9b0e4e3ef2ae6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "112b441f-100c-4cbe-9252-b2a8ce34273d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 132,
+      "total_deletions": 2,
+      "accepted_lines": 132,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -288,7 +288,7 @@ pub(crate) fn build_web_search_result_events(
 ) -> Vec<SseEvent> {
     let mut events = ctx.finish_native_thinking();
 
-    let search_content = search_results_to_json_array(search_results);
+    let search_content = websearch::search_results_to_json_array(search_results);
 
     let result_idx = ctx.state_manager.next_block_index();
     events.extend(ctx.state_manager.handle_content_block_start(
@@ -622,31 +622,6 @@ pub(crate) fn flush_unpaired_search_blocks(
     }
 }
 
-/// 将 MCP 搜索结果转换为 `web_search_tool_result` 块的 content 数组
-///
-/// 流式 `build_web_search_result_events` 与非流式 `build_web_search_result_block`
-/// 共用的条目构建逻辑：`search_results` 为 None 时返回空数组。
-fn search_results_to_json_array(
-    search_results: &Option<websearch::WebSearchResults>,
-) -> Vec<serde_json::Value> {
-    match search_results {
-        Some(results) => results
-            .results
-            .iter()
-            .map(|r| {
-                json!({
-                    "type": "web_search_result",
-                    "title": r.title,
-                    "url": r.url,
-                    "encrypted_content": r.snippet.clone().unwrap_or_default(),
-                    "page_age": null
-                })
-            })
-            .collect(),
-        None => vec![],
-    }
-}
-
 /// 构造非流式 `web_search_tool_result` 可见性块（D5 非流式段，直接组 JSON）
 ///
 /// 条目格式与流式 `build_web_search_result_events` 一致：
@@ -656,7 +631,7 @@ pub(crate) fn build_web_search_result_block(
     tool_use_id: &str,
     search_results: &Option<websearch::WebSearchResults>,
 ) -> serde_json::Value {
-    let content = search_results_to_json_array(search_results);
+    let content = websearch::search_results_to_json_array(search_results);
 
     json!({
         "type": "web_search_tool_result",

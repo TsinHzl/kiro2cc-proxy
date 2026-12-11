@@ -757,18 +757,22 @@ mod tests {
             .with_timezone(&chrono::Utc)
     }
 
-    async fn call_usage_records(
-        state: AdminState,
-        query: &str,
-    ) -> (axum::http::StatusCode, serde_json::Value) {
-        let params: std::collections::HashMap<String, String> = query
+    fn parse_test_query(query: &str) -> std::collections::HashMap<String, String> {
+        query
             .split('&')
             .filter(|kv| !kv.is_empty())
             .map(|kv| {
                 let (k, v) = kv.split_once('=').expect("查询串须为 k=v 形式");
                 (k.to_string(), v.to_string())
             })
-            .collect();
+            .collect()
+    }
+
+    async fn call_usage_records(
+        state: AdminState,
+        query: &str,
+    ) -> (axum::http::StatusCode, serde_json::Value) {
+        let params = parse_test_query(query);
         let response = get_usage_records(State(state), axum::extract::Query(params))
             .await
             .into_response();
@@ -870,14 +874,7 @@ mod tests {
         state: AdminState,
         query: &str,
     ) -> (axum::http::StatusCode, serde_json::Value) {
-        let params: std::collections::HashMap<String, String> = query
-            .split('&')
-            .filter(|kv| !kv.is_empty())
-            .map(|kv| {
-                let (k, v) = kv.split_once('=').expect("查询串须为 k=v 形式");
-                (k.to_string(), v.to_string())
-            })
-            .collect();
+        let params = parse_test_query(query);
         let response = get_usage_by_model(State(state), axum::extract::Query(params))
             .await
             .into_response();
@@ -946,14 +943,7 @@ mod tests {
         state: AdminState,
         query: &str,
     ) -> (axum::http::HeaderMap, StatusCode, String) {
-        let params: std::collections::HashMap<String, String> = query
-            .split('&')
-            .filter(|kv| !kv.is_empty())
-            .map(|kv| {
-                let (k, v) = kv.split_once('=').expect("查询串须为 k=v 形式");
-                (k.to_string(), v.to_string())
-            })
-            .collect();
+        let params = parse_test_query(query);
         let response = download_usage_records(State(state), axum::extract::Query(params)).await;
         let status = response.status();
         let headers = response.headers().clone();

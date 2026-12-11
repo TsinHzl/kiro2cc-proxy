@@ -239,6 +239,30 @@ pub fn create_websearch_sse_stream(
     )
 }
 
+/// 将 MCP 搜索结果转换为 `web_search_tool_result` 块的 content 数组
+///
+/// 独立搜索及流式、非流式桥接共用；`search_results` 为 None 时返回空数组。
+pub(super) fn search_results_to_json_array(
+    search_results: &Option<WebSearchResults>,
+) -> Vec<serde_json::Value> {
+    match search_results {
+        Some(results) => results
+            .results
+            .iter()
+            .map(|r| {
+                json!({
+                    "type": "web_search_result",
+                    "title": r.title,
+                    "url": r.url,
+                    "encrypted_content": r.snippet.clone().unwrap_or_default(),
+                    "page_age": null
+                })
+            })
+            .collect(),
+        None => vec![],
+    }
+}
+
 /// 生成 WebSearch SSE 事件序列
 fn generate_websearch_events(
     model: &str,
@@ -313,23 +337,7 @@ fn generate_websearch_events(
     ));
 
     // 5. content_block_start (web_search_tool_result)
-    let search_content = if let Some(ref results) = search_results {
-        results
-            .results
-            .iter()
-            .map(|r| {
-                json!({
-                    "type": "web_search_result",
-                    "title": r.title,
-                    "url": r.url,
-                    "encrypted_content": r.snippet.clone().unwrap_or_default(),
-                    "page_age": null
-                })
-            })
-            .collect::<Vec<_>>()
-    } else {
-        vec![]
-    };
+    let search_content = search_results_to_json_array(&search_results);
 
     events.push(SseEvent::new(
         "content_block_start",
@@ -728,6 +736,37 @@ mod tests {
         let results = results.unwrap();
         assert_eq!(results.results.len(), 1);
         assert_eq!(results.results[0].title, "Test");
+    }
+
+    #[test]
+    fn test_generate_websearch_events_result_content() {
+        let populated = json!({
+            "results": [
+                {"title": "first", "url": "https://example.com/1", "snippet": "text"},
+                {"title": "second", "url": "https://example.com/2"}
+            ]
+        });
+        let expected = json!([
+            {"type": "web_search_result", "title": "first", "url": "https://example.com/1",
+             "encrypted_content": "text", "page_age": null},
+            {"type": "web_search_result", "title": "second", "url": "https://example.com/2",
+             "encrypted_content": "", "page_age": null}
+        ]);
+        for (input, expected) in [
+            (json!(null), json!([])),
+            (json!({"results": []}), json!([])),
+            (populated, expected),
+        ] {
+            let results = serde_json::from_value(input).unwrap();
+            let events = generate_websearch_events("claude-sonnet-4", "q", "tu", results, 1);
+            let blocks: Vec<_> = events
+                .iter()
+                .filter(|event| event.data["content_block"]["type"] == "web_search_tool_result")
+                .collect();
+            assert_eq!(blocks.len(), 1);
+            assert_eq!(blocks[0].data["content_block"]["tool_use_id"], "tu");
+            assert_eq!(blocks[0].data["content_block"]["content"], expected);
+        }
     }
 
     #[test]

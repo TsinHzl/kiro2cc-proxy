@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { getUsage } from '@/api/user'
 import { storage } from '@/lib/storage'
+import { getModelTone } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/clipboard'
 import { importToCcSwitch, type CcSwitchApp } from '@/lib/ccswitch'
 import { ChatGptIcon, ClaudeIcon } from '@/components/brand-icons'
@@ -24,14 +25,6 @@ import { useTheme } from '@/hooks/use-theme'
 
 interface DashboardProps {
   onLogout: () => void
-}
-
-function getModelTone(model: string): { text: string; pip: string } {
-  const lower = model.toLowerCase()
-  if (lower.includes('opus')) return { text: 'text-brand', pip: 'bg-brand' }
-  if (lower.includes('sonnet')) return { text: 'text-ok', pip: 'bg-ok' }
-  if (lower.includes('haiku')) return { text: 'text-warn', pip: 'bg-warn' }
-  return { text: 'text-ink-2', pip: 'bg-ink-3' }
 }
 
 export function Dashboard({ onLogout }: DashboardProps) {

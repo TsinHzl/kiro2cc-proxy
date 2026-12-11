@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { Search, X } from 'lucide-react'
 import { useNowTick } from '@/hooks/use-now-tick'
 import { cn } from '@/lib/utils'
+import { formatAgo } from '@/lib/locale'
 
 /**
  * 设计稿 `.toolbar` 系视觉原语（design.md 决策 8）。
@@ -17,18 +17,6 @@ const PLATFORM =
   (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? navigator.platform
 // 大小写不敏感：UA-CH 返回 'macOS'，旧 API 返回 'MacIntel'
 const SHORTCUT_HINT = /mac|iphone|ipad/i.test(PLATFORM) ? '⌘K' : 'Ctrl K'
-
-function formatAgo(timestamp: number, t: TFunction, nowMs: number = Date.now()): string {
-  const diff = nowMs - timestamp
-  if (diff < 0) return t('credentials.justNow')
-  const seconds = Math.floor(diff / 1000)
-  if (seconds < 60) return t('credentials.secondsAgo', { count: seconds })
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return t('credentials.minutesAgo', { count: minutes })
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return t('credentials.hoursAgo', { count: hours })
-  return t('credentials.daysAgo', { count: Math.floor(hours / 24) })
-}
 
 /** 工具栏容器（设计稿 .toolbar） */
 export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {

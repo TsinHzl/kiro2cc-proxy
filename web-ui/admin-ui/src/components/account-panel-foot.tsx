@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useTranslation } from 'react-i18next'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { FOOT_BTN, PAGER_BTN, PANEL_FOOT, pageWindow } from '@/components/table-kit'
+import { FOOT_BTN, PANEL_FOOT, Pager } from '@/components/table-kit'
 
 export interface AccountPanelFootProps {
   /** 跨页累计的已选数量；0 时左区整体不渲染 */
@@ -70,37 +69,7 @@ export function AccountPanelFoot({
         {/* 筛选无结果时表体已给出空状态与清除入口，页码与每页条数在此无意义 */}
         {totalCount > 0 && (
           <>
-            <div className="flex gap-[2px]">
-              <button
-                type="button"
-                className={PAGER_BTN}
-                onClick={() => onPageChange(page - 1)}
-                disabled={page <= 1}
-                aria-label={t('common.prevPage')}
-              >
-                <ChevronLeft className="size-[13px]" strokeWidth={1.8} />
-              </button>
-              {pageWindow(page, totalPages).map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => onPageChange(n)}
-                  aria-current={n === page ? 'page' : undefined}
-                  className={`${PAGER_BTN} ${n === page ? 'bg-surface-3 font-semibold text-ink' : ''}`}
-                >
-                  {n}
-                </button>
-              ))}
-              <button
-                type="button"
-                className={PAGER_BTN}
-                onClick={() => onPageChange(page + 1)}
-                disabled={page >= totalPages}
-                aria-label={t('common.nextPage')}
-              >
-                <ChevronRight className="size-[13px]" strokeWidth={1.8} />
-              </button>
-            </div>
+            <Pager page={page} totalPages={totalPages} onPage={onPageChange} />
             <span>{t('credentials.footPerPage', { size: itemsPerPage })}</span>
           </>
         )}

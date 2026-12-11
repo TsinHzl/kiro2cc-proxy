@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
+import type { TFunction } from 'i18next'
 import i18n from '@/i18n'
 
 export function localeTag(): string {
@@ -36,4 +37,17 @@ export function formatMonthDayTime(timestampMs: number): string {
     month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit',
   })
+}
+
+/** 相对时间：账号行与工具栏共用。 */
+export function formatAgo(timestamp: number, t: TFunction, nowMs: number = Date.now()): string {
+  const diff = nowMs - timestamp
+  if (diff < 0) return t('credentials.justNow')
+  const seconds = Math.floor(diff / 1000)
+  if (seconds < 60) return t('credentials.secondsAgo', { count: seconds })
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return t('credentials.minutesAgo', { count: minutes })
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return t('credentials.hoursAgo', { count: hours })
+  return t('credentials.daysAgo', { count: Math.floor(hours / 24) })
 }

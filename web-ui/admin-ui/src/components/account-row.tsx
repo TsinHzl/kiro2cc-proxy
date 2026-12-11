@@ -31,7 +31,7 @@ import {
 } from '@/hooks/use-credentials'
 import { useNowTick } from '@/hooks/use-now-tick'
 import { ACCOUNT_STATE_VISUAL, accountLabel, deriveAccountState } from '@/lib/account-state'
-import { formatCredits, localeTag } from '@/lib/locale'
+import { formatAgo, formatCredits, localeTag } from '@/lib/locale'
 import { formatQuotaResetCountdown, isValidResetTimestamp } from '@/lib/quota-reset'
 import { extractErrorMessage, getSubscriptionColor } from '@/lib/utils'
 import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
@@ -41,17 +41,10 @@ const RPM_DANGER = 10
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
-/** 相对时间：全项目唯一实现，口径沿用改版前的账号卡片 */
+/** 账号相对时间：保留先取当前时间、再解析日期的顺序。 */
 function formatLastUsed(lastUsedAt: string, t: TFunction): string {
-  const diff = Date.now() - new Date(lastUsedAt).getTime()
-  if (diff < 0) return t('credentials.justNow')
-  const seconds = Math.floor(diff / 1000)
-  if (seconds < 60) return t('credentials.secondsAgo', { count: seconds })
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return t('credentials.minutesAgo', { count: minutes })
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return t('credentials.hoursAgo', { count: hours })
-  return t('credentials.daysAgo', { count: Math.floor(hours / 24) })
+  const nowMs = Date.now()
+  return formatAgo(new Date(lastUsedAt).getTime(), t, nowMs)
 }
 
 /** 绝对时间小字（设计稿 `今天 17:56` / `08-10 14:22`）：跨年退化为整日期，避免误读 */

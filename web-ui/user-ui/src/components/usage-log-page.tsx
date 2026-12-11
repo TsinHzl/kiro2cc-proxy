@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Brain, RefreshCw, BarChart3, DollarSign, Coins, Layers, Download, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { downloadUsageRecordsCsv, getUsageRecords } from '@/api/user'
+import { getModelTone } from '@/lib/utils'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { useIpGeo } from '@/hooks/use-ip-geo'
@@ -13,21 +14,6 @@ import { CELL, PANEL, PANEL_FOOT, PANEL_TITLE, Pager, ROW_HOVER, TH_BASE } from 
 
 interface UsageLogPageProps {
   onBack: () => void
-}
-
-/** 模型色调：按名称映射到令牌色（brand/ok/warn/danger/ink-2 兜底），替代原硬编码 orange/blue/green */
-const MODEL_TONE: Record<string, { text: string; pip: string }> = {
-  opus: { text: 'text-brand', pip: 'bg-brand' },
-  sonnet: { text: 'text-ok', pip: 'bg-ok' },
-  haiku: { text: 'text-warn', pip: 'bg-warn' },
-}
-
-function getModelTone(model: string): { text: string; pip: string } {
-  const lower = model.toLowerCase()
-  for (const [key, cls] of Object.entries(MODEL_TONE)) {
-    if (lower.includes(key)) return cls
-  }
-  return { text: 'text-ink-2', pip: 'bg-ink-3' }
 }
 
 function formatCost(n: number) {

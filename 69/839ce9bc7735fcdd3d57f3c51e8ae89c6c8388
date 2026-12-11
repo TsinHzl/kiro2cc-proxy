@@ -1,0 +1,25 @@
+Cargo.toml
+  c941fd2c89473ca4 3
+src/admin/changelog_data.rs
+  c941fd2c89473ca4 72-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "69839ce9bc7735fcdd3d57f3c51e8ae89c6c8388",
+  "prompts": {
+    "c941fd2c89473ca4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0ec908a9-a55f-4f56-be50-f8a918e3cd53",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 31,
+      "total_deletions": 1,
+      "accepted_lines": 31,
+      "overriden_lines": 0
+    }
+  }
+}

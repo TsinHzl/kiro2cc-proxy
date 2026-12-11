@@ -69,6 +69,36 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.10".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "使用日志新增请求来源协议标识（Anthropic / OpenAI），表格与 CSV 导出同步展示",
+                        "Usage logs now record the request protocol (Anthropic / OpenAI), shown in the table and CSV export",
+                    ),
+                    Bilingual::new(
+                        "对话页标题栏新增刷新当前会话按钮",
+                        "The chat page toolbar has a new button that reloads the current conversation",
+                    ),
+                ]),
+                improve_group(vec![Bilingual::new(
+                    "创建与编辑 API Key 弹窗统一视觉与交互，新增剩余倒计时、到期预览与额度进度",
+                    "The API key create/edit dialog has a unified look and now shows remaining time, expiry preview and quota progress",
+                )]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复侧边栏连续切换展开/折叠后偶发自动回跳的问题",
+                        "Fixed sidebars occasionally flipping back on their own after rapidly toggling collapse/expand",
+                    ),
+                    Bilingual::new(
+                        "修复主侧边栏折叠态下 logo 无法点击跳转 GitHub 的问题",
+                        "Fixed the collapsed sidebar logo not opening the GitHub link when clicked",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.9".to_string(),
             is_latest: false,
             groups: vec![

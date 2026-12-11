@@ -1,0 +1,59 @@
+src/anthropic/converter/tests/fields.rs
+  0cd9b0e4e3ef2ae6 309,326-332
+CLAUDE.md
+  0cd9b0e4e3ef2ae6 100
+src/kiro/provider/errors.rs
+  0cd9b0e4e3ef2ae6 314-316,379-381
+src/anthropic/handlers/post_messages.rs
+  0cd9b0e4e3ef2ae6 263-264,270-283,285,287-292,297-298
+src/anthropic/converter/thinking.rs
+  0cd9b0e4e3ef2ae6 21-22
+docs/Kiro缓存与状态管理解析.md
+  0cd9b0e4e3ef2ae6 205,211,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "341ff339ee76d52e0b9d5a62a57332cfa05e024a",
+  "prompts": {
+    "0cd9b0e4e3ef2ae6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "112b441f-100c-4cbe-9252-b2a8ce34273d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 46,
+      "total_deletions": 36,
+      "accepted_lines": 45,
+      "overriden_lines": 0
+    },
+    "3333c8c923723b73": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "975c07b2-c760-4757-a392-7a5969da785f",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 118,
+      "total_deletions": 0,
+      "accepted_lines": 118,
+      "overriden_lines": 0
+    },
+    "44418290d0fbef18": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ff9d1deb-e50a-48eb-a736-31a9210d3027",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 153,
+      "total_deletions": 0,
+      "accepted_lines": 153,
+      "overriden_lines": 0
+    }
+  }
+}

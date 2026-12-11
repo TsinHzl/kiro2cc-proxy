@@ -13,8 +13,8 @@
 set -uo pipefail
 
 # ──────── 配置 ────────
-API_KEY="sk-2b3f2712f19746c6a85272c48125f20e"
-ADMIN_KEY="Hackair007!"
+: "${API_KEY:?请通过环境变量提供 API_KEY}"
+: "${ADMIN_KEY:?请通过环境变量提供 ADMIN_KEY}"
 BASE_URL="http://localhost:5678"
 MODEL="claude-sonnet-4-5"
 ROUNDS=5

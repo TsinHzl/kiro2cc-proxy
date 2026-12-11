@@ -619,6 +619,15 @@
             return messages;
         }
 
+        function escapeHtml(value) {
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         // 格式化 JSON 带语法高亮
         function formatJson(obj, indent = 0) {
             const spaces = '  '.repeat(indent);
@@ -636,7 +645,7 @@
             }
 
             if (typeof obj === 'string') {
-                const escaped = obj.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                const escaped = escapeHtml(obj);
                 return `<span class="json-string">"${escaped}"</span>`;
             }
 
@@ -650,7 +659,7 @@
                 const keys = Object.keys(obj);
                 if (keys.length === 0) return '{}';
                 const items = keys.map(key => {
-                    const escapedKey = key.replace(/"/g, '\\"');
+                    const escapedKey = escapeHtml(key.replace(/"/g, '\\"'));
                     return spaces + '  ' + `<span class="json-key">"${escapedKey}"</span>: ` + formatJson(obj[key], indent + 1);
                 });
                 return '{\n' + items.join(',\n') + '\n' + spaces + '}';
@@ -678,7 +687,7 @@
                     }
                 }
 
-                lines.push(`<span class="hex-offset">${offset}</span>  <span class="hex-bytes">${bytes.join(' ')}</span>  <span class="hex-ascii">${ascii.join('')}</span>`);
+                lines.push(`<span class="hex-offset">${offset}</span>  <span class="hex-bytes">${bytes.join(' ')}</span>  <span class="hex-ascii">${escapeHtml(ascii.join(''))}</span>`);
             }
             return lines.join('\n');
         }
@@ -700,9 +709,9 @@
 
             const headersHtml = message.headers.map(h => `
                 <tr>
-                    <td><span class="header-name">${h.name}</span></td>
+                    <td><span class="header-name">${escapeHtml(h.name)}</span></td>
                     <td><span class="header-type">${h.type}</span></td>
-                    <td><span class="header-value">${typeof h.value === 'string' ? h.value.replace(/</g, '&lt;').replace(/>/g, '&gt;') : h.value}</span></td>
+                    <td><span class="header-value">${escapeHtml(h.value)}</span></td>
                 </tr>
             `).join('');
 
@@ -715,8 +724,8 @@
                     <div class="message-header" onclick="toggleMessage(${index})">
                         <div class="message-info">
                             <span class="message-index">#${index + 1}</span>
-                            <span class="message-type ${messageTypeClass}">${message.messageType}</span>
-                            ${message.eventType ? `<span class="event-type">${message.eventType}</span>` : ''}
+                            <span class="message-type ${messageTypeClass}">${escapeHtml(message.messageType)}</span>
+                            ${message.eventType ? `<span class="event-type">${escapeHtml(message.eventType)}</span>` : ''}
                         </div>
                         <div style="display: flex; align-items: center; gap: 12px;">
                             <span class="message-size">${message.totalLength} bytes</span>
@@ -748,8 +757,8 @@
                                 <button class="payload-tab" onclick="switchPayloadTab(${index}, 'hex')">Hex</button>
                             </div>
                             <div class="payload-content">
-                                <div class="payload-json" id="payload-json-${index}">${payloadJson ? formatJson(payloadJson) : `<span style="color: #8b949e;">${payloadText.replace(/</g, '&lt;').replace(/>/g, '&gt;') || '(empty)'}</span>`}</div>
-                                <div class="payload-raw" id="payload-raw-${index}" style="display: none;">${payloadText.replace(/</g, '&lt;').replace(/>/g, '&gt;') || '(empty)'}</div>
+                                <div class="payload-json" id="payload-json-${index}">${payloadJson ? formatJson(payloadJson) : `<span style="color: #8b949e;">${escapeHtml(payloadText) || '(empty)'}</span>`}</div>
+                                <div class="payload-raw" id="payload-raw-${index}" style="display: none;">${escapeHtml(payloadText) || '(empty)'}</div>
                                 <div class="payload-hex" id="payload-hex-${index}" style="display: none;">${formatHexView(message.payload)}</div>
                             </div>
                         </div>
@@ -814,11 +823,11 @@
                     </div>
                     <div class="stat-card">
                         <div class="label">消息类型</div>
-                        <div class="value" style="font-size: 14px;">${Object.entries(messageTypes).map(([k, v]) => `${k}: ${v}`).join(', ')}</div>
+                        <div class="value" style="font-size: 14px;">${Object.entries(messageTypes).map(([k, v]) => `${escapeHtml(k)}: ${v}`).join(', ')}</div>
                     </div>
                     <div class="stat-card">
                         <div class="label">事件类型</div>
-                        <div class="value" style="font-size: 14px;">${Object.entries(eventTypes).map(([k, v]) => `${k}: ${v}`).join(', ') || '-'}</div>
+                        <div class="value" style="font-size: 14px;">${Object.entries(eventTypes).map(([k, v]) => `${escapeHtml(k)}: ${v}`).join(', ') || '-'}</div>
                     </div>
                 `;
 

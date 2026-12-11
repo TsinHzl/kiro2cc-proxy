@@ -37,6 +37,11 @@ function formatK(n: number): string {
   return `${Number.isInteger(k) ? k : k.toFixed(1)}K`
 }
 
+/** 复制用的模型 ID：点号统一转连字符（claude-opus-5.5 → claude-opus-5-5）；列表展示仍保留上游原文 */
+function toCopyModelId(id: string): string {
+  return id.replace(/\./g, '-')
+}
+
 /** 「最近新增」窗口（天），与后端 src/admin/model_release.rs 的口径保持一致 */
 const RECENT_WINDOW_DAYS = 31
 
@@ -186,7 +191,7 @@ export function ModelListPage() {
 
   const handleCopyId = async (id: string) => {
     try {
-      await copyToClipboard(id)
+      await copyToClipboard(toCopyModelId(id))
       toast.success(t('models.toastCopiedId'))
     } catch (error) {
       toast.error(extractErrorMessage(error))
@@ -195,7 +200,7 @@ export function ModelListPage() {
 
   const handleCopyAll = async () => {
     try {
-      await copyToClipboard(models.map((m) => m.id).join('\n'))
+      await copyToClipboard(models.map((m) => toCopyModelId(m.id)).join('\n'))
       toast.success(t('models.toastCopiedIds', { n: models.length }))
     } catch (error) {
       toast.error(extractErrorMessage(error))

@@ -1,0 +1,43 @@
+web-ui/admin-ui/src/components/toolbar.tsx
+  0cd9b0e4e3ef2ae6 7
+src/anthropic/handlers/bridge.rs
+  0cd9b0e4e3ef2ae6 291,634
+web-ui/admin-ui/src/components/account-row.tsx
+  0cd9b0e4e3ef2ae6 34,44,46-47
+src/admin/api_keys.rs
+  0cd9b0e4e3ef2ae6 760-761,768-770,775,877,946
+web-ui/admin-ui/src/components/api-key-panel-foot.tsx
+  0cd9b0e4e3ef2ae6 4,81
+web-ui/user-ui/src/components/usage-log-page.tsx
+  0cd9b0e4e3ef2ae6 7
+web-ui/admin-ui/src/components/account-panel-foot.tsx
+  0cd9b0e4e3ef2ae6 3,72
+web-ui/user-ui/src/components/dashboard.tsx
+  0cd9b0e4e3ef2ae6 12
+web-ui/user-ui/src/lib/utils.ts
+  0cd9b0e4e3ef2ae6 8-15
+web-ui/admin-ui/src/lib/locale.ts
+  0cd9b0e4e3ef2ae6 2,41-53
+src/anthropic/websearch.rs
+  0cd9b0e4e3ef2ae6 242-265,340,742-771
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a2f853d139540a6b9a105e1c854cfa8f82204520",
+  "prompts": {
+    "0cd9b0e4e3ef2ae6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "112b441f-100c-4cbe-9252-b2a8ce34273d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 98,
+      "overriden_lines": 0
+    }
+  }
+}

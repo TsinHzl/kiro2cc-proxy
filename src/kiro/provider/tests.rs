@@ -576,6 +576,57 @@ fn test_thinking_switch_on_keeps_text_tag() {
 }
 
 #[test]
+fn test_thinking_adaptive_4_5_fallback_respects_account_switch() {
+    use crate::anthropic::{converter::convert_request, types::MessagesRequest};
+    use crate::kiro::model::requests::kiro::KiroRequest;
+
+    for system in [None, Some("SYSTEM RULES")] {
+        let req: MessagesRequest = serde_json::from_value(serde_json::json!({
+            "model": "claude-haiku-4.5", "max_tokens": 32000,
+            "messages": [{"role": "user", "content": "Hello"}],
+            "system": system.map(|text| vec![serde_json::json!({"text": text})]).unwrap_or_default(),
+            "thinking": {"type": "adaptive", "budget_tokens": 24576}
+        }))
+        .unwrap();
+        let result = convert_request(&req).unwrap();
+        let body = serde_json::to_string(&KiroRequest {
+            conversation_state: result.conversation_state,
+            profile_arn: None,
+            additional_model_request_fields: result.additional_model_request_fields,
+        })
+        .unwrap();
+        for (enabled, cli) in [(true, false), (false, false), (true, true), (false, true)] {
+            let cred = KiroCredentials {
+                thinking_adaptive: enabled,
+                ..Default::default()
+            };
+            let rewritten = KiroProvider::rewrite_request_body(
+                &body,
+                &cred,
+                result.thinking_adaptive_requested,
+                cli,
+            );
+            let value: serde_json::Value = serde_json::from_str(&rewritten).unwrap();
+            assert!(value.get("additionalModelRequestFields").is_none());
+            let expected = match (enabled, system) {
+                (true, Some(text)) => Some(format!("{TAG}\n{text}")),
+                (true, None) => Some(TAG.to_string()),
+                (false, system) => system.map(str::to_string),
+            };
+            let history = &value["conversationState"]["history"];
+            assert_eq!(
+                history[0]["userInputMessage"]["content"].as_str(),
+                expected.as_deref()
+            );
+            assert_eq!(
+                history.as_array().map_or(0, Vec::len),
+                if enabled || system.is_some() { 2 } else { 0 }
+            );
+        }
+    }
+}
+
+#[test]
 fn test_thinking_switch_off_leaves_unrelated_history_untouched() {
     // 标签不在 history[0] 开头 / 形态不同 / 无 history → 不动
     for history in [

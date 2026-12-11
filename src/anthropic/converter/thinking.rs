@@ -132,13 +132,18 @@ pub(super) fn generate_thinking_prefix(req: &MessagesRequest, model_id: &str) ->
     }
 
     if let Some(t) = &req.thinking {
-        if t.thinking_type == "enabled" {
+        // 4.5 代际拒绝原生字段，adaptive 复用 enabled 文本协议，避免丢失思考控制。
+        if t.thinking_type == "enabled"
+            || (t.thinking_type == "adaptive"
+                && model_id.starts_with("claude-")
+                && additional_fields_skipped(model_id))
+        {
             return Some(format!(
                 "<thinking_mode>enabled</thinking_mode><max_thinking_length>{}</max_thinking_length>",
                 t.budget_tokens
             ));
         } else if t.thinking_type == "adaptive" {
-            // adaptive 模式不注入任何 thinking 标签到 system 消息：
+            // 其余 adaptive 请求不注入 thinking 标签到 system 消息：
             // Kiro CLI 不注入这些标签，让 Kiro 后端用自身默认行为控制 thinking。
             // 此前注入 <thinking_mode>adaptive</thinking_mode> 会触发 Kiro 后端
             // 额外的 thinking 调度路径，显著增加 TTFB（实测根因）。

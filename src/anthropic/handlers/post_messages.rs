@@ -260,39 +260,42 @@ pub(crate) async fn post_messages_inner(
         payload.tools.as_ref().is_some_and(|t| !t.is_empty()),
         json_schema_requested,
     );
-    // 每请求仅此一条 thinking 状态日志（流式 token 转发阶段不再输出）。
-    // 双维度区分"客户端请求"与"实际生效"：
-    // - 请求：客户端是否携带 thinking（enabled/adaptive），未携带 = 关闭
-    // - 生效：请求开启且模型实际支持注入。判定顺序与真实生效链路一致：
-    //   luna 强制关闭（resolve_thinking_enabled）→ GPT 系走 reasoning.effort →
-    //   4.5 代际 / 第三方模型整体跳过字段（additional_fields_skipped）。
-    //   注意必须用 map_model 归一化后的规范名判定——payload.model 是客户端
-    //   原始名（如别名 "glm-4.6"），直接传谓词会判不准。
+    // 这里只记录客户端请求对应的控制路径，不代表账号裁决后的最终生效状态。
+    // 用规范模型名判断别名；文本回退仍由 provider 按实际选中账号保留或剥离。
     let requested = payload
         .thinking
         .as_ref()
         .map(|t| t.is_enabled())
         .unwrap_or(false);
-    let effective = if !requested {
-        "关闭"
-    } else if is_luna_model(&payload.model) {
-        "不生效(luna不支持)"
-    } else if is_gpt_model(&payload.model) {
-        "不生效(GPT系走reasoning.effort)"
-    } else {
-        let mapped = crate::anthropic::converter::map_model(&payload.model)
-            .unwrap_or_else(|| payload.model.clone());
-        if additional_fields_skipped(&mapped) {
-            "不生效(模型不支持该字段)"
+    let mapped = crate::anthropic::converter::map_model(&payload.model)
+        .unwrap_or_else(|| payload.model.clone());
+    let control = if !requested {
+        "客户端未请求"
+    } else if is_luna_model(&mapped) {
+        "无 thinking 控制(luna不支持)"
+    } else if payload.thinking.as_ref().is_some_and(|t| {
+        t.thinking_type == "enabled"
+            || (t.thinking_type == "adaptive"
+                && mapped.starts_with("claude-")
+                && additional_fields_skipped(&mapped))
+    }) {
+        if is_gpt_model(&mapped) {
+            "文本标签 + reasoning.effort"
         } else {
-            "开启"
+            "文本标签"
         }
+    } else if is_gpt_model(&mapped) {
+        "reasoning.effort"
+    } else if additional_fields_skipped(&mapped) {
+        "无 thinking 控制(无原生字段或文本回退)"
+    } else {
+        "原生字段"
     };
     tracing::info!(
         model = %payload.model,
         request = if requested { "开启" } else { "关闭" },
-        effective,
-        "[THINKING] 深度思考状态"
+        control,
+        "[THINKING] 深度思考控制路径（账号裁决前）"
     );
     let input_tokens = token::count_all_tokens_with_prefix(
         payload.model.clone(),

@@ -311,9 +311,9 @@ impl KiroProvider {
         }
 
         // 账号开关是 thinking 的最终裁决，与客户端是否请求无关：
-        // - 关闭：除原生字段外，一并剥离 converter 为 `enabled` 请求注入到 history[0]
-        //   的 `<thinking_mode>` 文本标签，否则 4.5 代际等走文本标签协议的请求会无视
-        //   开关继续深度思考；响应侧同步丢弃上游推理内容（见 handlers）。
+        // - 关闭：除原生字段外，一并剥离 converter 注入 history[0] 的文本标签
+        //   （enabled 或 Claude 4.5 adaptive 回退），避免文本协议请求无视开关；
+        //   响应侧同步丢弃上游推理内容（见 handlers）。
         // - 开启：客户端未请求 thinking 时，对支持原生字段的模型强制注入 adaptive。
         if !credentials.thinking_adaptive {
             Self::strip_text_thinking_tag(&mut value);
@@ -376,9 +376,9 @@ impl KiroProvider {
     ///   GPT 系 / "4.5" 代际 / 第三方模型会被上游 400 拒绝，不能注入）；
     /// - `additionalModelRequestFields` 尚无 `thinking`（客户端已请求 adaptive 时
     ///   converter 已注入，不重复）；
-    /// - history[0] 不含 converter 注入的 `<thinking_mode>` 文本标签前缀（`enabled` 请求已由文本标签协议
-    ///   控制 thinking，再叠加原生字段会出现两套互相独立的控制信号，v3.4.1 曾因此
-    ///   导致客户端规则遵从性回退）。
+    /// - history[0] 不含 converter 注入的 `<thinking_mode>` 文本标签前缀；
+    ///   已走文本协议时不得叠加原生字段，否则会出现两套互相独立的控制信号，
+    ///   v3.4.1 曾因此导致客户端规则遵从性回退。
     fn inject_native_thinking(value: &mut serde_json::Value) {
         let supported = value
             .pointer("/conversationState/currentMessage/userInputMessage/modelId")

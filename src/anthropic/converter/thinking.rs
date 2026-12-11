@@ -18,8 +18,8 @@ pub(crate) fn is_gpt_model(model_id: &str) -> bool {
 ///    逐模型实测，按惯例并入；minimax-m2.1 为对照组，不跳过。
 ///
 /// GPT 系不在此列：已改为发送 `reasoning.effort` 独立结构（见 `fields.rs`）。
-/// converter 侧 `build_additional_model_request_fields` 与 provider 侧
-/// thinking adaptive 注入共用本谓词，避免排除条件双份硬编码漂移。
+/// converter 侧字段构造、Claude 4.5 adaptive 文本回退与 provider 侧
+/// 原生 thinking 注入共用本谓词，避免排除条件硬编码漂移。
 pub(crate) fn additional_fields_skipped(model_id: &str) -> bool {
     // "4.5" 代际（sonnet/opus/haiku）被 Kiro 后端拒绝该字段
     if model_id.ends_with("4.5") {

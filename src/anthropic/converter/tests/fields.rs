@@ -306,7 +306,7 @@ fn test_thinking_adaptive_4_5_matches_enabled_history() {
         "claude-opus-4-5",
         "claude-opus-4-5-20251101",
     ] {
-        for budget in [None, Some(4096), Some(30000)] {
+        for (budget, expected_budget) in [(None, 20000), (Some(4096), 4096), (Some(30000), 24576)] {
             let mut body = serde_json::json!({
                 "model": model, "max_tokens": 32000,
                 "messages": [{"role": "user", "content": "Hello"}],
@@ -323,6 +323,13 @@ fn test_thinking_adaptive_4_5_matches_enabled_history() {
                 "{model}"
             );
             let history = serde_json::to_value(adaptive.conversation_state.history).unwrap();
+            assert_eq!(
+                history[0]["userInputMessage"]["content"],
+                format!(
+                    "<thinking_mode>enabled</thinking_mode><max_thinking_length>{expected_budget}</max_thinking_length>\nfallback rules"
+                ),
+                "{model} budget={budget:?}"
+            );
 
             req.thinking.as_mut().unwrap().thinking_type = "enabled".to_string();
             let enabled = convert_request(&req).unwrap();

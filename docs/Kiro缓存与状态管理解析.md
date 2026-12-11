@@ -202,15 +202,15 @@
 | 条件 | 系统 user / ACK 的构造 |
 |---|---|
 | 存在非空稳定系统内容 | 按需前置 thinking 控制标签、追加 luna 引导语，规范化 cch，经过 PREV_H0，再写 user + 固定 ACK |
-| 无系统分支，存在 enabled thinking 前缀 | 单独以前缀作 user.content，再写固定 ACK |
+| 无系统分支，存在 enabled 或 Claude 4.5 adaptive 回退前缀 | 单独以前缀作 user.content，再写固定 ACK |
 | 存在 luna 反伪标签引导语且没有系统正文 | 以引导语作 user.content，再写固定 ACK |
 | 无上述内容 | 不插入系统配对 |
 
 注意：显式空 system 与真正无 system 的分支不完全相同；`system_present=true` 且正文为空时，不走“单独 thinking 前缀”分支。全部系统块被分流时则按无系统分支处理。
 
-控制前缀精确形态为 `<thinking_mode>enabled</thinking_mode><max_thinking_length>N</max_thinking_length>`。非 luna 模型且请求 thinking.type 为 enabled 时可生成；稳定正文已包含控制标签则不重复注入；adaptive 不注入此文本前缀。luna 仅在请求启用 thinking 时生成反伪标签引导语。
+控制前缀精确形态为 `<thinking_mode>enabled</thinking_mode><max_thinking_length>N</max_thinking_length>`。非 luna 模型且请求 thinking.type 为 enabled，或 Claude 4.5 请求 adaptive 时可生成；后者因不接受原生字段而回退到同一文本协议，预算缺省 20000、显式值上限 24576，账号关闭时该标签同样被 provider 剥离。稳定正文已包含控制标签则不重复注入；其余 adaptive 请求不注入此文本前缀。luna 仅在请求启用 thinking 时生成反伪标签引导语。
 
-源码依据：`src/anthropic/converter/history.rs:137–290`、`thinking.rs:85–145`。
+源码依据：`src/anthropic/converter/history.rs:137–290`、`thinking.rs:123–153`。
 
 ### 2.2 动态内容分流，不是无条件冻结所有元数据
 

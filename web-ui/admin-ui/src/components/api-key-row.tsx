@@ -26,7 +26,7 @@ import { quotaTone as quotaGradTone } from '@/components/ui/progress'
 import { formatCompactToken, localeTag } from '@/lib/locale'
 import type { ApiKeyItem, UsageSummary } from '@/types/api'
 
-export type KeyStatus = 'active' | 'disabled' | 'expired' | 'pending'
+export type KeyStatus = 'active' | 'disabled' | 'expired'
 
 /** 配额占用按 60/85 阈值切色（越高越坏，与账号页「剩余越高越好」方向相反） */
 export function quotaTone(percent: number) {
@@ -38,7 +38,6 @@ export function quotaTone(percent: number) {
 /** 状态徽章配色（设计稿 .tag ok/off/warn + .pip）；详情页页头复用同一份，避免两处配色漂移 */
 export const STATUS_VISUAL: Readonly<Record<KeyStatus, { cls: string; pip: string; labelKey: string }>> = {
   active: { cls: 'bg-ok-soft text-ok', pip: 'bg-ok', labelKey: 'apiKeys.statusActive' },
-  pending: { cls: 'bg-brand-soft text-brand', pip: 'bg-brand', labelKey: 'apiKeys.statusPending' },
   expired: { cls: 'bg-warn-soft text-warn', pip: 'bg-warn', labelKey: 'apiKeys.statusExpired' },
   disabled: { cls: 'bg-surface-3 text-ink-3', pip: 'bg-ink-3', labelKey: 'apiKeys.statusDisabled' },
 }
@@ -51,7 +50,7 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
 export interface ApiKeyRowProps {
   apiKey: ApiKeyItem
   status: KeyStatus
-  /** 有效期 / 待激活口径的补充说明，挂在状态徽章 title 上（表格无独立到期列） */
+  /** 有效期口径的补充说明，挂在状态徽章 title 上（表格无独立到期列） */
   statusTitle?: string
   /** >0 且 ≤7 天时给出剩余天数，触发到期警示徽章 */
   expiringInDays: number | null

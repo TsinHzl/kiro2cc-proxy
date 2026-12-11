@@ -172,11 +172,6 @@ pub async fn auth_middleware(
                 limit_unit,
                 bound_credential_ids,
             } => {
-                // 懒激活：首次使用时激活 key
-                if let Err(e) = manager.activate_key(id) {
-                    tracing::warn!(api_key_id = id, error = %e, "激活 API Key 失败");
-                }
-
                 // 额度检查：limit_unit = "credits" 按真实 credits 累计计量，否则按美元估算计量
                 if let (Some(limit), Some(tracker)) = (spending_limit, &state.usage_tracker) {
                     let is_credits = limit_unit.eq_ignore_ascii_case("credits");

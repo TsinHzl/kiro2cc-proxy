@@ -42,14 +42,6 @@ export function ApiKeysUsageMetrics({
               <span>
                 <b className="font-medium text-ink-2">{statusCounts.active}</b> {t('apiKeys.statusActive')}
               </span>
-              {statusCounts.pending > 0 && (
-                <>
-                  <FootSep />
-                  <span>
-                    <b className="font-medium text-ink-2">{statusCounts.pending}</b> {t('apiKeys.statusPending')}
-                  </span>
-                </>
-              )}
               <FootSep />
               <span>
                 <b className="font-medium text-ink-2">{statusCounts.disabled}</b> {t('apiKeys.statusDisabled')}

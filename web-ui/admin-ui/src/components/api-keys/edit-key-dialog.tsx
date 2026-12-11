@@ -33,8 +33,7 @@ import {
   PRESET_TILE_ACTIVE,
   PRESET_TILE_BASE,
   PRESET_TILE_IDLE,
-  formatUnitWord,
-} from '@/components/api-keys/key-form-shared'
+  } from '@/components/api-keys/key-form-shared'
 import {
   QUICK_DURATION_OPTIONS,
   computeEditedExpiryPreview,
@@ -81,7 +80,6 @@ interface EditKeyDialogProps {
   credSearchQuery: string
   setCredSearchQuery: (q: string) => void
   unitLabel: (unit: DurationUnit) => string
-  formatDuration: (days: number) => string
   formatDate: (dateStr: string) => string
   getKeyStatus: (key: ApiKeyItem) => KeyStatus
   handleUpdate: () => void
@@ -120,8 +118,7 @@ export function EditKeyDialog({
   credSearchQuery,
   setCredSearchQuery,
   unitLabel,
-  formatDuration,
-  formatDate,
+    formatDate,
   getKeyStatus,
   handleUpdate,
   isUpdating,
@@ -135,11 +132,9 @@ export function EditKeyDialog({
   const status = getKeyStatus(editingKey)
   const visual = STATUS_VISUAL[status]
   const serial = `#${String(editingKey.id).padStart(3, '0')}`
-  const currentlyPending = editingKey.durationDays != null && !editingKey.activatedAt
   const remaining = getRemainingBreakdown(editingKey.expiresAt)
   const isActiveWithExpiry =
     editingKey.enabled &&
-    !currentlyPending &&
     editingKey.activatedAt != null &&
     editingKey.expiresAt != null &&
     remaining !== null &&
@@ -209,14 +204,6 @@ export function EditKeyDialog({
             {t('apiKeys.keepCurrentExpiredHint')}
           </OutcomeBanner>
         )
-      case 'unchanged_pending':
-        return (
-          <OutcomeBanner tone="neutral" icon={Clock}>
-            {t('apiKeys.keepCurrentPendingHint', {
-              duration: formatDuration(editingKey.durationDays ?? 1),
-            })}
-          </OutcomeBanner>
-        )
       case 'unchanged_never':
         return (
           <OutcomeBanner tone="neutral" icon={InfinityIcon}>
@@ -257,16 +244,7 @@ export function EditKeyDialog({
             })}
           </OutcomeBanner>
         )
-      case 'pending_lazy':
-        return (
-          <OutcomeBanner tone="brand" icon={Clock}>
-            {t('apiKeys.pendingResetPreviewHint', {
-              value: preview.value,
-              unit: formatUnitWord(preview.value, preview.unit, t),
-            })}
-          </OutcomeBanner>
-        )
-    }
+      }
   }
 
   return (
@@ -324,11 +302,7 @@ export function EditKeyDialog({
                   {editingKey.spendingLimit == null && (
                     <div className="flex items-center justify-between gap-2 rounded-[8px] border-[0.5px] border-hairline bg-surface px-3 py-2 text-[11.5px]">
                       <div className="min-w-0 truncate text-ink-2">
-                        {currentlyPending ? (
-                          t('apiKeys.pendingWithDuration', {
-                            duration: formatDuration(editingKey.durationDays ?? 1),
-                          })
-                        ) : editingKey.expiresAt ? (
+                        {editingKey.expiresAt ? (
                           <span className="font-mono tabular-nums">
                             {t('apiKeys.currentExpiryLabel', {
                               date: formatDate(editingKey.expiresAt),
@@ -338,7 +312,7 @@ export function EditKeyDialog({
                           t('apiKeys.neverExpires')
                         )}
                       </div>
-                      {!currentlyPending && renderRemainingBadge()}
+                      {renderRemainingBadge()}
                     </div>
                   )}
 

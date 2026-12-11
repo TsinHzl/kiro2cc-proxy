@@ -795,7 +795,7 @@ pub struct CreateApiKeyRequest {
     /// 额度计量单位（"usd" | "credits"），不传默认 "usd"
     #[serde(default)]
     pub limit_unit: Option<String>,
-    /// 有效期天数（懒激活模式）
+    /// 有效期天数（创建即起算）
     #[serde(default)]
     pub duration_days: Option<f64>,
     /// 绑定的账号 ID 列表
@@ -822,7 +822,7 @@ pub struct UpdateApiKeyRequest {
     /// 额度计量单位（"usd" | "credits"）
     #[serde(default)]
     pub limit_unit: Option<String>,
-    /// 有效期天数（懒激活模式）
+    /// 有效期天数（null 表示永不过期）
     #[serde(default, deserialize_with = "deserialize_optional_f64")]
     pub duration_days: Option<Option<f64>>,
     /// 绑定的账号 ID 列表（null 表示清除绑定）

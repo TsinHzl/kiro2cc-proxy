@@ -25,7 +25,6 @@ interface ApiKeyDetailPageProps {
 function getKeyStatus(key: ApiKeyItem): KeyStatus {
   if (!key.enabled) return 'disabled'
   if (key.expiresAt && new Date(key.expiresAt) <= new Date()) return 'expired'
-  if (key.durationDays != null && !key.activatedAt) return 'pending'
   return 'active'
 }
 

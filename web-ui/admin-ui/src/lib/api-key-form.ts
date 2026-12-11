@@ -83,14 +83,12 @@ export function getRemainingBreakdown(
 export type EditedExpiryPreview =
   | { kind: 'unchanged_expiry'; expiresAtMs: number }
   | { kind: 'unchanged_expired'; expiresAtMs: number }
-  | { kind: 'unchanged_pending' }
   | { kind: 'unchanged_never' }
   | { kind: 'unchanged_from_quota' }
   | { kind: 'never' }
   | { kind: 'invalid' }
   | { kind: 'extend_existing'; targetDateMs: number }
   | { kind: 'activate_now'; targetDateMs: number }
-  | { kind: 'pending_lazy'; value: number; unit: DurationUnit }
 
 /**
  * 计算编辑 API Key 处于「按日期」模式时保存后的真实语义预览，
@@ -103,13 +101,11 @@ export function computeEditedExpiryPreview(
   expiryDirty: boolean,
   nowMs: number = Date.now(),
 ): EditedExpiryPreview {
-  const currentlyPending = key.durationDays != null && !key.activatedAt
   const existingExpMs = key.expiresAt ? Date.parse(key.expiresAt) : Number.NaN
   const hasParsedExp = Number.isFinite(existingExpMs)
 
   if (!expiryDirty) {
     if (key.spendingLimit != null) return { kind: 'unchanged_from_quota' }
-    if (currentlyPending) return { kind: 'unchanged_pending' }
     if (hasParsedExp) {
       return existingExpMs <= nowMs
         ? { kind: 'unchanged_expired', expiresAtMs: existingExpMs }
@@ -125,19 +121,13 @@ export function computeEditedExpiryPreview(
 
   const durationMs = Math.round(duration * (unit === 'hours' ? HOUR_MS : DAY_MS))
   const hasActiveExpiry =
-    key.enabled &&
-    !currentlyPending &&
-    key.activatedAt != null &&
-    hasParsedExp &&
-    existingExpMs > nowMs
+    key.enabled && key.activatedAt != null && hasParsedExp && existingExpMs > nowMs
 
   if (hasActiveExpiry) {
     return { kind: 'extend_existing', targetDateMs: existingExpMs + durationMs }
   }
-  if (key.enabled && !currentlyPending) {
-    return { kind: 'activate_now', targetDateMs: nowMs + durationMs }
-  }
-  return { kind: 'pending_lazy', value: duration, unit }
+  // 已过期 / 已禁用 / 永不过期：后端一律从保存时刻起算新有效期
+  return { kind: 'activate_now', targetDateMs: nowMs + durationMs }
 }
 
 /** 按昵称、邮箱或编号过滤绑定账号选项 */
@@ -158,9 +148,8 @@ export function filterCredentialsForPicker(
 
 /**
  * 计算打开编辑弹窗或点击「恢复不变」时的初始时长与单位：
- * - 待激活 Key：带入当前配置的懒激活时长（<1 天换算为小时）
  * - 永不过期 / 按额度 Key：带入 null（对应「永不过期」）
- * - 已激活带过期时间 / 已过期 Key：置为 ''（不预选中任何续期档位，避免误导用户）
+ * - 带过期时间（含已过期）Key：置为 ''（不预选中任何续期档位，避免误导用户）
  */
 export function getInitialEditDuration(key: ApiKeyItem): {
   duration: number | null | ''
@@ -168,16 +157,6 @@ export function getInitialEditDuration(key: ApiKeyItem): {
 } {
   if (key.spendingLimit != null) {
     return { duration: null, unit: 'days' }
-  }
-  const currentlyPending = key.durationDays != null && !key.activatedAt
-  if (currentlyPending && key.durationDays != null) {
-    if (key.durationDays < 1) {
-      return {
-        duration: Math.max(1, Math.round(key.durationDays * 24 * 100) / 100),
-        unit: 'hours',
-      }
-    }
-    return { duration: key.durationDays, unit: 'days' }
   }
   if (key.expiresAt == null && key.durationDays == null) {
     return { duration: null, unit: 'days' }

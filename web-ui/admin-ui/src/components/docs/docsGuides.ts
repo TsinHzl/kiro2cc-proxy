@@ -191,8 +191,8 @@ export function buildGuides(baseUrl: string, locale: DocsLocale): GuideSpec[] {
       ),
       paragraphs: [
         c(
-          '401 表示子 API Key 认证失败：Key 已删除/禁用、有效期已过、或额度（USD / credits 限额）耗尽。到 API Keys 页核对 Key 状态、有效期与消费额；懒激活 Key 首次使用才开始计时。',
-          '401 means sub API key authentication failed: the key was deleted/disabled, expired, or hit its spending limit. Check key status, expiry and spend on the API Keys page; lazily-activated keys only start counting on first use.',
+          '401 表示子 API Key 认证失败：Key 已删除/禁用、有效期已过、或额度（USD / credits 限额）耗尽。到 API Keys 页核对 Key 状态、有效期与消费额；带有效期的 Key 自创建时刻起开始计时。',
+          '401 means sub API key authentication failed: the key was deleted/disabled, expired, or hit its spending limit. Check key status, expiry and spend on the API Keys page; keys with a validity duration start counting from creation.',
         ),
         c(
           '另一个 401 来源是上游账号 token 刷新失败：此时服务会按凭据状态标记账号异常并故障转移。到账号管理页查看失败日志与凭据状态。',

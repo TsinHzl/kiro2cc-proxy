@@ -72,11 +72,6 @@ test('formatMaskedApiKey 掩码与 getRemainingBreakdown 剩余时间计算准�
 })
 
 test('getInitialEditDuration 按 Key 状态避免误高亮续期档位', () => {
-  // 待激活（12 小时）：回显当前待激活配置
-  assert.deepEqual(
-    getInitialEditDuration(baseKey({ durationDays: 0.5, activatedAt: null })),
-    { duration: 12, unit: 'hours' },
-  )
   // 永不过期：回显 null
   assert.deepEqual(getInitialEditDuration(baseKey()), { duration: null, unit: 'days' })
   // 按额度 Key：回显 null（切到按日期时默认为永不过期）
@@ -131,18 +126,16 @@ test('computeEditedExpiryPreview 语义与后端 ApiKeyManager::update 对齐', 
     targetDateMs: Date.parse('2026-12-08T06:00:00Z'),
   })
 
-  // 待激活 / 已停用 Key：重置为懒激活
-  const pendingKey = baseKey({ durationDays: 1, activatedAt: null })
-  assert.deepEqual(computeEditedExpiryPreview(pendingKey, 3, 'days', true, nowMs), {
-    kind: 'pending_lazy',
-    value: 3,
-    unit: 'days',
+  // 未激活 / 已停用 Key：一律从保存时刻起算（与后端 update 的激活分支对齐）
+  const notActivatedKey = baseKey({ durationDays: 1, activatedAt: null })
+  assert.deepEqual(computeEditedExpiryPreview(notActivatedKey, 3, 'days', true, nowMs), {
+    kind: 'activate_now',
+    targetDateMs: Date.parse('2026-12-11T00:00:00Z'),
   })
   const disabledKey = baseKey({ enabled: false, activatedAt: '2026-12-01T00:00:00Z' })
   assert.deepEqual(computeEditedExpiryPreview(disabledKey, 2, 'days', true, nowMs), {
-    kind: 'pending_lazy',
-    value: 2,
-    unit: 'days',
+    kind: 'activate_now',
+    targetDateMs: Date.parse('2026-12-10T00:00:00Z'),
   })
 
   // 清空输入时返回 invalid，设为 null 时返回 never

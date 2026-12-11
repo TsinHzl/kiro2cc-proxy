@@ -1,0 +1,39 @@
+web-ui/admin-ui/src/components/api-keys/edit-key-dialog.tsx
+  5c6fa0be36c3e678 36,121,247
+src/admin/types.rs
+  5c6fa0be36c3e678 798,825
+web-ui/admin-ui/scripts/api-key-form.test.mjs
+  5c6fa0be36c3e678 129-133,137-138
+docs/代码速查表.md
+  5c6fa0be36c3e678 640,645
+web-ui/admin-ui/src/components/api-key-row.tsx
+  5c6fa0be36c3e678 29,53
+web-ui/admin-ui/src/lib/api-key-form.ts
+  5c6fa0be36c3e678 124,129-130,152
+web-ui/admin-ui/src/components/docs/docsGuides.ts
+  5c6fa0be36c3e678 194-195
+web-ui/admin-ui/src/components/api-keys-panel.tsx
+  5c6fa0be36c3e678 274,549
+src/model/api_key.rs
+  5c6fa0be36c3e678 33,37,67,79-82,154,173-182,193-196,395,405-406,582,584,595,600,604-605,607-610,613,615,618-619,623-639,641-644,646-669,671-684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "8b6cf99fc8dd6a23acc1213dbef6dbe7b6712755",
+  "prompts": {
+    "5c6fa0be36c3e678": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dd26d3ed-1c08-41e5-bcd1-56f9b896c3be",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 127,
+      "total_deletions": 156,
+      "accepted_lines": 124,
+      "overriden_lines": 0
+    }
+  }
+}

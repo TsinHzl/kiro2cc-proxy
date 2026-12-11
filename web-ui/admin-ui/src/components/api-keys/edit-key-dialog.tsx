@@ -33,7 +33,7 @@ import {
   PRESET_TILE_ACTIVE,
   PRESET_TILE_BASE,
   PRESET_TILE_IDLE,
-  } from '@/components/api-keys/key-form-shared'
+} from '@/components/api-keys/key-form-shared'
 import {
   QUICK_DURATION_OPTIONS,
   computeEditedExpiryPreview,
@@ -118,7 +118,7 @@ export function EditKeyDialog({
   credSearchQuery,
   setCredSearchQuery,
   unitLabel,
-    formatDate,
+  formatDate,
   getKeyStatus,
   handleUpdate,
   isUpdating,
@@ -244,7 +244,7 @@ export function EditKeyDialog({
             })}
           </OutcomeBanner>
         )
-      }
+    }
   }
 
   return (

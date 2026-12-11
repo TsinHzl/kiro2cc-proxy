@@ -229,7 +229,7 @@ export function CreateKeyDialog({
                     </OutcomeBanner>
                   ) : typeof newDuration === 'number' && newDuration >= 1 ? (
                     <OutcomeBanner tone="brand" icon={Clock}>
-                      {t('apiKeys.activatesAfterFirstUseDetail', {
+                      {t('apiKeys.expiresAfterCreationDetail', {
                         value: newDuration,
                         unit: formatUnitWord(newDuration, newDurationUnit, t),
                       })}

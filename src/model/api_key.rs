@@ -392,8 +392,11 @@ impl ApiKeyManager {
         if let Some(duration_days) = duration_days {
             match duration_days {
                 Some(new_days) => {
-                    if api_key.is_active() && api_key.expires_at.is_some() {
-                        // 活跃 Key（有到期时间）：在当前到期时间上增量续期
+                    // 仅启用中且未过期的 Key 增量续期；已禁用 Key 一律从当前时刻重算，
+                    // 与前端 computeEditedExpiryPreview 的 activate_now 预览保持一致。
+                    // is_active() 不校验 enabled，必须显式判断，否则禁用期间计时白跑。
+                    if api_key.enabled && api_key.is_active() && api_key.expires_at.is_some() {
+                        // 启用中且有到期时间：在当前到期时间上增量续期
                         let extension =
                             chrono::Duration::milliseconds((new_days * 86_400_000.0) as i64);
                         let new_expires = api_key.expires_at.unwrap() + extension;
@@ -608,6 +611,45 @@ mod tests {
         let expected_lo = before + chrono::Duration::milliseconds((7.0 * 86_400_000.0) as i64);
         let expected_hi = after + chrono::Duration::milliseconds((7.0 * 86_400_000.0) as i64);
         assert!(expires >= expected_lo && expires <= expected_hi);
+    }
+
+    /// 回归测试：已禁用但未过期的 Key 续期不得在原到期时间上累加，
+    /// 否则与前端 activate_now 预览（从保存时刻起算）矛盾
+    #[test]
+    fn test_update_duration_on_disabled_unexpired_key_starts_from_now() {
+        let dir = TempDirGuard::new();
+        let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
+        // 创建 7 天有效期的 Key（创建即激活，expires_at = now + 7d）
+        let key = mgr
+            .create("k1".to_string(), None, None, None, Some(7.0), None)
+            .unwrap();
+        assert!(key.activated_at.is_some() && key.expires_at.is_some());
+        // 禁用（此时仍在有效期内）
+        let disabled = mgr
+            .update(key.id, None, Some(false), None, None, None, None, None)
+            .unwrap()
+            .unwrap();
+        assert!(
+            !disabled.enabled && !disabled.is_expired(),
+            "应为禁用未过期状态"
+        );
+
+        let before = Utc::now();
+        let updated = mgr
+            .update(key.id, None, None, None, None, None, Some(Some(30.0)), None)
+            .unwrap()
+            .unwrap();
+        let after = Utc::now();
+
+        // 应从 now 起算 30 天，而非原到期时间 + 30 天
+        let expires = updated.expires_at.unwrap();
+        let expected_lo = before + chrono::Duration::milliseconds((30.0 * 86_400_000.0) as i64);
+        let expected_hi = after + chrono::Duration::milliseconds((30.0 * 86_400_000.0) as i64);
+        assert!(
+            expires >= expected_lo && expires <= expected_hi,
+            "禁用 Key 续期应从当前时刻起算，实际 {:?}",
+            expires
+        );
     }
 
     /// 创建带有效期的 key 时立即激活，不再停靠待激活状态

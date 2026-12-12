@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/api-keys/credential-multi-select.tsx
+  72657882be9a5279 3,7,44,51,71,78,80,121,129,143-153,155-158,164,216,304-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "57bd804f8a72a4eaf415d9192cfa90608ff905e3",
+  "prompts": {
+    "72657882be9a5279": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7e6c7e95-1022-4f05-b155-33868067489a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 29,
+      "total_deletions": 35,
+      "accepted_lines": 29,
+      "overriden_lines": 0
+    }
+  }
+}

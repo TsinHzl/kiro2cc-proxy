@@ -9,7 +9,6 @@ import {
   Pencil,
   RefreshCw,
   RotateCcw,
-  Shield,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,7 +26,9 @@ import {
   KeyAccountSection,
   KeyNameSection,
   KeyQuotaFields,
-  KeySection,
+  KEY_FORM_BODY,
+  KEY_FORM_HEADER,
+  KEY_FORM_ICON,
   LimitModeSwitch,
   OutcomeBanner,
   PRESET_TILE_ACTIVE,
@@ -218,7 +219,7 @@ export function EditKeyDialog({
         )
       case 'never':
         return (
-          <OutcomeBanner tone="brand" icon={InfinityIcon}>
+          <OutcomeBanner tone="hint" icon={InfinityIcon}>
             {t('apiKeys.neverExpiresPreviewHint')}
           </OutcomeBanner>
         )
@@ -230,7 +231,7 @@ export function EditKeyDialog({
         )
       case 'extend_existing':
         return (
-          <OutcomeBanner tone="brand" icon={CalendarClock}>
+          <OutcomeBanner tone="hint" icon={CalendarClock}>
             {t('apiKeys.renewPreviewHint', {
               date: formatDate(new Date(preview.targetDateMs).toISOString()),
             })}
@@ -238,7 +239,7 @@ export function EditKeyDialog({
         )
       case 'activate_now':
         return (
-          <OutcomeBanner tone="brand" icon={CalendarClock}>
+          <OutcomeBanner tone="hint" icon={CalendarClock}>
             {t('apiKeys.activateNowPreviewHint', {
               date: formatDate(new Date(preview.targetDateMs).toISOString()),
             })}
@@ -258,11 +259,11 @@ export function EditKeyDialog({
           }
         }}
       >
-        <DialogHeader className="shrink-0 border-b-[0.5px] border-hairline px-5 pt-4 pb-3 text-left sm:px-6 sm:pt-4 sm:pb-3.5">
-          <div className="flex flex-wrap items-center gap-2 pr-6">
-            <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-brand-soft text-brand">
-              <Pencil className="size-4" aria-hidden="true" />
-            </span>
+        <DialogHeader className={KEY_FORM_HEADER}>
+          <span className={KEY_FORM_ICON}>
+            <Pencil className="size-5" aria-hidden="true" />
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
             <DialogTitle className="text-[17px] font-semibold tracking-tight text-ink">
               {t('apiKeys.editDialogTitle')}
             </DialogTitle>
@@ -274,7 +275,7 @@ export function EditKeyDialog({
               {t(visual.labelKey)}
             </span>
           </div>
-          <DialogDescription className="truncate font-mono text-[11.5px]">
+          <DialogDescription className="font-mono text-[11.5px] sm:truncate">
             {t('apiKeys.editDialogMeta', {
               maskedKey: formatMaskedApiKey(editingKey.key),
               date: formatDate(editingKey.createdAt),
@@ -283,7 +284,7 @@ export function EditKeyDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-3.5 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden">
+          <div className={KEY_FORM_BODY}>
             <KeyNameSection
               inputId="edit-key-name"
               value={editName}
@@ -293,7 +294,7 @@ export function EditKeyDialog({
               disabled={isUpdating}
             />
 
-            <KeySection icon={Shield} title={t('apiKeys.sectionAccessLimits')}>
+            <section aria-label={t('apiKeys.sectionAccessLimits')} className="space-y-3.5">
               <LimitModeSwitch value={editMode} onChange={setEditMode} disabled={isUpdating} />
 
               {editMode === 'date' ? (
@@ -341,7 +342,7 @@ export function EditKeyDialog({
                     <div
                       role="radiogroup"
                       aria-label={t('apiKeys.renewDurationLabel')}
-                      className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+                      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
                     >
                       {QUICK_DURATION_OPTIONS.map((opt) => {
                         const active = editDuration === opt.value && editDurationUnit === opt.unit
@@ -384,7 +385,7 @@ export function EditKeyDialog({
                     </div>
 
                     {editDuration !== null && (
-                      <div className="mt-2.5 flex items-center justify-between gap-3">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                         <span className="shrink-0 text-[11.5px] font-medium text-ink-2">
                           {t('apiKeys.customDurationLabel')}
                         </span>
@@ -433,7 +434,7 @@ export function EditKeyDialog({
                   disabled={isUpdating}
                 />
               )}
-            </KeySection>
+            </section>
 
             <KeyAccountSection
               credentials={credentials}
@@ -453,12 +454,13 @@ export function EditKeyDialog({
             <Button
               type="button"
               variant="outline"
+              className="min-w-[72px]"
               onClick={() => setEditingKey(null)}
               disabled={isUpdating}
             >
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={!canSubmit}>
+            <Button type="submit" className="min-w-[88px]" disabled={!canSubmit}>
               {isUpdating && <RefreshCw className="animate-spin" aria-hidden="true" />}
               {isUpdating ? t('apiKeys.savingButton') : t('common.save')}
             </Button>

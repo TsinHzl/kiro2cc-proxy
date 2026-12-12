@@ -4,16 +4,15 @@ import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
   Clock,
   Coins,
   DollarSign,
   Infinity as InfinityIcon,
-  KeyRound,
-  Link2,
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react'
-import { Field, SECTION_CAP } from '@/components/credential-form-kit'
+import { Field } from '@/components/credential-form-kit'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { CredentialMultiSelect } from '@/components/api-keys/credential-multi-select'
@@ -28,14 +27,23 @@ import {
 import { localeTag } from '@/lib/locale'
 import type { BalanceResponse, CredentialStatusItem, UsageSummary } from '@/types/api'
 
+export const KEY_FORM_HEADER =
+  'grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 space-y-0 border-b-[0.5px] border-hairline py-4 pl-5 pr-12 text-left sm:py-[18px] sm:pl-6'
+
+export const KEY_FORM_ICON =
+  'row-span-2 grid size-10 place-items-center rounded-[12px] bg-brand-soft text-brand'
+
+export const KEY_FORM_BODY =
+  'min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-[18px] [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden [&_label]:text-[12px] [&_label]:font-semibold [&_label]:text-ink'
+
 export const PRESET_TILE_BASE =
   'flex h-8 items-center justify-center rounded-[7px] px-2 text-[11.5px] tabular-nums whitespace-nowrap transition-all duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand disabled:pointer-events-none disabled:opacity-50'
 
 export const PRESET_TILE_ACTIVE =
-  'border border-transparent bg-brand-soft font-semibold text-brand ring-1 ring-inset ring-brand-line shadow-hair'
+  'bg-brand font-semibold text-brand-fg shadow-hair focus-visible:ring-offset-2'
 
 export const PRESET_TILE_IDLE =
-  'border-[0.5px] border-hairline bg-surface bg-control-glass font-medium text-ink-2 hover:bg-surface-3 hover:text-ink'
+  'bg-surface bg-control-glass font-medium text-ink-2 shadow-hair hover:bg-surface-3 hover:text-ink'
 
 export function formatUnitWord(
   value: number,
@@ -53,49 +61,26 @@ export function OutcomeBanner({
   icon: Icon,
   children,
 }: {
-  tone?: 'neutral' | 'brand' | 'warn' | 'danger'
+  tone?: 'neutral' | 'hint' | 'brand' | 'warn' | 'danger'
   icon: LucideIcon
   children: React.ReactNode
 }) {
-  const toneClass =
-    tone === 'brand'
-      ? 'border-brand-line bg-brand-soft text-brand'
-      : tone === 'warn'
-        ? 'border-warn-line bg-warn-soft text-warn'
-        : tone === 'danger'
-          ? 'border-danger-line bg-danger-soft text-danger'
-          : 'border-hairline bg-surface text-ink-2'
+  const frame = 'rounded-[8px] border-[0.5px] px-3 py-2'
+  const toneClass = {
+    neutral: 'text-ink-2',
+    hint: 'text-brand',
+    brand: `${frame} border-brand-line bg-brand-soft text-brand`,
+    warn: `${frame} border-warn-line bg-warn-soft text-warn`,
+    danger: `${frame} border-danger-line bg-danger-soft text-danger`,
+  }[tone]
 
   return (
     <div
-      className={`flex items-start gap-2 rounded-[8px] border-[0.5px] px-3 py-2 text-[11.5px] leading-[1.45] ${toneClass}`}
+      className={`flex items-start gap-2 text-[11.5px] leading-[1.45] ${toneClass}`}
     >
       <Icon className="mt-[2px] size-3.5 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1">{children}</div>
     </div>
-  )
-}
-
-/** 紧凑版弹窗分组卡：沿用 credential-form-kit 的配色与描边，略收紧纵向留白使三组内容在桌面视口一屏完整呈现 */
-export function KeySection({
-  icon: Icon,
-  title,
-  children,
-}: {
-  icon?: LucideIcon
-  title: React.ReactNode
-  children: React.ReactNode
-}) {
-  return (
-    <section>
-      <div className={`${SECTION_CAP} pb-1.5`}>
-        {Icon && <Icon className="size-3" aria-hidden="true" />}
-        {title}
-      </div>
-      <div className="rounded-lg border-[0.5px] border-hairline bg-surface-2 p-3.5">
-        <div className="space-y-3">{children}</div>
-      </div>
-    </section>
   )
 }
 
@@ -119,10 +104,11 @@ export function KeyNameSection({
   const { t } = useTranslation()
 
   return (
-    <KeySection icon={KeyRound} title={t('apiKeys.sectionBasicInfo')}>
+    <section aria-label={t('apiKeys.sectionBasicInfo')}>
       <Field label={t('apiKeys.nameLabel')} htmlFor={inputId} required>
         <Input
           id={inputId}
+          className="h-9 rounded-[8px] bg-surface bg-control-glass"
           autoFocus={autoFocus}
           maxLength={64}
           placeholder={t('apiKeys.namePlaceholder')}
@@ -144,7 +130,7 @@ export function KeyNameSection({
           </p>
         )}
       </Field>
-    </KeySection>
+    </section>
   )
 }
 
@@ -178,7 +164,7 @@ export function LimitModeSwitch({
       <div
         role="radiogroup"
         aria-label={t('apiKeys.limitModeLabel')}
-        className="grid grid-cols-2 gap-1 rounded-[9px] bg-surface-3 bg-track-glass p-[3px]"
+        className="grid grid-cols-2 gap-2"
       >
         {options.map((opt) => {
           const active = value === opt.key
@@ -191,14 +177,14 @@ export function LimitModeSwitch({
               aria-checked={active}
               disabled={disabled}
               onClick={() => onChange(opt.key)}
-              className={`flex items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand disabled:pointer-events-none disabled:opacity-50 ${
+              className={`flex min-h-[52px] items-center gap-1.5 rounded-[8px] px-1.5 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 sm:gap-2.5 sm:px-3 ${
                 active
-                  ? 'bg-surface bg-control-glass text-ink shadow-hair'
-                  : 'text-ink-2 hover:text-ink'
+                  ? 'bg-brand-soft text-brand ring-1 ring-inset ring-brand-line'
+                  : 'bg-surface bg-control-glass text-ink-2 shadow-hair hover:text-ink'
               }`}
             >
               <span
-                className={`grid size-6 shrink-0 place-items-center rounded-[6px] transition-colors ${
+                className={`grid size-6 shrink-0 place-items-center rounded-[7px] transition-colors ${
                   active ? 'bg-brand-soft text-brand' : 'bg-surface-2 text-ink-3'
                 }`}
               >
@@ -208,10 +194,11 @@ export function LimitModeSwitch({
                 <span className="block truncate text-[12px] font-semibold leading-tight">
                   {opt.label}
                 </span>
-                <span className="block truncate text-[10px] leading-tight text-ink-3">
+                <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-ink-2">
                   {opt.hint}
                 </span>
               </span>
+              {active && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
             </button>
           )
         })}
@@ -421,7 +408,7 @@ export function KeyQuotaFields({
           aria-label={t('apiKeys.quotaLimitLabel', {
             unit: limitUnit === 'credits' ? 'credits' : t('apiKeys.unitUsd'),
           })}
-          className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+          className="grid grid-cols-2 gap-2 sm:grid-cols-4"
         >
           <button
             type="button"
@@ -457,7 +444,7 @@ export function KeyQuotaFields({
         </div>
 
         {!unlimited && (
-          <div className="mt-2.5 flex items-center justify-between gap-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <span className="shrink-0 text-[11.5px] font-medium text-ink-2">
               {t('apiKeys.customQuotaLabel')}
             </span>
@@ -480,7 +467,7 @@ export function KeyQuotaFields({
       </Field>
 
       {unlimited ? (
-        <OutcomeBanner tone="brand" icon={InfinityIcon}>
+        <OutcomeBanner tone="hint" icon={InfinityIcon}>
           {t('apiKeys.unlimitedQuotaHint')}
         </OutcomeBanner>
       ) : parsedAmount === null ? (
@@ -497,7 +484,7 @@ export function KeyQuotaFields({
           })}
         </OutcomeBanner>
       ) : (
-        <OutcomeBanner tone="brand" icon={ShieldCheck}>
+        <OutcomeBanner tone="hint" icon={ShieldCheck}>
           {t('apiKeys.quotaAutoStopHint', { amount: formatAmount(parsedAmount, limitUnit) })}
         </OutcomeBanner>
       )}
@@ -532,7 +519,7 @@ export function KeyAccountSection({
   if (!credentials || credentials.length === 0) return null
 
   return (
-    <KeySection icon={Link2} title={t('apiKeys.sectionAccountBinding')}>
+    <section aria-label={t('apiKeys.sectionAccountBinding')}>
       <Field label={t('apiKeys.boundAccountsLabel')} hint={t('apiKeys.bindAccountsHint')}>
         <CredentialMultiSelect
           credentials={credentials}
@@ -547,6 +534,6 @@ export function KeyAccountSection({
           disabled={disabled}
         />
       </Field>
-    </KeySection>
+    </section>
   )
 }

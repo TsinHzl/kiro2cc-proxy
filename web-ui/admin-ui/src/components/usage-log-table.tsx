@@ -2,7 +2,7 @@
 import { useTranslation } from 'react-i18next'
 import { Brain, DatabaseZap, Loader2, SearchX } from 'lucide-react'
 import { CELL, ROW_HOVER, TH_BASE } from '@/components/table-kit'
-import { formatDateTime, formatTokenCount } from '@/lib/locale'
+import { formatTokenCount } from '@/lib/locale'
 import type { GeoInfo } from '@/hooks/use-ip-geo'
 import type { UsageRecord } from '@/types/api'
 
@@ -190,6 +190,24 @@ export function OutcomeCell({ record }: { record: UsageRecord }) {
   return <span className={`${BADGE_CLS} bg-ok-soft text-ok`}>{t('common.outcomeCompleted')}</span>
 }
 
+const pad2 = (n: number) => String(n).padStart(2, '0')
+
+function LogTime({ iso }: { iso: string }) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return <span className="text-ink-3">—</span>
+
+  return (
+    <time dateTime={iso} className="flex flex-col items-start gap-0.5 whitespace-nowrap tabular-nums leading-tight">
+      <span className="text-[12.5px] font-semibold text-ink">
+        {`${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`}
+      </span>
+      <span className="text-[10.5px] text-ink-3">
+        {`${date.getFullYear()}/${pad2(date.getMonth() + 1)}/${pad2(date.getDate())}`}
+      </span>
+    </time>
+  )
+}
+
 const LOG_COLS: { labelKey: string; num?: boolean }[] = [
   { labelKey: 'common.colTime' },
   { labelKey: 'common.colIp' },
@@ -246,8 +264,8 @@ export function UsageLogTable({
             const billed = record.outcome == null
             return (
               <tr key={`${record.createdAt}-${record.model}-${idx}`} className={ROW_HOVER}>
-                <td className={`${CELL} whitespace-nowrap text-[11.5px] text-ink-2`}>
-                  {formatDateTime(record.createdAt)}
+                <td className={CELL}>
+                  <LogTime iso={record.createdAt} />
                 </td>
                 <td className={`${CELL} whitespace-nowrap text-[11.5px] text-ink-2`}>
                   {record.clientIp ? (

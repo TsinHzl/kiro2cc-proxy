@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // 账号绑定多选选择器（支持搜索昵称/邮箱/编号、一键全选/清空、实时余额展示）
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, Globe, Search, X } from 'lucide-react'
 import type React from 'react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { accountLabel } from '@/lib/account-state'
 import { filterCredentialsForPicker } from '@/lib/api-key-form'
 import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
@@ -40,22 +41,14 @@ export function CredentialMultiSelect({
   disabled = false,
 }: CredentialMultiSelectProps) {
   const { t } = useTranslation()
-  const panelRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const filtered = filterCredentialsForPicker(credentials, searchQuery)
-
-  useEffect(() => {
-    if (!open) return
-    // 面板展开在弹窗底部时自动对齐可见区，避免需要手动二次滚屏
-    panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [open])
 
   const toggle = (id: number) => {
     onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
   }
 
-  const toggleOpen = () => {
-    if (disabled) return
-    const next = !open
+  const handleOpenChange = (next: boolean) => {
     onOpenChange(next)
     if (next) onSearchChange('')
   }
@@ -75,18 +68,16 @@ export function CredentialMultiSelect({
   }
 
   return (
-    <div ref={dropdownRef} className="relative">
+    <DropdownMenu open={open} onOpenChange={handleOpenChange}>
       {/* 触发器：底层按钮负责展开/收起，上方芯片与清空按钮独立交互避免按钮嵌套 */}
       <div
         className={`relative flex min-h-[36px] w-full items-center gap-2 rounded-[8px] border-[0.5px] bg-surface bg-control-glass px-2.5 py-1 transition-colors ${
           open ? 'border-brand' : 'border-hairline-2'
         } ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
       >
-        <button
-          type="button"
-          onClick={toggleOpen}
+        <DropdownMenuTrigger
           disabled={disabled}
-          aria-expanded={open}
+          aria-haspopup="dialog"
           aria-label={t('apiKeys.toggleAccountDropdown')}
           className="absolute inset-0 rounded-[8px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
         />
@@ -127,7 +118,7 @@ export function CredentialMultiSelect({
           )}
         </div>
 
-        <div className="relative z-10 flex shrink-0 items-center gap-1">
+        <div className="pointer-events-none relative z-10 flex shrink-0 items-center gap-1">
           {selected.length > 0 && !disabled && (
             <button
               type="button"
@@ -135,7 +126,7 @@ export function CredentialMultiSelect({
                 e.stopPropagation()
                 onChange([])
               }}
-              className="rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+              className="pointer-events-auto rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
             >
               {t('apiKeys.clearSelection')}
             </button>
@@ -149,17 +140,28 @@ export function CredentialMultiSelect({
         </div>
       </div>
 
-      {/* 内嵌展开面板：随流式容器布局，避免在可滚动弹窗底部被 overflow 裁切 */}
-      {open && (
+      <DropdownMenuContent
+        ref={dropdownRef}
+        role="dialog"
+        align="start"
+        collisionPadding={8}
+        className="w-[var(--radix-dropdown-menu-trigger-width)] p-0"
+        onFocus={(e) => {
+          if (e.target === e.currentTarget) searchRef.current?.focus({ preventScroll: true })
+        }}
+      >
+        {/* 保留搜索框和多选按钮的 Tab 导航，不交给菜单快捷键处理。 */}
         <div
-          ref={panelRef}
-          className="mt-2 overflow-hidden rounded-[8px] border-[0.5px] border-hairline bg-surface shadow-hair animate-popover-in"
+          className="flex max-h-[var(--radix-dropdown-menu-content-available-height)] flex-col"
+          onKeyDown={(e) => {
+            if (e.key === 'Tab') e.stopPropagation()
+          }}
         >
           {/* 搜索栏 */}
           <div className="flex items-center gap-2 border-b-[0.5px] border-hairline bg-surface-2 px-2.5 py-1.5">
             <Search className="size-3.5 shrink-0 text-ink-3" aria-hidden="true" />
             <input
-              autoFocus
+              ref={searchRef}
               type="text"
               placeholder={t('apiKeys.searchCredentialPlaceholder')}
               value={searchQuery}
@@ -211,7 +213,7 @@ export function CredentialMultiSelect({
           </div>
 
           {/* 账号列表 */}
-          <div className="max-h-[196px] divide-y-[0.5px] divide-hairline overflow-y-auto">
+          <div className="min-h-0 max-h-[196px] divide-y-[0.5px] divide-hairline overflow-y-auto overscroll-contain">
             {filtered.length === 0 ? (
               <div className="px-3 py-5 text-center text-[12px] text-ink-3">
                 {t('apiKeys.noMatchingAccounts')}
@@ -299,7 +301,7 @@ export function CredentialMultiSelect({
             )}
           </div>
         </div>
-      )}
-    </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

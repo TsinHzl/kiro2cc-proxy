@@ -1,0 +1,27 @@
+web-ui/admin-ui/src/components/api-keys/edit-key-dialog.tsx
+  72657882be9a5279 29-31,222,234,242,262-266,278,287,297,345,388,437,457,463
+web-ui/admin-ui/src/components/api-keys/key-form-shared.tsx
+  72657882be9a5279 7,15,30-38,43,46,64,68-75,79,107,111,133,167,180,182-183,187,197,201,411,447,470,487,522,537
+web-ui/admin-ui/src/components/api-keys/create-key-dialog.tsx
+  72657882be9a5279 4,21-23,133-139,144,154,163,199,227,231,254,274,280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "7506243d4c77360d0b17ce16a1e08992adf34e63",
+  "prompts": {
+    "72657882be9a5279": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7e6c7e95-1022-4f05-b155-33868067489a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 78,
+      "total_deletions": 88,
+      "accepted_lines": 78,
+      "overriden_lines": 0
+    }
+  }
+}

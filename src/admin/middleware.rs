@@ -37,6 +37,7 @@ pub struct AdminState {
     pub service: Arc<AdminService>,
     /// API Key 管理器（可选）
     pub api_key_manager: Option<Arc<ApiKeyManager>>,
+    pub system_prompts: Option<Arc<crate::model::system_prompts::PromptStore>>,
     /// 用量追踪器（可选）
     pub usage_tracker: Option<Arc<UsageTracker>>,
     /// RPM 追踪器（可选）
@@ -71,6 +72,7 @@ impl AdminState {
             admin_psw,
             service: Arc::new(service),
             api_key_manager: None,
+            system_prompts: None,
             usage_tracker: None,
             rpm_tracker: None,
             throttle_log_store: None,

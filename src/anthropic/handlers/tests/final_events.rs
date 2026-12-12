@@ -68,6 +68,7 @@ mod tests {
                 request.to_string().into(),
                 "test".into(),
                 "test-model".into(),
+                None,
             )
             .await
             .unwrap();

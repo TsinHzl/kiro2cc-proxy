@@ -13,7 +13,7 @@ use bytes::Bytes;
 use std::time::Duration;
 
 use super::bridge::build_bridge_context;
-use crate::anthropic::converter::{ConversionError, convert_request};
+use crate::anthropic::converter::ConversionError;
 use crate::anthropic::middleware::{ApiKeyContext, AppState};
 use crate::anthropic::types::{ApiProtocol, ErrorResponse};
 
@@ -76,6 +76,9 @@ pub async fn post_messages_cc(
         message_count = %payload.messages.len(),
         "Received POST /cc/v1/messages request"
     );
+    if let Err(e) = super::helpers::apply_preset(&mut payload.system, &mut payload.messages) {
+        return e.into_response();
+    }
     log_small_request_fingerprint(&payload, &headers);
 
     // 补齐 RPM 记录（与 /v1/messages 口径一致，避免 /cc 流量从全局/per-key RPM 中遗漏）
@@ -133,7 +136,7 @@ pub async fn post_messages_cc(
     }
 
     // 转换请求
-    let conversion_result = match convert_request(&payload) {
+    let conversion_result = match super::helpers::convert_messages(&payload) {
         Ok(result) => result,
         Err(e) => {
             let (error_type, message) = match &e {
@@ -215,6 +218,7 @@ pub async fn post_messages_cc(
                 body.clone(),
                 tenant,
                 kiro_model,
+                crate::model::system_prompts::active(),
             );
             match before_deadline(payload.stream.then_some(deadline), plan).await {
                 Some(accounting) => accounting,

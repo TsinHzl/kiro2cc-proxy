@@ -64,6 +64,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn system_prompts_validate_before_search_but_after_suggestions() {
+        use crate::anthropic::{
+            handlers::{post_messages, post_messages_cc},
+            middleware::AppState,
+        };
+        use axum::extract::{ConnectInfo, State};
+        for (user, expected) in [("query", 400), ("[SUGGESTION MODE] query", 200)] {
+            let addr = "127.0.0.1:12345".parse().unwrap();
+            let body = bytes::Bytes::from(
+                json!({
+                    "model":"claude-sonnet-4", "max_tokens":1024,
+                    "tools":[{"name":"web_search","input_schema":{}}],
+                    "messages":[{"role":"system","content":[{"type":"image"}]},
+                        {"role":"user","content":user}]
+                })
+                .to_string(),
+            );
+            crate::model::system_prompts::ACTIVE
+                .scope("new".into(), async {
+                    for resp in [
+                        post_messages(
+                            State(AppState::new()),
+                            None,
+                            ConnectInfo(addr),
+                            Default::default(),
+                            body.clone(),
+                        )
+                        .await,
+                        post_messages_cc(
+                            State(AppState::new()),
+                            None,
+                            ConnectInfo(addr),
+                            Default::default(),
+                            body,
+                        )
+                        .await,
+                    ] {
+                        assert_eq!(resp.status(), expected);
+                    }
+                })
+                .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn system_prompts_count_effective_text_only() {
+        use axum::response::IntoResponse;
+        async fn count(original: &str) -> String {
+            let req = serde_json::from_value(json!({
+                "model":"claude-sonnet-4", "system":original,
+                "messages":[{"role":"system","content":original},{"role":"user","content":"hi"}]
+            }))
+            .unwrap();
+            let resp = crate::anthropic::handlers::count_tokens(axum::Json(req)).await;
+            response_body_text(resp.into_response()).await
+        }
+        let long = "original ".repeat(120);
+        assert_ne!(count("short").await, count(&long).await);
+        crate::model::system_prompts::ACTIVE
+            .scope("new".into(), async {
+                assert_eq!(count("short").await, count(&long).await);
+            })
+            .await;
+    }
+
+    #[tokio::test]
     async fn test_invalid_inline_system_and_roles_return_400_on_both_endpoints() {
         use crate::anthropic::handlers::{post_messages, post_messages_cc};
         use crate::anthropic::middleware::AppState;

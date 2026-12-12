@@ -2,7 +2,7 @@
 //! /v1/messages 端点主函数：接收 Anthropic 请求、直通流式转发至 Kiro，并提供请求体调试转储（dump_kiro_request_body）。
 
 use crate::anthropic::converter::{
-    ConversionError, additional_fields_skipped, convert_request, is_gpt_model, is_luna_model,
+    ConversionError, additional_fields_skipped, is_gpt_model, is_luna_model,
 };
 use crate::anthropic::middleware::{ApiKeyContext, AppState};
 use crate::anthropic::types::{ApiProtocol, ErrorResponse};
@@ -79,6 +79,11 @@ pub(crate) async fn post_messages_inner(
         message_count = %payload.messages.len(),
         "Received POST /v1/messages request"
     );
+    if protocol == ApiProtocol::Anthropic
+        && let Err(e) = super::helpers::apply_preset(&mut payload.system, &mut payload.messages)
+    {
+        return e.into_response();
+    }
     log_small_request_fingerprint(&payload, &headers);
 
     // 记录 RPM（全局 + per-API-Key）
@@ -133,7 +138,7 @@ pub(crate) async fn post_messages_inner(
     }
 
     // 转换请求
-    let conversion_result = match convert_request(&payload) {
+    let conversion_result = match super::helpers::convert_messages(&payload) {
         Ok(result) => result,
         Err(e) => {
             let (error_type, message) = match &e {
@@ -223,6 +228,11 @@ pub(crate) async fn post_messages_inner(
                 body.clone(),
                 tenant,
                 kiro_model,
+                if protocol == ApiProtocol::Anthropic {
+                    crate::model::system_prompts::active()
+                } else {
+                    None
+                },
             )
             .await
         }

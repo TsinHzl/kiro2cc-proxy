@@ -372,7 +372,16 @@ async fn main() {
             "Suggestion Mode 输入建议请求已放行（forward_suggestion_mode=true），将正常转发上游"
         );
     }
+    let mut system_prompts = None;
     if let Some(ref manager) = api_key_manager {
+        let path = throttle_data_dir.join("system_prompt_presets.json");
+        match tokio::task::spawn_blocking(move || model::system_prompts::PromptStore::load(path))
+            .await
+        {
+            Ok(Ok(store)) => system_prompts = Some(Arc::new(store)),
+            _ => tracing::error!("系统提示词预设加载失败，已禁用替换和写入，请检查文件及权限"),
+        }
+        anthropic_app_state.system_prompts = system_prompts.clone();
         anthropic_app_state = anthropic_app_state.with_api_key_manager(manager.clone());
     }
     if let Some(ref tracker) = usage_tracker {
@@ -427,6 +436,7 @@ async fn main() {
             admin_state = admin_state.with_throttle_log_store(throttle_log_store.clone());
             admin_state = admin_state.with_failure_log_store(failure_log_store.clone());
             admin_state = admin_state.with_log_capture(log_capture.clone());
+            admin_state.system_prompts = system_prompts;
             admin_state = admin_state.with_suggestion_mode(suggestion_mode.clone());
             let admin_app = admin::create_admin_router(admin_state);
 

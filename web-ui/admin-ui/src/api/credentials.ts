@@ -276,6 +276,28 @@ export async function getServerInfo(): Promise<{ version: string }> {
 
 // ============ API Key 管理 ============
 
+export type SystemPrompt = { name: string; text: string }
+export type PromptLibrary = {
+  presets: Record<string, SystemPrompt>
+  bindings: Record<number, string>
+}
+
+type PromptChange =
+  | ({ action: 'create' } & SystemPrompt)
+  | ({ action: 'edit'; id: string } & SystemPrompt)
+  | { action: 'delete'; id: string }
+  | { action: 'bind'; keyId: number; presetId: string | null }
+
+export async function getSystemPrompts() {
+  const { data } = await api.get<PromptLibrary>('/system-prompt-presets')
+  return data
+}
+
+export async function updateSystemPrompts(change: PromptChange) {
+  const { data } = await api.post<PromptLibrary>('/system-prompt-presets', change)
+  return data
+}
+
 // 获取所有 API Key
 export async function getApiKeys(): Promise<ApiKeyItem[]> {
   const { data } = await api.get<ApiKeyItem[]>('/api-keys')

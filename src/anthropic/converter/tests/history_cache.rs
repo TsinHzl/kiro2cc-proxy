@@ -8,6 +8,41 @@ use crate::anthropic::types::MessagesRequest;
 use crate::kiro::model::requests::conversation::Message;
 
 #[test]
+fn system_prompts_replace_all_client_blocks_before_session_derivation() {
+    use super::super::convert::{convert_effective, replace_system};
+    let run = |original: &str, preset: &str| {
+        let mut req = super::fallback_req(
+            Some(original),
+            &[],
+            &[("system", original), ("user", "keep"), ("system", original)],
+        );
+        replace_system(&mut req.system, &mut req.messages, preset).unwrap();
+        assert_eq!(req.messages.len(), 1);
+        let result = convert_effective(&req, 0, true).unwrap();
+        let state = result.conversation_state;
+        let Message::User(first) = &state.history[0] else {
+            panic!()
+        };
+        assert_eq!(first.user_input_message.content.trim_start(), preset);
+        assert_eq!(state.current_message.user_input_message.content, "keep");
+        state.conversation_id
+    };
+    let text = "<total_tokens>123</total_tokens>";
+    assert_eq!(run("before", text), run("after", text));
+    run(
+        "old",
+        "<thinking_mode>enabled</thinking_mode><max_thinking_length>99</max_thinking_length>",
+    );
+    run("old", "x-anthropic-billing-header: cch=abcde;");
+    let mut req = super::fallback_req(None, &[], &[("user", "keep")]);
+    replace_system(&mut req.system, &mut req.messages, "new").unwrap();
+    assert_eq!(req.system.unwrap()[0].text, "new");
+    req.messages[0].role = "system".into();
+    req.messages[0].content = serde_json::json!([{"type":"image"}]);
+    assert!(replace_system(&mut None, &mut req.messages, "new").is_err());
+}
+
+#[test]
 fn test_system_history_refreshes_when_content_changes() {
     use crate::anthropic::types::{Message as AnthropicMessage, Metadata, SystemMessage};
 

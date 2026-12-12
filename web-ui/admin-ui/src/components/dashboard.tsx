@@ -25,6 +25,7 @@ import { DailySummaryPage, type SummaryRangeKey } from '@/components/daily-summa
 import { ModelListPage } from '@/components/model-list-page'
 import { PlaygroundPage } from '@/components/playground/playground-page'
 import { ChangelogPage } from '@/components/changelog-page'
+import { SystemPromptsPage } from '@/components/system-prompts-page'
 import { ThemeSettingsPage } from '@/components/theme-settings-page'
 import { DailyDetailPage } from '@/components/daily-detail-page'
 import { exportCredentials, getCredentialBalance } from '@/api/credentials'
@@ -53,7 +54,7 @@ interface DashboardProps {
 export function Dashboard({ onLogout }: DashboardProps) {
   const { t } = useTranslation()
   const { theme, toggleTheme } = useTheme()
-  const [activeTab, setActiveTab] = useState<'credentials' | 'apikeys' | 'settings' | 'logs' | 'models' | 'chat' | 'changelog' | 'theme' | 'docs'>('credentials')
+  const [activeTab, setActiveTab] = useState<'credentials' | 'apikeys' | 'settings' | 'logs' | 'models' | 'chat' | 'changelog' | 'theme' | 'docs' | 'prompts'>('credentials')
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed)
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true,
@@ -797,7 +798,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       items: [
         { key: 'logs', label: t('dashboard.navLogs'), icon: ScrollText, count: undefined, active: activeTab === 'logs', onClick: () => { setActiveTab('logs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
         { key: 'theme', label: t('dashboard.navTheme'), icon: Palette, count: undefined, active: activeTab === 'theme', onClick: () => { setActiveTab('theme'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
-        { key: 'settings', label: t('dashboard.navSettings'), icon: Settings, count: undefined, active: activeTab === 'settings', onClick: () => { setActiveTab('settings'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
+        { key: 'settings', label: t('dashboard.navSettings'), icon: Settings, count: undefined, active: activeTab === 'settings' || activeTab === 'prompts', onClick: () => { setActiveTab('settings'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
       ],
     },
   ]
@@ -856,8 +857,11 @@ export function Dashboard({ onLogout }: DashboardProps) {
           <DocsPage onBack={() => setActiveTab('credentials')} />
         ) : activeTab === 'theme' ? (
           <ThemeSettingsPage />
+        ) : activeTab === 'prompts' ? (
+          <SystemPromptsPage onBack={() => setActiveTab('settings')} />
         ) : activeTab === 'settings' ? (
           <SettingsPanel
+            onOpenPrompts={() => setActiveTab('prompts')}
             onOpenThemeSettings={() => {
               setActiveTab('theme')
               setDetailKeyId(null)

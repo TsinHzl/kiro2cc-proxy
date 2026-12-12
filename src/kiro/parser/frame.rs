@@ -1,25 +1,16 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! AWS Event Stream 消息帧解析
 //!
-//! ## 消息格式
-//!
-//! ```text
-//! ┌──────────────┬──────────────┬──────────────┬──────────┬──────────┬───────────┐
-//! │ Total Length │ Header Length│ Prelude CRC  │ Headers  │ Payload  │ Msg CRC   │
-//! │   (4 bytes)  │   (4 bytes)  │   (4 bytes)  │ (变长)    │ (变长)    │ (4 bytes) │
-//! └──────────────┴──────────────┴──────────────┴──────────┴──────────┴───────────┘
-//! ```
-//!
-//! - Total Length: 整个消息的总长度（包括自身 4 字节）
-//! - Header Length: 头部数据的长度
-//! - Prelude CRC: 前 8 字节（Total Length + Header Length）的 CRC32 校验
-//! - Headers: 头部数据
-//! - Payload: 载荷数据（通常是 JSON）
-//! - Message CRC: 整个消息（不含 Message CRC 自身）的 CRC32 校验
+//! 关键安全与性能优化：
+//! 1. **Prelude CRC 前置校验（修复流卡死 P0 Bug）**：在等待 `buffer.len() < total_length` 之前
+//!    先校验前 8 字节的 Prelude CRC；任意损坏或错位字节不会被误当作超大合法帧永久挂死流；
+//! 2. **单遍硬件加速 CRC32**：复用 `crc32fast::Hasher` 增量从 prelude 续算 message CRC；
+//! 3. **零拷贝 `Bytes` 载荷**：从 `BytesMut` 通过 `split_to` 零拷贝切分 payload，避免每帧 `to_vec()`。
 
-use super::crc::crc32;
+use super::crc::new_crc32_hasher;
 use super::error::{ParseError, ParseResult};
 use super::header::{Headers, parse_headers};
+use bytes::{Buf, Bytes, BytesMut};
 
 /// Prelude 固定大小 (12 字节)
 pub const PRELUDE_SIZE: usize = 12;
@@ -35,8 +26,8 @@ pub const MAX_MESSAGE_SIZE: u32 = 16 * 1024 * 1024;
 pub struct Frame {
     /// 消息头部
     pub headers: Headers,
-    /// 消息负载
-    pub payload: Vec<u8>,
+    /// 消息负载（零拷贝切片）
+    pub payload: Bytes,
 }
 
 impl Frame {
@@ -61,30 +52,29 @@ impl Frame {
     }
 }
 
-/// 尝试从缓冲区解析一个完整的帧
-///
-/// 这是一个无状态的纯函数，每次调用独立解析。
-/// 缓冲区管理由上层 `EventStreamDecoder` 负责。
-///
-/// # Arguments
-/// * `buffer` - 输入缓冲区
-///
-/// # Returns
-/// - `Ok(Some((frame, consumed)))` - 成功解析，返回帧和消费的字节数
-/// - `Ok(None)` - 数据不足，需要更多数据
-/// - `Err(e)` - 解析错误
-pub fn parse_frame(buffer: &[u8]) -> ParseResult<Option<(Frame, usize)>> {
-    // 检查是否有足够的数据读取 prelude
+/// 验证 prelude（长度范围 + Prelude CRC + 头部长度上界），返回 `(total_length, header_length, prelude_hasher)`
+#[inline]
+fn validate_prelude(buffer: &[u8]) -> ParseResult<Option<(usize, usize, crc32fast::Hasher)>> {
     if buffer.len() < PRELUDE_SIZE {
         return Ok(None);
     }
 
-    // 读取 prelude
     let total_length = u32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
     let header_length = u32::from_be_bytes([buffer[4], buffer[5], buffer[6], buffer[7]]);
     let prelude_crc = u32::from_be_bytes([buffer[8], buffer[9], buffer[10], buffer[11]]);
 
-    // 验证消息长度范围
+    // 先验证 Prelude CRC（仅依赖前 12 字节），严禁在未校验 CRC 前盲等 total_length 字节，
+    // 否则流中错位 4 字节落入 [16, 16MB] 会永久挂死解码器。
+    let mut hasher = new_crc32_hasher();
+    hasher.update(&buffer[..8]);
+    let actual_prelude_crc = hasher.clone().finalize();
+    if actual_prelude_crc != prelude_crc {
+        return Err(ParseError::PreludeCrcMismatch {
+            expected: prelude_crc,
+            actual: actual_prelude_crc,
+        });
+    }
+
     if total_length < MIN_MESSAGE_SIZE as u32 {
         return Err(ParseError::MessageTooSmall {
             length: total_length,
@@ -102,30 +92,34 @@ pub fn parse_frame(buffer: &[u8]) -> ParseResult<Option<(Frame, usize)>> {
     let total_length = total_length as usize;
     let header_length = header_length as usize;
 
-    // 检查是否有完整的消息
     if buffer.len() < total_length {
         return Ok(None);
     }
 
-    // 验证 Prelude CRC
-    let actual_prelude_crc = crc32(&buffer[..8]);
-    if actual_prelude_crc != prelude_crc {
-        return Err(ParseError::PreludeCrcMismatch {
-            expected: prelude_crc,
-            actual: actual_prelude_crc,
-        });
+    if PRELUDE_SIZE.saturating_add(header_length) > total_length - 4 {
+        return Err(ParseError::HeaderParseFailed(
+            "头部长度超出消息边界".to_string(),
+        ));
     }
 
-    // 读取 Message CRC
+    Ok(Some((total_length, header_length, hasher)))
+}
+
+/// 零拷贝版本：直接从 `BytesMut` 中消费并切出 `Frame`（由 `EventStreamDecoder` 热路径调用）
+pub(crate) fn parse_frame_from_bytes_mut(buffer: &mut BytesMut) -> ParseResult<Option<Frame>> {
+    let Some((total_length, header_length, mut hasher)) = validate_prelude(buffer)? else {
+        return Ok(None);
+    };
+
+    // 增量续算 Message CRC（跳过已算过的前 8 字节，硬件加速单遍扫描）
     let message_crc = u32::from_be_bytes([
         buffer[total_length - 4],
         buffer[total_length - 3],
         buffer[total_length - 2],
         buffer[total_length - 1],
     ]);
-
-    // 验证 Message CRC (对整个消息不含最后4字节)
-    let actual_message_crc = crc32(&buffer[..total_length - 4]);
+    hasher.update(&buffer[8..total_length - 4]);
+    let actual_message_crc = hasher.finalize();
     if actual_message_crc != message_crc {
         return Err(ParseError::MessageCrcMismatch {
             expected: message_crc,
@@ -133,23 +127,45 @@ pub fn parse_frame(buffer: &[u8]) -> ParseResult<Option<(Frame, usize)>> {
         });
     }
 
-    // 解析头部
     let headers_start = PRELUDE_SIZE;
     let headers_end = headers_start + header_length;
-
-    // 验证头部边界
-    if headers_end > total_length - 4 {
-        return Err(ParseError::HeaderParseFailed(
-            "头部长度超出消息边界".to_string(),
-        ));
-    }
-
     let headers = parse_headers(&buffer[headers_start..headers_end], header_length)?;
 
-    // 提取 payload (去除最后4字节的 message_crc)
-    let payload_start = headers_end;
-    let payload_end = total_length - 4;
-    let payload = buffer[payload_start..payload_end].to_vec();
+    // 零拷贝切分整帧并裁剪出 payload 子视图（无堆分配、无 memcpy）
+    let mut raw_frame = buffer.split_to(total_length);
+    raw_frame.advance(headers_end);
+    raw_frame.truncate(total_length - 4 - headers_end);
+    let payload = raw_frame.freeze();
+
+    Ok(Some(Frame { headers, payload }))
+}
+
+/// 尝试从切片解析一个完整的帧（兼容既有纯函数 API）
+#[cfg(test)]
+pub fn parse_frame(buffer: &[u8]) -> ParseResult<Option<(Frame, usize)>> {
+    let Some((total_length, header_length, mut hasher)) = validate_prelude(buffer)? else {
+        return Ok(None);
+    };
+
+    let message_crc = u32::from_be_bytes([
+        buffer[total_length - 4],
+        buffer[total_length - 3],
+        buffer[total_length - 2],
+        buffer[total_length - 1],
+    ]);
+    hasher.update(&buffer[8..total_length - 4]);
+    let actual_message_crc = hasher.finalize();
+    if actual_message_crc != message_crc {
+        return Err(ParseError::MessageCrcMismatch {
+            expected: message_crc,
+            actual: actual_message_crc,
+        });
+    }
+
+    let headers_start = PRELUDE_SIZE;
+    let headers_end = headers_start + header_length;
+    let headers = parse_headers(&buffer[headers_start..headers_end], header_length)?;
+    let payload = Bytes::copy_from_slice(&buffer[headers_end..total_length - 4]);
 
     Ok(Some((Frame { headers, payload }, total_length)))
 }
@@ -157,23 +173,34 @@ pub fn parse_frame(buffer: &[u8]) -> ParseResult<Option<(Frame, usize)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kiro::parser::crc::crc32;
 
     #[test]
     fn test_frame_insufficient_data() {
-        let buffer = [0u8; 10]; // 小于 PRELUDE_SIZE
+        let buffer = [0u8; 10];
         assert!(matches!(parse_frame(&buffer), Ok(None)));
     }
 
     #[test]
     fn test_frame_message_too_small() {
-        // 构造一个 total_length = 10 的 prelude (小于最小值)
         let mut buffer = vec![0u8; 16];
-        buffer[0..4].copy_from_slice(&10u32.to_be_bytes()); // total_length
-        buffer[4..8].copy_from_slice(&0u32.to_be_bytes()); // header_length
+        buffer[0..4].copy_from_slice(&10u32.to_be_bytes());
+        buffer[4..8].copy_from_slice(&0u32.to_be_bytes());
         let prelude_crc = crc32(&buffer[0..8]);
         buffer[8..12].copy_from_slice(&prelude_crc.to_be_bytes());
 
         let result = parse_frame(&buffer);
         assert!(matches!(result, Err(ParseError::MessageTooSmall { .. })));
+    }
+
+    #[test]
+    fn test_corrupted_large_length_fails_prelude_crc_immediately() {
+        // 回归：错位/损坏字节若伪造出 100KB 的 total_length，必须在等待数据前立刻报 PreludeCrcMismatch
+        let mut buffer = [0u8; 16];
+        buffer[0..4].copy_from_slice(&100_000u32.to_be_bytes());
+        buffer[4..8].copy_from_slice(&0u32.to_be_bytes());
+        buffer[8..12].copy_from_slice(&0xDEAD_BEEFu32.to_be_bytes());
+        let result = parse_frame(&buffer);
+        assert!(matches!(result, Err(ParseError::PreludeCrcMismatch { .. })));
     }
 }

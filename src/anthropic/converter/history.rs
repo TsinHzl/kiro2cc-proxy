@@ -227,42 +227,43 @@ pub(super) fn build_history<'a>(
             let cache_content = normalize_billing_header(final_content);
 
             // 只冻结稳定系统内容；reminder 保留在原消息中，不搬入系统缓存。
-            // 完整内容参与 key，避免前缀相同的辅助请求串槽。
-            let final_content = {
+            // 先在锁外完成完整 SHA-256，锁内仅查/更新轻量时间戳，并将 drift_diag 与日志移出锁外。
+            let digest_hex = hex::encode(Sha256::digest(cache_content.as_bytes()));
+            let short_hash = &digest_hex[..16];
+            let h0_key = format!("{}#{}", session_id, digest_hex);
+
+            let is_hit = {
                 let cache = PREV_H0.get_or_init(|| Mutex::new(HashMap::new()));
                 let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
-                let mut hasher = Sha256::new();
-                hasher.update(cache_content.as_bytes());
-                let h0_key = format!(
-                    "{}#{}",
-                    session_id,
-                    &format!("{:x}", hasher.finalize())[..16]
-                );
-
                 if let Some(entry) = map.get_mut(&h0_key) {
                     entry.last_used = Instant::now();
-                    super::drift_diag::observe(session_id, &stable_system, false);
-                    tracing::info!(
-                        "[exp2] history[0] frozen hash={} len={} session={}",
-                        &h0_key[h0_key.len().saturating_sub(16)..],
-                        entry.value.len(),
-                        session_id
-                    );
-                    entry.value.clone()
+                    true
                 } else {
-                    h0_frozen = false;
-                    super::drift_diag::observe(session_id, &stable_system, true);
-                    tracing::info!(
-                        "[exp2] history[0] first hash={} len={} session={}",
-                        &h0_key[h0_key.len().saturating_sub(16)..],
-                        cache_content.len(),
-                        session_id
-                    );
-                    map.insert(h0_key, CacheEntry::new(cache_content.clone()));
+                    map.insert(h0_key, CacheEntry::new(()));
                     evict_oldest_if_full(&mut map);
-                    cache_content
+                    false
                 }
             };
+
+            if is_hit {
+                super::drift_diag::observe(session_id, &stable_system, false);
+                tracing::info!(
+                    "[exp2] history[0] frozen hash={} len={} session={}",
+                    short_hash,
+                    cache_content.len(),
+                    session_id
+                );
+            } else {
+                h0_frozen = false;
+                super::drift_diag::observe(session_id, &stable_system, true);
+                tracing::info!(
+                    "[exp2] history[0] first hash={} len={} session={}",
+                    short_hash,
+                    cache_content.len(),
+                    session_id
+                );
+            }
+            let final_content = cache_content;
 
             // 系统消息作为 user + assistant 配对
             let user_msg = HistoryUserMessage::new(final_content, model_id);

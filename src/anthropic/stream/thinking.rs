@@ -20,11 +20,13 @@ pub(crate) fn find_char_boundary(s: &str, target: usize) -> usize {
 
 /// 需要跳过的包裹字符
 ///
-/// 当 thinking 标签被这些字符包裹时，认为是在引用标签而非真正的标签：
+/// 仅当 thinking 标签被真正的引号/代码反引号/转义符包裹时，才认为是在引用标签而非真正的标签：
 /// - 反引号 (`)：行内代码
-/// - 双引号 (")：字符串
-/// - 单引号 (')：字符串
-pub(crate) const QUOTE_CHARS: &[u8] = b"`\"'\\#!@$%^&*()-_=+[]{};:<>,.?/";
+/// - 双引号 (") / 单引号 (')：字符串
+/// - 反斜杠 (\)：转义
+///
+/// （不把 `.?!()-_*#` 等正常正文标点纳入，防止思考以句号等结尾时误吞后续整篇正文）
+pub(crate) const QUOTE_CHARS: &[u8] = b"`\"'\\";
 
 /// 检查指定位置的字符是否是引用字符
 pub(crate) fn is_quote_char(buffer: &str, pos: usize) -> bool {
@@ -35,61 +37,50 @@ pub(crate) fn is_quote_char(buffer: &str, pos: usize) -> bool {
         .unwrap_or(false)
 }
 
-/// 查找真正的 thinking 结束标签（不被引用字符包裹，且后面有双换行符）
-///
-/// 当模型在思考过程中提到 `</thinking>` 时，通常会用反引号、引号等包裹，
-/// 或者在同一行有其他内容（如"关于 </thinking> 标签"）。
-/// 这个函数会跳过这些情况，只返回真正的结束标签位置。
-///
-/// 跳过的情况：
-/// - 被引用字符包裹（反引号、引号等）
-/// - 后面没有双换行符（真正的结束标签后面会有 `\n\n`）
-/// - 标签在缓冲区末尾（流式处理时需要等待更多内容）
-///
-/// # 参数
-/// - `buffer`: 要搜索的字符串
-///
-/// # 返回值
-/// - `Some(pos)`: 真正的结束标签的起始位置
-/// - `None`: 没有找到真正的结束标签
-pub(crate) fn find_real_thinking_end_tag(buffer: &str) -> Option<usize> {
+/// 返回结束标签的位置及应消费的换行分隔符字节数。句末标点留给正文。
+pub(crate) fn find_real_thinking_end_tag(buffer: &str) -> Option<(usize, usize)> {
     const TAG: &str = "</thinking>";
-    let mut search_start = 0;
-
-    while let Some(pos) = buffer[search_start..].find(TAG) {
-        let absolute_pos = search_start + pos;
-
-        // 检查前面是否有引用字符
-        let has_quote_before = absolute_pos > 0 && is_quote_char(buffer, absolute_pos - 1);
-
-        // 检查后面是否有引用字符
-        let after_pos = absolute_pos + TAG.len();
-        let has_quote_after = is_quote_char(buffer, after_pos);
-
-        // 如果被引用字符包裹，跳过
-        if has_quote_before || has_quote_after {
-            search_start = absolute_pos + 1;
+    for (pos, _) in buffer.match_indices(TAG) {
+        let after = pos + TAG.len();
+        if (pos > 0 && is_quote_char(buffer, pos - 1)) || is_quote_char(buffer, after) {
             continue;
         }
-
-        // 检查后面的内容
-        let after_content = &buffer[after_pos..];
-
-        // 如果标签后面内容不足以判断是否有双换行符，等待更多内容
-        if after_content.len() < 2 {
-            return None;
+        let rest = &buffer[after..];
+        if rest.starts_with("\r\n\r\n") {
+            return Some((pos, 4));
         }
-
-        // 真正的 thinking 结束标签后面会有双换行符 `\n\n`
-        if after_content.starts_with("\n\n") {
-            return Some(absolute_pos);
+        if rest.starts_with("\n\n") {
+            return Some((pos, 2));
         }
-
-        // 不是双换行符，跳过继续搜索
-        search_start = absolute_pos + 1;
+        if rest.starts_with(['.', '!', '?', '。', '！', '？']) {
+            return Some((pos, 0));
+        }
     }
-
     None
+}
+
+/// 开始标签两侧的成对包裹符。结束标签另有句末标点和换行规则。
+fn closing_wrapper(open: u8) -> Option<u8> {
+    match open {
+        b'(' => Some(b')'),
+        b'[' => Some(b']'),
+        b'{' => Some(b'}'),
+        b'*' | b'_' => Some(open),
+        _ => None,
+    }
+}
+
+/// 保留紧邻标签的包裹字符。否则续扫从 '<' 处开始时，会把同一字面量重新判为标签。
+pub(crate) fn tag_buffer_boundary(buffer: &str, target: usize) -> usize {
+    let cut = find_char_boundary(buffer, target);
+    if cut > 0
+        && buffer.as_bytes().get(cut) == Some(&b'<')
+        && (is_quote_char(buffer, cut - 1) || closing_wrapper(buffer.as_bytes()[cut - 1]).is_some())
+    {
+        cut - 1
+    } else {
+        cut
+    }
 }
 
 /// 查找缓冲区末尾的 thinking 结束标签（允许末尾只有空白字符）
@@ -146,8 +137,12 @@ pub(crate) fn find_real_thinking_start_tag(buffer: &str) -> Option<usize> {
         let after_pos = absolute_pos + TAG.len();
         let has_quote_after = is_quote_char(buffer, after_pos);
 
-        // 如果不被引用字符包裹，则是真正的开始标签
-        if !has_quote_before && !has_quote_after {
+        // 分片恰好在标签末尾结束时，保留左侧包裹符，等下一字节判定是否成对。
+        let wrapped = absolute_pos
+            .checked_sub(1)
+            .and_then(|i| closing_wrapper(buffer.as_bytes()[i]))
+            .is_some_and(|close| buffer.as_bytes().get(after_pos).is_none_or(|&b| b == close));
+        if !has_quote_before && !has_quote_after && !wrapped {
             return Some(absolute_pos);
         }
 
@@ -177,14 +172,13 @@ pub(crate) fn split_thinking_and_visible(content: &str) -> (String, String) {
         let body = &rest[start + "<thinking>".len()..];
 
         // 优先按 `</thinking>\n\n` 识别；末尾无 `\n\n` 时退化为"其后全空白"规则
-        match find_real_thinking_end_tag(body)
-            .or_else(|| find_real_thinking_end_tag_at_buffer_end(body))
-        {
-            Some(end_pos) => {
+        match find_real_thinking_end_tag(body).or_else(|| {
+            find_real_thinking_end_tag_at_buffer_end(body)
+                .map(|pos| (pos, body.len() - pos - "</thinking>".len()))
+        }) {
+            Some((end_pos, sep_len)) => {
                 thinking.push_str(&body[..end_pos]);
-                let after = &body[end_pos + "</thinking>".len()..];
-                // 结束标签紧随的 `\n\n` 属于标签的一部分，不计入可见内容
-                rest = after.strip_prefix("\n\n").unwrap_or(after);
+                rest = &body[end_pos + "</thinking>".len() + sep_len..];
             }
             None => {
                 thinking.push_str(body);

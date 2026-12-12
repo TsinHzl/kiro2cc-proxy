@@ -49,6 +49,7 @@ pub struct AdminState {
     pub chat_session_store: Option<Arc<ChatSessionStore>>,
     /// 日志捕获器（可选）
     pub log_capture: Option<Arc<LogCapture>>,
+    pub shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     /// 配置文件路径（用于持久化修改）
     pub config_path: Option<PathBuf>,
     /// IP 归属地解析器（可选）
@@ -76,6 +77,7 @@ impl AdminState {
             failure_log_store: None,
             chat_session_store: None,
             log_capture: None,
+            shutdown: None,
             config_path: None,
             geo_resolver: None,
             suggestion_mode: None,
@@ -110,6 +112,11 @@ impl AdminState {
         self
     }
 
+    pub fn with_config_lock(mut self, lock: Arc<parking_lot::Mutex<()>>) -> Self {
+        self.persist_lock = lock;
+        self
+    }
+
     pub fn with_config_path(mut self, path: PathBuf) -> Self {
         self.config_path = Some(path);
         self
@@ -117,6 +124,11 @@ impl AdminState {
 
     pub fn with_chat_session_store(mut self, store: Arc<ChatSessionStore>) -> Self {
         self.chat_session_store = Some(store);
+        self
+    }
+
+    pub fn with_shutdown(mut self, shutdown: tokio::sync::watch::Receiver<bool>) -> Self {
+        self.shutdown = Some(shutdown);
         self
     }
 

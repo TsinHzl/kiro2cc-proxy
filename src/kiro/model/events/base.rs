@@ -103,6 +103,38 @@ pub enum Event {
 }
 
 impl Event {
+    /// 上游输出长度上限异常：不是失败，客户端按 `stop_reason = "max_tokens"` 收尾。
+    pub(crate) fn is_length_limit(&self) -> bool {
+        matches!(
+            self,
+            Self::Exception { exception_type, .. }
+                if exception_type == "ContentLengthExceededException"
+        )
+    }
+
+    /// Explicit AWS error and exception frames terminate the current response.
+    /// `ContentLengthExceededException` 例外：它表示输出触达长度上限，按 max_tokens 正常收尾。
+    pub(crate) fn failure_message(&self) -> Option<String> {
+        if self.is_length_limit() {
+            return None;
+        }
+        match self {
+            Self::Error {
+                error_code,
+                error_message,
+            } => Some(format!(
+                "Upstream EventStream error {error_code}: {error_message}"
+            )),
+            Self::Exception {
+                exception_type,
+                message,
+            } => Some(format!(
+                "Upstream EventStream exception {exception_type}: {message}"
+            )),
+            _ => None,
+        }
+    }
+
     /// 从帧解析事件
     pub fn from_frame(frame: Frame) -> ParseResult<Self> {
         let message_type = frame.message_type().unwrap_or("event");

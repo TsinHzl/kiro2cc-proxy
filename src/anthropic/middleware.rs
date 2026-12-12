@@ -254,3 +254,73 @@ pub fn cors_layer() -> tower_http::cors::CorsLayer {
         .allow_methods(Any)
         .allow_headers(Any)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::api_key::ApiKey;
+    use axum::handler::Handler;
+
+    #[tokio::test]
+    async fn invalid_durations_are_refused_and_legacy_pending_keys_are_migrated() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.json");
+        let mut keys: Vec<_> = [0.0, -1.0, 1e12, 1.0]
+            .into_iter()
+            .enumerate()
+            .map(|(i, days)| {
+                ApiKey::new(
+                    i as u32,
+                    format!("key-{i}"),
+                    None,
+                    None,
+                    "usd".into(),
+                    Some(days),
+                    None,
+                )
+            })
+            .collect();
+        // 模拟旧版本遗留的「待激活」Key：有 duration_days，但从未激活
+        keys[3].activated_at = None;
+        keys[3].expires_at = None;
+        std::fs::write(&path, serde_json::to_vec(&keys).unwrap()).unwrap();
+        let mut migrated_at = None;
+        for _ in 0..2 {
+            let manager = Arc::new(ApiKeyManager::load(path.clone()).unwrap());
+            let route = axum::routing::get(|| async { StatusCode::OK })
+                .layer::<_, std::convert::Infallible>(axum::middleware::from_fn_with_state(
+                    AppState::new().with_api_key_manager(manager.clone()),
+                    auth_middleware,
+                ));
+            let request = |i: usize| {
+                Request::builder()
+                    .header("x-api-key", &keys[i].key)
+                    .body(Body::empty())
+                    .unwrap()
+            };
+            // 非法有效期的 Key 始终拒绝
+            for i in 0..3 {
+                for _ in 0..2 {
+                    assert_eq!(
+                        route.clone().call(request(i), ()).await.status(),
+                        StatusCode::FORBIDDEN
+                    );
+                }
+            }
+            // 合法的遗留待激活 Key 在 load 时迁移，请求不再触发写盘
+            let activated_at = manager.get_by_id(3).unwrap().activated_at.unwrap();
+            assert_eq!(
+                route.clone().call(request(3), ()).await.status(),
+                StatusCode::OK
+            );
+            assert_eq!(
+                manager.get_by_id(3).unwrap().activated_at,
+                Some(activated_at)
+            );
+            // 迁移结果已落盘，重启后不再重算
+            assert_eq!(*migrated_at.get_or_insert(activated_at), activated_at);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

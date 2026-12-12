@@ -8,6 +8,18 @@ use chrono::{DateTime, Duration, Utc};
 
 use crate::kiro::model::credentials::KiroCredentials;
 
+/// 当前请求允许的账号全部存在确定性障碍，重复选号无法恢复。
+#[derive(Debug)]
+pub(crate) struct PermanentSelectionError(String);
+
+impl std::fmt::Display for PermanentSelectionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PermanentSelectionError {}
+
 /// 检查 Token 是否在指定时间内过期
 pub(crate) fn is_token_expiring_within(
     credentials: &KiroCredentials,

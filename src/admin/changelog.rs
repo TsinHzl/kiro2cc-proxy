@@ -1,7 +1,13 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! Admin 更新日志端点：返回内置 changelog 数据（changelog_data），供 UI 展示版本历史与最新版高亮。
 
-use axum::{Json, response::IntoResponse};
+use std::sync::OnceLock;
+
+use axum::{
+    body::Bytes,
+    http::{StatusCode, header},
+    response::IntoResponse,
+};
 
 use super::{
     changelog_data::build_release_notes,
@@ -10,37 +16,52 @@ use super::{
     },
 };
 
-/// GET /api/admin/changelog
-/// 获取更新日志列表（按版本号从新到旧降序排列）
-pub async fn get_changelog() -> impl IntoResponse {
-    let data = build_release_notes()
-        .into_iter()
-        .map(|note| AdminReleaseNote {
-            version: note.version,
-            is_latest: note.is_latest,
-            groups: note
-                .groups
+static CACHED_CHANGELOG_JSON: OnceLock<Bytes> = OnceLock::new();
+
+fn cached_changelog_bytes() -> Bytes {
+    CACHED_CHANGELOG_JSON
+        .get_or_init(|| {
+            let data = build_release_notes()
                 .into_iter()
-                .map(|group| AdminReleaseNoteGroup {
-                    title_zh: group.title.zh,
-                    title_en: group.title.en,
-                    items: group
-                        .items
+                .map(|note| AdminReleaseNote {
+                    version: note.version,
+                    is_latest: note.is_latest,
+                    groups: note
+                        .groups
                         .into_iter()
-                        .map(|item| AdminBilingualText {
-                            zh: item.zh,
-                            en: item.en,
+                        .map(|group| AdminReleaseNoteGroup {
+                            title_zh: group.title.zh,
+                            title_en: group.title.en,
+                            items: group
+                                .items
+                                .into_iter()
+                                .map(|item| AdminBilingualText {
+                                    zh: item.zh,
+                                    en: item.en,
+                                })
+                                .collect(),
                         })
                         .collect(),
                 })
-                .collect(),
-        })
-        .collect();
+                .collect();
 
-    Json(AdminReleaseNotesResponse {
-        object: "list".to_string(),
-        data,
-    })
+            let resp = AdminReleaseNotesResponse {
+                object: "list".to_string(),
+                data,
+            };
+            Bytes::from(serde_json::to_vec(&resp).unwrap_or_else(|_| b"{}".to_vec()))
+        })
+        .clone()
+}
+
+/// GET /api/admin/changelog
+/// 获取更新日志列表（按版本号从新到旧降序排列；进程内只构造和序列化一次）
+pub async fn get_changelog() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        cached_changelog_bytes(),
+    )
 }
 
 #[cfg(test)]

@@ -110,7 +110,7 @@ Client (Anthropic SSE format)
 
 - `config.json` + `credentials.json` 默认在工作目录（`--config` / `--credentials` 覆盖），字段为 camelCase；环境变量可覆盖配置（`Config::apply_env_overrides`，如 `ADMIN_PSW`、`PORT`、`PROXY_URL`，容器化部署用）。
 - `admin_psw` 非空才启用 Admin API/UI 与 User API/UI；为空时只暴露 Anthropic/OpenAI 端点。
-- 运行时状态全部落在配置文件同目录：`api_keys.json`、`api_key_usage.json`、`api_key_id_counter.json`、`throttle_log.json`、`failure_log.json`、`prompt_cache.json`、`chat_sessions/`、`kiro_*.json`、`ip2region_v4.xdb`（本地部署即 `app/config/`），敏感文件已 gitignore。
+- 运行时状态全部落在配置文件同目录：`api_keys.json`、`api_key_usage.json`、`api_key_id_counter.json`、`throttle_log.json`、`failure_log.json`、`prompt_cache.json`、`chat_sessions/`、`kiro_*.json`、`ip2region_v4.xdb`（可选覆盖文件，缺省使用内嵌数据；本地部署即 `app/config/`），敏感文件已 gitignore。
 
 ### 运行时行为开关（`Config` + `main.rs` 全局 setter）
 
@@ -135,7 +135,8 @@ Client (Anthropic SSE format)
 - `cargo fmt` + `cargo clippy` clean 后才可提交
 - **打 tag 必须同步版本号（强约束）**：创建 vX.Y.Z tag 前，必须先提交 `chore: 发布 vX.Y.Z`，同步更新 `Cargo.toml` 的 `version` 与 `Cargo.lock`（运行 `cargo check` 刷新），并同步更新 `src/admin/changelog_data.rs` 中的版本条目（否则 `is_latest` 高亮失效）。禁止在版本号未同步的情况下打 tag；CI `build.yaml` pre-check 会校验 tag 与 `Cargo.toml` version，不一致即失败；release notes 由 `scripts/extract_release_notes.py` 从 `changelog_data.rs` 提取，该版本缺失或条目解析失败同样在 pre-check 阶段失败
 - 不引入新外部 crate（能用已有依赖解决的不新增）
-  - **例外**：`ip2region`（IP 归属地离线解析，`Cargo.toml` 已引入）
+  - **例外**：`crc32fast`（EventStream 帧的硬件加速增量 CRC32，`src/kiro/parser/`）；`hyper` / `hyper-util` / `tower-service` / `tokio-util` 原为 axum 的间接依赖，提升为直接依赖以支持自实现 HTTP server 的有界优雅停机（`src/http_server.rs`）
+  - 已移除 `ip2region` crate：IP 归属地改为 `src/model/geo.rs` 自实现 XDB 查询，数据内嵌自 `assets/ip2region_v4.xdb`
 - 改动局限于最小必要范围，不做无关重构
 - 所有公开行为变更需同步更新单元测试（`#[cfg(test)] mod tests`；大型模块用例放所属模块的 `tests/` 子目录，如 `src/anthropic/converter/tests/`）
 - Commit 遵循 Conventional Commits（feat/fix/refactor/docs/style/chore），提交信息用中文

@@ -34,7 +34,9 @@ fn device_session(expired: bool) -> PendingLogin {
 #[test]
 fn take_consumes_once() {
     let sessions = KiroLoginSessions::new();
-    sessions.put("s1".to_string(), social_session("s1"));
+    sessions
+        .put("s1".to_string(), social_session("s1"))
+        .unwrap();
     assert!(sessions.take("s1").is_some());
     assert!(sessions.take("s1").is_none());
 }
@@ -42,7 +44,9 @@ fn take_consumes_once() {
 #[test]
 fn peek_does_not_consume() {
     let sessions = KiroLoginSessions::new();
-    sessions.put("s1".to_string(), social_session("s1"));
+    sessions
+        .put("s1".to_string(), social_session("s1"))
+        .unwrap();
     assert!(sessions.peek("s1").is_some());
     assert!(sessions.peek("s1").is_some());
     assert_eq!(sessions.len(), 1);
@@ -51,7 +55,9 @@ fn peek_does_not_consume() {
 #[test]
 fn expired_session_is_invisible() {
     let sessions = KiroLoginSessions::new();
-    sessions.put("d1".to_string(), device_session(true));
+    sessions
+        .put("d1".to_string(), device_session(true))
+        .unwrap();
     assert!(sessions.peek("d1").is_none());
     assert_eq!(sessions.len(), 0);
 }
@@ -59,15 +65,21 @@ fn expired_session_is_invisible() {
 #[test]
 fn put_purges_expired_entries() {
     let sessions = KiroLoginSessions::new();
-    sessions.put("old".to_string(), device_session(true));
-    sessions.put("new".to_string(), social_session("new"));
+    sessions
+        .put("old".to_string(), device_session(true))
+        .unwrap();
+    sessions
+        .put("new".to_string(), social_session("new"))
+        .unwrap();
     assert_eq!(sessions.len(), 1);
 }
 
 #[test]
 fn claim_device_poll_is_exclusive() {
     let sessions = std::sync::Arc::new(KiroLoginSessions::new());
-    sessions.put("d1".to_string(), device_session(false));
+    sessions
+        .put("d1".to_string(), device_session(false))
+        .unwrap();
 
     let first = sessions.claim_device_poll("d1").unwrap();
     assert!(first.is_some(), "首次抢占应成功");
@@ -89,7 +101,9 @@ fn claim_device_poll_rejects_unknown_and_social() {
         Err(KiroLoginError::SessionExpired)
     ));
 
-    sessions.put("s1".to_string(), social_session("s1"));
+    sessions
+        .put("s1".to_string(), social_session("s1"))
+        .unwrap();
     assert!(matches!(
         sessions.claim_device_poll("s1"),
         Err(KiroLoginError::Invalid(_))
@@ -99,7 +113,9 @@ fn claim_device_poll_rejects_unknown_and_social() {
 #[test]
 fn lease_drop_releases_in_flight() {
     let sessions = std::sync::Arc::new(KiroLoginSessions::new());
-    sessions.put("d1".to_string(), device_session(false));
+    sessions
+        .put("d1".to_string(), device_session(false))
+        .unwrap();
 
     // 模拟 handler future 被 drop：租约不经 terminate 直接丢弃
     {
@@ -114,7 +130,9 @@ fn lease_drop_releases_in_flight() {
 #[test]
 fn lease_terminate_removes_session() {
     let sessions = std::sync::Arc::new(KiroLoginSessions::new());
-    sessions.put("d1".to_string(), device_session(false));
+    sessions
+        .put("d1".to_string(), device_session(false))
+        .unwrap();
 
     let lease = sessions.claim_device_poll("d1").unwrap().unwrap();
     lease.terminate();
@@ -124,7 +142,9 @@ fn lease_terminate_removes_session() {
 #[test]
 fn release_does_not_remove_session() {
     let sessions = std::sync::Arc::new(KiroLoginSessions::new());
-    sessions.put("d1".to_string(), device_session(false));
+    sessions
+        .put("d1".to_string(), device_session(false))
+        .unwrap();
 
     {
         let _lease = sessions.claim_device_poll("d1").unwrap();
@@ -148,4 +168,60 @@ fn debug_redacts_sensitive_fields() {
         !social.contains("verifier\""),
         "verifier 不应出现在 Debug: {social}"
     );
+}
+
+#[test]
+fn capacity_eviction_skips_polling_sessions() {
+    use super::super::session::MAX_LOGIN_SESSIONS;
+    let sessions = std::sync::Arc::new(KiroLoginSessions::new());
+    // The leased session expires first. Among eligible sessions, "1" expires first.
+    let deadline = expires_after(Duration::from_secs(60));
+    let mut leased = device_session(false);
+    if let PendingLogin::Device { expires_at, .. } = &mut leased {
+        *expires_at = deadline;
+    }
+    sessions.put("leased".into(), leased).unwrap();
+    let lease = sessions.claim_device_poll("leased").unwrap().unwrap();
+    for i in 1..MAX_LOGIN_SESSIONS {
+        let mut pending = social_session("");
+        if let PendingLogin::Social { expires_at, .. } = &mut pending {
+            *expires_at = deadline + Duration::from_secs(i as u64);
+        }
+        sessions.put(i.to_string(), pending).unwrap();
+    }
+    sessions.put("new".into(), social_session("")).unwrap();
+    assert!(sessions.peek("1").is_none());
+    assert!(sessions.peek("new").is_some());
+    assert_eq!(sessions.len(), MAX_LOGIN_SESSIONS);
+    drop(lease);
+    assert!(sessions.claim_device_poll("leased").unwrap().is_some());
+}
+
+#[test]
+fn capacity_rejects_new_session_while_all_polls_are_leased() {
+    use super::super::session::MAX_LOGIN_SESSIONS;
+    let sessions = std::sync::Arc::new(KiroLoginSessions::new());
+    let mut leases = Vec::new();
+    for i in 0..MAX_LOGIN_SESSIONS {
+        let key = i.to_string();
+        sessions.put(key.clone(), device_session(false)).unwrap();
+        leases.push(sessions.claim_device_poll(&key).unwrap().unwrap());
+    }
+    let error = sessions.put("new".into(), social_session("")).unwrap_err();
+    assert!(matches!(error, KiroLoginError::CapacityReached));
+    assert_eq!(
+        error.status_code(),
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(sessions.len(), MAX_LOGIN_SESSIONS);
+    assert!(sessions.peek("new").is_none());
+    drop(leases);
+    for i in 0..MAX_LOGIN_SESSIONS {
+        assert!(
+            sessions
+                .claim_device_poll(&i.to_string())
+                .unwrap()
+                .is_some()
+        );
+    }
 }

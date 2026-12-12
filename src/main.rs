@@ -8,11 +8,14 @@ mod anthropic;
 mod cache;
 mod common;
 mod http_client;
+mod http_server;
 mod kiro;
 mod log_capture;
 mod logging;
 mod model;
 mod openai;
+#[cfg(test)]
+mod perf_bench;
 pub mod token;
 mod user;
 mod user_ui;
@@ -199,12 +202,14 @@ async fn main() {
     }
 
     // 创建 MultiTokenManager 和 KiroProvider
-    let token_manager = MultiTokenManager::new(
+    let config_lock = Arc::new(parking_lot::Mutex::new(()));
+    let token_manager = MultiTokenManager::new_with_config_lock(
         config.clone(),
         credentials_list,
         proxy_config.clone(),
         Some(credentials_path.into()),
         is_multiple_format,
+        config_lock.clone(),
     )
     .unwrap_or_else(|e| {
         tracing::error!("创建 Token 管理器失败: {}", e);
@@ -222,6 +227,7 @@ async fn main() {
                     config.max_rpm_per_credential,
                     n
                 );
+                let _guard = config_lock.lock();
                 if let Err(e) = admin::remove_legacy_max_rpm_key(std::path::Path::new(&config_path))
                 {
                     tracing::error!(
@@ -240,7 +246,8 @@ async fn main() {
         "账号保活已开启：距上次刷新超过 {} 小时的闲置账号将被定期刷新",
         kiro::token_manager::keep_alive_hours()
     );
-    token_manager.spawn_keep_alive();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut keep_alive_task = token_manager.spawn_keep_alive(shutdown_rx.clone());
 
     // 创建 RPM 追踪器
     let rpm_tracker = Arc::new(model::rpm::RpmTracker::new());
@@ -338,13 +345,15 @@ async fn main() {
         .with_forward_suggestion_mode(config.forward_suggestion_mode)
         .with_forward_suggestion_mode_arc(suggestion_mode.clone())
         .with_fingerprint_tracker(fingerprint_tracker.clone());
+    let mut cache_maintenance = None;
+    let mut breakpoint_cache_handle: Option<Arc<cache::breakpoint::BreakpointCache>> = None;
     if config.prompt_cache_accounting {
         let snapshot = throttle_data_dir.join("prompt_cache.json");
         let cache = Arc::new(cache::breakpoint::BreakpointCache::new(
             config.prompt_cache_min_tokens,
             Some(snapshot.clone()),
         ));
-        cache.start_maintenance();
+        cache_maintenance = Some(cache.start_maintenance(shutdown_rx.clone()));
         tracing::info!(
             "Prompt cache 断点记账已启用 (min_tokens={}, 已恢复 {} 条, 快照 {:?})",
             if config.prompt_cache_min_tokens > 0 {
@@ -355,6 +364,7 @@ async fn main() {
             cache.len(),
             snapshot
         );
+        breakpoint_cache_handle = Some(cache.clone());
         anthropic_app_state = anthropic_app_state.with_breakpoint_cache(cache);
     }
     if config.forward_suggestion_mode {
@@ -392,7 +402,9 @@ async fn main() {
                 .with_throttle_log_store(throttle_log_store.clone());
             let admin_psw_shared = Arc::new(parking_lot::RwLock::new(admin_key.clone()));
             let mut admin_state = admin::AdminState::new(admin_psw_shared, admin_service)
+                .with_shutdown(shutdown_rx.clone())
                 .with_rpm_tracker(rpm_tracker.clone())
+                .with_config_lock(config_lock.clone())
                 .with_config_path(std::path::PathBuf::from(&config_path))
                 .with_geo_resolver(geo_resolver.clone());
             if let Some(ref manager) = api_key_manager {
@@ -479,10 +491,94 @@ async fn main() {
         );
         std::process::exit(1);
     });
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .await
-    .unwrap();
+    http_server::serve(listener, app, shutdown_tx, shutdown_signal()).await;
+    let mut success = true;
+    // An IdC add may need profile discovery after the rotation, before committing.
+    let (keep_alive, refreshes) = tokio::join!(
+        tokio::time::timeout(std::time::Duration::from_secs(65), &mut keep_alive_task),
+        token_manager.wait_inflight_refreshes(std::time::Duration::from_secs(125)),
+    );
+    match keep_alive {
+        Ok(Ok(())) => tracing::info!("账号保活任务已停止"),
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "账号保活任务异常退出");
+            success = false;
+        }
+        Err(_) => {
+            tracing::error!("等待账号保活超时，停止保活调度");
+            keep_alive_task.abort();
+            let _ = keep_alive_task.await;
+            success = false;
+        }
+    }
+    if let Err(e) = refreshes {
+        tracing::error!(error = %e, "令牌刷新未能全部完成");
+        success = false;
+    }
+    if let Some(task) = cache_maintenance
+        && let Err(e) = task.await
+    {
+        tracing::error!(error = %e, "断点缓存维护任务异常退出");
+        success = false;
+    }
+    success &= report_flush(
+        "账号凭据",
+        token_manager.flush_pending_credentials().map(|_| ()),
+    );
+    success &= report_flush("账号统计", token_manager.save_stats().map(|_| ()));
+    if let Some(tracker) = usage_tracker {
+        success &= report_flush("API Key 用量", tracker.flush().await);
+    }
+    success &= report_flush("限流日志", throttle_log_store.flush().await);
+    success &= report_flush("失败日志", failure_log_store.flush().await);
+    if let Some(cache) = breakpoint_cache_handle {
+        success &= report_flush("断点缓存", cache.save_snapshot());
+    }
+    if !success {
+        std::process::exit(1);
+    }
+}
+
+fn report_flush(store: &str, result: anyhow::Result<()>) -> bool {
+    match result {
+        Ok(()) => {
+            tracing::info!(store, "最终持久化检查完成");
+            true
+        }
+        Err(e) => {
+            tracing::error!(store, error = %e, "最终持久化失败");
+            false
+        }
+    }
+}
+
+/// 监听 SIGINT（Ctrl+C）与 Unix SIGTERM（docker stop / systemd stop）触发优雅停机
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(e) = tokio::signal::ctrl_c().await {
+            tracing::warn!("注册 SIGINT 信号监听失败: {}", e);
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(e) => {
+                tracing::warn!("注册 SIGTERM 信号监听失败: {}", e);
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => tracing::info!("收到 SIGINT，启动优雅停机..."),
+        _ = terminate => tracing::info!("收到 SIGTERM，启动优雅停机..."),
+    }
 }

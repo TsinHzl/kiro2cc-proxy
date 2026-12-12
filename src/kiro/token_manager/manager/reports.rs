@@ -1,11 +1,11 @@
 //! 凭据状态上报：限流（throttled）、成功（success）等运行时状态回报与轮转联动。
+use super::super::PermanentSelectionError;
 use super::super::entry::{CredentialEntry, DisabledReason};
 use super::super::types::{
     MAX_FAILURES_PER_CREDENTIAL, MultiTokenManager, QUOTA_EXHAUSTED_ALL_MARKER,
 };
 
 use chrono::{Datelike, Utc};
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 impl MultiTokenManager {
@@ -19,7 +19,7 @@ impl MultiTokenManager {
             tracing::debug!("账号 #{} 被限流（累计 {} 次）", id, entry.throttle_count);
         }
         // throttle_count 在下次 success/failure 时随 debounce 一起落盘
-        self.stats_dirty.store(true, Ordering::Relaxed);
+        self.mark_stats_changed();
     }
 
     /// 报告指定账号被限流并增加轮转偏移量
@@ -122,7 +122,7 @@ impl MultiTokenManager {
         let (result, just_disabled) = result;
         if just_disabled {
             // 禁用原因是关键状态，跳过防抖立即落盘
-            self.save_stats();
+            self.save_changed_stats();
         } else {
             self.save_stats_debounced();
         }
@@ -158,7 +158,7 @@ impl MultiTokenManager {
             entries.iter().any(|e| !e.disabled)
         };
         // 禁用原因是关键状态，跳过防抖立即落盘
-        self.save_stats();
+        self.save_changed_stats();
         result
     }
 
@@ -207,7 +207,7 @@ impl MultiTokenManager {
         };
         let (result, just_disabled) = result;
         if just_disabled {
-            self.save_stats();
+            self.save_changed_stats();
         } else {
             self.save_stats_debounced();
         }
@@ -265,7 +265,7 @@ impl MultiTokenManager {
             }
         };
         // 禁用原因是关键状态，跳过 30s 防抖立即落盘，避免进程重启丢失
-        self.save_stats();
+        self.save_changed_stats();
         result
     }
 
@@ -322,7 +322,7 @@ impl MultiTokenManager {
             }
         };
         // 禁用原因是关键状态，跳过 30s 防抖立即落盘，避免进程重启丢失
-        self.save_stats();
+        self.save_changed_stats();
         result
     }
 
@@ -379,12 +379,16 @@ impl MultiTokenManager {
             if let Err(e) = self.persist_credentials() {
                 tracing::warn!("恢复额度受限账号后持久化失败: {}", e);
             }
-            self.save_stats();
+            self.save_changed_stats();
         }
         recovered.len()
     }
 
-    /// 生成"无可用账号"的诊断文案
+    pub(crate) fn describe_unavailable(&self, model: Option<&str>, scope_ids: &[u64]) -> String {
+        self.selection_error(model, scope_ids).to_string()
+    }
+
+    /// 生成"无可用账号"的诊断，并标识同一请求是否应停止重试
     ///
     /// 直接读取 disabled_reason 而非仅 disabled，避免额度耗尽/连续失败/手动禁用
     /// 三种完全不同的原因在错误消息中塌缩成同一句"均已禁用"。
@@ -394,7 +398,7 @@ impl MultiTokenManager {
     /// （如非付费订阅账号请求 opus）的账号本就不会被纳入候选，必须先排除，
     /// 否则"该模型专属账号全部额度耗尽、其余模型账号健康"时 quota 计数会被
     /// 无关账号稀释，导致 `QUOTA_EXHAUSTED_ALL_MARKER` 永远不会触发。
-    pub(crate) fn describe_unavailable(&self, model: Option<&str>, scope_ids: &[u64]) -> String {
+    pub(crate) fn selection_error(&self, model: Option<&str>, scope_ids: &[u64]) -> anyhow::Error {
         let entries = self.entries.lock();
         let bound: Vec<&CredentialEntry> = entries
             .iter()
@@ -415,11 +419,12 @@ impl MultiTokenManager {
         let total = in_scope.len();
 
         if total == 0 {
-            return format!(
+            return PermanentSelectionError(format!(
                 "{}中没有支持该模型的账号（共 {} 个）",
                 scope_label,
                 bound.len()
-            );
+            ))
+            .into();
         }
 
         let quota = in_scope
@@ -438,6 +443,10 @@ impl MultiTokenManager {
             .iter()
             .filter(|e| e.disabled_reason == Some(DisabledReason::ProfileArnMissing))
             .count();
+        let revoked = in_scope
+            .iter()
+            .filter(|e| e.disabled_reason == Some(DisabledReason::InvalidRefreshToken))
+            .count();
         let manual = in_scope
             .iter()
             .filter(|e| e.disabled_reason == Some(DisabledReason::Manual))
@@ -445,28 +454,31 @@ impl MultiTokenManager {
 
         // 全部因额度耗尽或触达保留底线而不可用：附带机器可识别标记，供上层映射为 402
         if quota == total {
-            return format!(
+            return PermanentSelectionError(format!(
                 "{}{}（共 {} 个）[{}]",
                 scope_label,
                 DisabledReason::QuotaExceeded.describe(),
                 total,
                 QUOTA_EXHAUSTED_ALL_MARKER
-            );
+            ))
+            .into();
         }
         if reserve_limited == total {
-            return format!(
+            return PermanentSelectionError(format!(
                 "{}{}（共 {} 个）[{}]",
                 scope_label,
                 DisabledReason::QuotaLimitReached.describe(),
                 total,
                 QUOTA_EXHAUSTED_ALL_MARKER
-            );
+            ))
+            .into();
         }
         if quota + reserve_limited == total {
-            return format!(
+            return PermanentSelectionError(format!(
                 "{}均不可用（共 {} 个：{} 个额度用尽，{} 个已达保留额度下限）[{}]",
                 scope_label, total, quota, reserve_limited, QUOTA_EXHAUSTED_ALL_MARKER
-            );
+            ))
+            .into();
         }
 
         let mut parts = Vec::new();
@@ -485,8 +497,12 @@ impl MultiTokenManager {
         if manual > 0 {
             parts.push(format!("{} 个手动禁用", manual));
         }
-        let others =
-            total.saturating_sub(quota + reserve_limited + failures + profile_arn_missing + manual);
+        if revoked > 0 {
+            parts.push(format!("{} 个 refreshToken 已被撤销", revoked));
+        }
+        let others = total.saturating_sub(
+            quota + reserve_limited + failures + profile_arn_missing + manual + revoked,
+        );
         if others > 0 {
             parts.push(format!("{} 个无有效 Token", others));
         }
@@ -494,7 +510,7 @@ impl MultiTokenManager {
             parts.push(format!("{} 个不支持该模型", model_mismatch));
         }
 
-        if parts.is_empty() {
+        let message = if parts.is_empty() {
             format!("{}均不可用（共 {} 个）", scope_label, total)
         } else {
             format!(
@@ -503,6 +519,11 @@ impl MultiTokenManager {
                 total,
                 parts.join("，")
             )
+        };
+        if others == 0 && failures == 0 {
+            PermanentSelectionError(message).into()
+        } else {
+            anyhow::Error::msg(message)
         }
     }
 }

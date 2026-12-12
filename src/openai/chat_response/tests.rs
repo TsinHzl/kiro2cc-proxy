@@ -577,3 +577,131 @@ fn unknown_event_and_unknown_delta_are_skipped() {
     // 只剩 role + finish + DONE
     assert_eq!(frames.len(), 3);
 }
+
+#[test]
+fn zero_arg_tool_call_stream_emits_empty_json_object_arguments() {
+    let frames = run_stream(
+        &[
+            ("message_start", json!({})),
+            (
+                "content_block_start",
+                json!({"index": 0, "content_block": {"type": "tool_use", "id": "call_zero", "name": "ping", "input": {}}}),
+            ),
+            ("content_block_stop", json!({"index": 0})),
+            (
+                "message_delta",
+                json!({"delta": {"stop_reason": "tool_use"}}),
+            ),
+            ("message_stop", json!({})),
+        ],
+        false,
+    );
+    let mut concatenated = String::new();
+    for f in &frames {
+        if let Some(v) = parse_frame(f)
+            && let Some(arg) =
+                v["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"].as_str()
+        {
+            concatenated.push_str(arg);
+        }
+    }
+    assert_eq!(
+        concatenated, "{}",
+        "无参工具必须补发合法空 JSON 对象，避免客户端 JSON.parse 失败"
+    );
+}
+
+#[test]
+fn stream_merges_message_start_and_message_delta_usage() {
+    let frames = run_stream(
+        &[
+            (
+                "message_start",
+                json!({"message": {"usage": {"input_tokens": 120, "cache_read_input_tokens": 80}}}),
+            ),
+            ("content_block_delta", text_delta(0, "ok")),
+            (
+                "message_delta",
+                json!({"delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 15}}),
+            ),
+            ("message_stop", json!({})),
+        ],
+        true,
+    );
+    let usage_frame = parse_frame(&frames[frames.len() - 2]).unwrap();
+    assert_eq!(usage_frame["usage"]["prompt_tokens"], 200);
+    assert_eq!(usage_frame["usage"]["completion_tokens"], 15);
+    assert_eq!(usage_frame["usage"]["total_tokens"], 215);
+    assert_eq!(
+        usage_frame["usage"]["prompt_tokens_details"]["cached_tokens"],
+        80
+    );
+}
+
+#[test]
+fn unfinished_tool_eof_is_an_error_without_synthesized_arguments() {
+    let mut converter = ChatStreamConverter::new("model", false);
+    converter.on_event(
+        "content_block_start",
+        &json!({"index": 3, "content_block": {
+            "type":"tool_use", "id":"a","name":"ping"
+        }}),
+    );
+    converter.on_event(
+        "message_delta",
+        &json!({"delta":{"stop_reason":"tool_use"}}),
+    );
+    let frames = converter.finish();
+    assert!(parse_frame(&frames[0]).unwrap()["error"].is_object());
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[1], "data: [DONE]\n\n");
+    assert!(
+        converter
+            .on_event("content_block_stop", &json!({"index":3}))
+            .is_empty()
+    );
+}
+
+#[test]
+fn explicit_error_ignores_late_tool_stop() {
+    let mut converter = ChatStreamConverter::new("model", false);
+    converter.on_event(
+        "content_block_start",
+        &json!({"index":1, "content_block":{
+            "type":"tool_use","id":"a","name":"ping"
+        }}),
+    );
+    converter.on_event("error", &json!({"error":{"type":"overloaded_error"}}));
+    assert!(
+        converter
+            .on_event("content_block_stop", &json!({"index":1}))
+            .is_empty()
+    );
+}
+
+#[test]
+fn reused_tool_slot_drops_orphans_and_assigns_fresh_indexes() {
+    let mut converter = ChatStreamConverter::new("model", false);
+    let start = |id: &str, name: &str| {
+        json!({"index":0, "content_block": {
+            "type":"tool_use", "id":id, "name":name
+        }})
+    };
+    converter.on_event("content_block_start", &start("a", "one"));
+    let second = converter.on_event("content_block_start", &start("b", "two"));
+    let delta = json!({"index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}});
+    let args = converter.on_event("content_block_delta", &delta);
+    let call = |frames: &[String]| {
+        parse_frame(&frames[0]).unwrap()["choices"][0]["delta"]["tool_calls"][0].clone()
+    };
+    assert_eq!(call(&second)["id"], "b");
+    assert_eq!(call(&second)["index"], 1);
+    assert_eq!(call(&args)["index"], 1);
+    converter.on_event("content_block_start", &start("c", ""));
+    assert!(converter.on_event("content_block_delta", &delta).is_empty());
+    assert!(
+        converter
+            .on_event("content_block_stop", &json!({"index":0}))
+            .is_empty()
+    );
+}

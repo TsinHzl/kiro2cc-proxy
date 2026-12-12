@@ -27,8 +27,12 @@ pub fn csv_attachment(filename: &str, body: String) -> Response {
         HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
             .unwrap_or_else(|_| HeaderValue::from_static("attachment")),
     );
-    // 内容含用户用量数据，禁止中间层缓存
+    // 内容含用户用量数据，禁止中间层缓存与 MIME 嗅探
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     (headers, body).into_response()
 }
 

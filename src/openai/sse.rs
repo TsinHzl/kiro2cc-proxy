@@ -43,6 +43,10 @@ pub(crate) struct SseParser {
     buf: Vec<u8>,
     /// 已发生的缓冲区溢出次数，用于让重复溢出仍可被追踪，而非发生一次后永久静默
     overflow_count: u64,
+    /// 上个半帧超限，直到其空行边界之前均不得解析。
+    discarding: bool,
+    /// 本次/近期 push 是否遇到过 ping 保活帧（供 OpenAI SSE 层透传 `: keep-alive\n\n` 防止反代断连）
+    saw_ping: bool,
 }
 
 impl SseParser {
@@ -50,65 +54,121 @@ impl SseParser {
         Self::default()
     }
 
+    /// 消费并返回自上次调用以来是否观察到 ping 保活帧
+    pub(crate) fn take_ping_seen(&mut self) -> bool {
+        std::mem::replace(&mut self.saw_ping, false)
+    }
+
     /// 喂入一段字节，返回本次可完整解析出的所有事件（可能为空）
+    ///
+    /// 采用单遍游标扫描（O(N)）：
+    /// - 当残余缓冲为空时直接在 `chunk` 切片上零拷贝解析，仅把末尾未完半帧拷入 `self.buf`；
+    /// - 当残余缓冲非空时整体 `extend_from_slice` 后用游标前进，循环末尾最多 `drain` 一次，
+    ///   消除每帧一次双遍扫描 + `to_vec()` + `drain()` 的 O(K*N) 开销。
     pub(crate) fn push(&mut self, chunk: &[u8]) -> Vec<SseItem> {
-        self.buf.extend_from_slice(chunk);
         let mut items = Vec::new();
-        while let Some((block, consumed)) = next_block(&self.buf) {
-            let block = block.to_vec();
-            self.buf.drain(..consumed);
-            if let Some(item) = parse_block(&block) {
-                items.push(item);
+        // 上次 push 已经扫描完整个 buf，只有末尾至多 3 字节可能与新数据拼成分隔符。
+        let mut scan = self.buf.len().saturating_sub(3);
+        let mut consumed = 0;
+        let borrowed_chunk = self.buf.is_empty();
+        let input = if borrowed_chunk {
+            chunk
+        } else {
+            self.buf.extend_from_slice(chunk);
+            &self.buf[..]
+        };
+
+        while let Some((end, next)) = find_frame_boundary(&input[scan..]) {
+            let block = &input[consumed..scan + end];
+            if !self.discarding {
+                match parse_block(block) {
+                    ParsedBlock::Item(item) => items.push(item),
+                    ParsedBlock::Ping => self.saw_ping = true,
+                    ParsedBlock::Ignore => {}
+                }
             }
+            self.discarding = false;
+            consumed = scan + next;
+            scan = consumed;
         }
-        // 走到这里 buf 里已不含帧边界（否则循环不会退出），剩下的是等待续传的半帧。
-        // 半帧超限说明上游未按协议分帧，丢弃残余以防无界增长；后续恢复正常分帧仍能继续解析。
-        if self.buf.len() > MAX_BUFFERED_BYTES {
+
+        let tail = &input[consumed..];
+        if !self.discarding && tail.len() > MAX_BUFFERED_BYTES {
+            self.discarding = true;
             self.overflow_count += 1;
-            // 按 10 的幂次限流：第 1/10/100/1000... 次才打日志，避免持续吐脏数据的
-            // 长连接以「每攒够 8MB 一次」的频率无限刷屏，同时仍能追踪到重复溢出
             if is_power_of_ten(self.overflow_count) {
                 tracing::error!(
-                    buffered = self.buf.len(),
+                    buffered = tail.len(),
                     limit = MAX_BUFFERED_BYTES,
                     overflow_count = self.overflow_count,
-                    "SSE 缓冲区超限且未见帧边界，已丢弃残余数据"
+                    "SSE 缓冲区超限，跳过该帧直到下一个边界"
                 );
             }
+        }
+
+        if self.discarding {
+            // 保留可能跨 push 的 LF/CRLF 分隔符前缀。
+            let suffix = [b"\r\n\r".as_slice(), b"\r\n", b"\r", b"\n"]
+                .into_iter()
+                .find(|prefix| tail.ends_with(prefix))
+                .unwrap_or_default();
             self.buf.clear();
+            self.buf.extend_from_slice(suffix);
+        } else if borrowed_chunk {
+            self.buf.extend_from_slice(&chunk[consumed..]);
+        } else if consumed > 0 {
+            self.buf.drain(..consumed);
         }
         items
     }
 
     /// 流结束时调用：把缓冲区里没有尾随空行的残余内容当作最后一帧处理
     pub(crate) fn finish(&mut self) -> Vec<SseItem> {
-        if self.buf.is_empty() {
+        let block = std::mem::take(&mut self.buf);
+        if std::mem::take(&mut self.discarding) || block.is_empty() {
             return Vec::new();
         }
-        let block = std::mem::take(&mut self.buf);
-        parse_block(&block).into_iter().collect()
+        match parse_block(&block) {
+            ParsedBlock::Item(item) => vec![item],
+            ParsedBlock::Ping => {
+                self.saw_ping = true;
+                Vec::new()
+            }
+            ParsedBlock::Ignore => Vec::new(),
+        }
     }
 }
 
-/// 在缓冲区中定位下一个完整帧，返回 (帧内容, 应消费的字节数)
-///
-/// 帧边界同时接受 `\n\n` 与 `\r\n\r\n`；消费长度包含边界本身。
-fn next_block(buf: &[u8]) -> Option<(&[u8], usize)> {
-    // 优先找 \n\n（现有实现的输出格式），再兼容 \r\n\r\n
-    let lf = find(buf, b"\n\n");
-    let crlf = find(buf, b"\r\n\r\n");
-    match (lf, crlf) {
-        (Some(i), Some(j)) if j < i => Some((&buf[..j], j + 4)),
-        (Some(i), _) => Some((&buf[..i], i + 2)),
-        (None, Some(j)) => Some((&buf[..j], j + 4)),
-        (None, None) => None,
+/// 单遍定位下一个帧边界（`\n\n` 或 `\r\n\r\n`），遇首个命中立即返回 `(block_end, consumed)`
+#[inline]
+fn find_frame_boundary(buf: &[u8]) -> Option<(usize, usize)> {
+    let len = buf.len();
+    let mut pos = 0usize;
+    while pos < len {
+        let rel = buf[pos..].iter().position(|&b| b == b'\n')?;
+        let i = pos + rel;
+        // 命中 `\n\n`
+        if i + 1 < len && buf[i + 1] == b'\n' {
+            return Some((i, i + 2));
+        }
+        // 命中 `\r\n\r\n`（当前 `\n` 位于索引 i，前一个为 `\r`，后两个为 `\r\n`）
+        if i >= 1
+            && buf[i - 1] == b'\r'
+            && i + 2 < len
+            && buf[i + 1] == b'\r'
+            && buf[i + 2] == b'\n'
+        {
+            return Some((i - 1, i + 3));
+        }
+        pos = i + 1;
     }
+    None
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+enum ParsedBlock {
+    Item(SseItem),
+    Ping,
+    Ignore,
 }
 
 /// 判断 n 是否为 10 的幂（1, 10, 100, 1000...），用于溢出日志限流
@@ -123,19 +183,20 @@ fn is_power_of_ten(n: u64) -> bool {
     n == 1
 }
 
-/// 解析单帧文本为 [`SseItem`]；返回 `None` 表示该帧应被丢弃
-fn parse_block(block: &[u8]) -> Option<SseItem> {
+/// 解析单帧文本为 [`ParsedBlock`]（单 `data:` 行零额外堆分配）
+fn parse_block(block: &[u8]) -> ParsedBlock {
     let text = match std::str::from_utf8(block) {
         Ok(t) => t,
         Err(e) => {
             tracing::warn!(error = %e, "SSE 帧不是合法 UTF-8，已跳过");
-            return None;
+            return ParsedBlock::Ignore;
         }
     };
 
-    let mut event_name = String::new();
-    // data 可以跨多行，按 SSE 规范用 \n 拼接
-    let mut data_lines: Vec<&str> = Vec::new();
+    let mut event_name: &str = "";
+    // 绝大多数 SSE 帧只有一行 data:，优先借用切片，遇到第二行才拼 String
+    let mut first_data: Option<&str> = None;
+    let mut multi_data: Option<String> = None;
 
     for line in text.lines() {
         let line = line.trim_end_matches('\r');
@@ -144,49 +205,70 @@ fn parse_block(block: &[u8]) -> Option<SseItem> {
             continue;
         }
         if let Some(rest) = line.strip_prefix("event:") {
-            event_name = rest.trim().to_string();
+            event_name = rest.trim();
         } else if let Some(rest) = line.strip_prefix("data:") {
-            data_lines.push(rest.strip_prefix(' ').unwrap_or(rest));
+            let payload = rest.strip_prefix(' ').unwrap_or(rest);
+            if let Some(ref mut buf) = multi_data {
+                buf.push('\n');
+                buf.push_str(payload);
+            } else if let Some(first) = first_data {
+                let mut buf = String::with_capacity(first.len() + 1 + payload.len());
+                buf.push_str(first);
+                buf.push('\n');
+                buf.push_str(payload);
+                multi_data = Some(buf);
+            } else {
+                first_data = Some(payload);
+            }
         }
         // id: / retry: 等其他字段当前链路不产生，忽略
     }
 
-    if SILENT_EVENTS.contains(&event_name.as_str()) {
-        // ping 等保活帧：静默丢弃，不记录日志
-        return None;
+    if SILENT_EVENTS.contains(&event_name) {
+        // ping 等保活帧：静默标记并丢弃，不记录日志
+        return if event_name == "ping" {
+            ParsedBlock::Ping
+        } else {
+            ParsedBlock::Ignore
+        };
     }
 
-    if data_lines.is_empty() {
-        if !event_name.is_empty() {
-            tracing::warn!(event = %event_name, "SSE 帧缺少 data 字段，已跳过");
+    let data_text: &str = match (&multi_data, first_data) {
+        (Some(s), _) => s.as_str(),
+        (None, Some(s)) => s,
+        (None, None) => {
+            if !event_name.is_empty() {
+                tracing::warn!(event = %event_name, "SSE 帧缺少 data 字段，已跳过");
+            }
+            return ParsedBlock::Ignore;
         }
-        return None;
-    }
+    };
 
-    let data_text = data_lines.join("\n");
     if data_text.trim() == "[DONE]" {
-        return Some(SseItem::Done);
+        return ParsedBlock::Item(SseItem::Done);
     }
 
-    match serde_json::from_str::<Value>(&data_text) {
+    match serde_json::from_str::<Value>(data_text) {
         Ok(data) => {
             // 无 event: 行时回退用 data.type 作为事件名（Anthropic 的 data 一律带 type）
-            let name = if event_name.is_empty() {
-                data.get("type")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string()
+            let name_str: &str = if event_name.is_empty() {
+                data.get("type").and_then(Value::as_str).unwrap_or_default()
             } else {
                 event_name
             };
-            if SILENT_EVENTS.contains(&name.as_str()) {
-                return None;
+            if SILENT_EVENTS.contains(&name_str) {
+                return if name_str == "ping" {
+                    ParsedBlock::Ping
+                } else {
+                    ParsedBlock::Ignore
+                };
             }
-            Some(SseItem::Event { name, data })
+            let name = name_str.to_string();
+            ParsedBlock::Item(SseItem::Event { name, data })
         }
         Err(e) => {
             tracing::warn!(event = %event_name, error = %e, "SSE data 不是合法 JSON，已跳过");
-            None
+            ParsedBlock::Ignore
         }
     }
 }
@@ -246,6 +328,36 @@ mod tests {
         assert!(p.push(&full[..cut]).is_empty());
         let items = p.push(&full[cut..]);
         assert_eq!(items, vec![ev("x", json!({"t":"你好"}))]);
+    }
+
+    #[test]
+    fn mixed_frames_and_ping_survive_every_cut() {
+        let input =
+            "event: a\ndata: \"你好\"\n\nevent: ping\r\ndata: {}\r\n\r\nevent: b\ndata: 2\n\n"
+                .as_bytes();
+        let expected = vec![ev("a", json!("你好")), ev("b", json!(2))];
+        let mut p = SseParser::new();
+        let items: Vec<_> = input.chunks(1).flat_map(|c| p.push(c)).collect();
+        assert_eq!(items, expected);
+        assert!(p.take_ping_seen());
+        for cut in 0..=input.len() {
+            let mut p = SseParser::new();
+            let mut items = p.push(&input[..cut]);
+            items.extend(p.push(&input[cut..]));
+            assert_eq!(items, expected, "cut={cut}");
+            assert!(p.take_ping_seen());
+        }
+    }
+
+    #[test]
+    fn oversized_partial_frame_resumes_only_after_actual_boundary() {
+        let mut p = SseParser::new();
+        assert!(p.push(&vec![b'x'; MAX_BUFFERED_BYTES + 1]).is_empty());
+        assert!(p.push(b"event: fake\ndata: 1\r\n\r").is_empty());
+        assert_eq!(
+            p.push(b"\nevent: real\ndata: 2\n\n"),
+            vec![ev("real", json!(2))]
+        );
     }
 
     #[test]
@@ -329,7 +441,7 @@ mod tests {
             );
         }
         // 丢弃残余后仍能解析后续正常分帧的数据
-        let items = p.push(b"\nevent: a\ndata: {\"type\":\"a\"}\n\n");
+        let items = p.push(b"\n\nevent: a\ndata: {\"type\":\"a\"}\n\n");
         assert_eq!(items, vec![ev("a", json!({"type":"a"}))]);
     }
 

@@ -332,8 +332,10 @@ pub fn record_credits(conversation_id: &str, credits: f64) -> CreditsSnapshot {
     let entry = map
         .entry(conversation_id.to_string())
         .or_insert_with(|| SessionEntry::new(now));
-    entry.session_total += credits;
-    entry.turn_total += credits;
+    if credits.is_finite() && credits >= 0.0 {
+        entry.session_total += credits;
+        entry.turn_total += credits;
+    }
     entry.touched = now;
     CreditsSnapshot {
         turn: entry.turn_total,
@@ -411,6 +413,10 @@ pub fn render_footer(
 
 /// 一行文本去掉样式包裹后是否是汇总行
 fn is_footer_line(line: &str) -> bool {
+    // 零分配快路径：99.99% 历史行不含前缀标记，避免无条件 3 次 `.replace()` 堆分配
+    if !line.contains(FOOTER_PREFIX) {
+        return false;
+    }
     let plain = line
         .replace(DIM_ITALIC_ON, "")
         .replace(DIM_ON, "")

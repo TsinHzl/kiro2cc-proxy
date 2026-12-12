@@ -20,12 +20,13 @@ impl StreamContext {
             "[native-thinking] received reasoningContentEvent"
         );
         // 计费口径：缓冲全文，收尾 BPE 一次编码（见 output_tokens）
-        self.output_full_text.push_str(&reasoning.text);
         if !self.thinking_enabled || (reasoning.text.is_empty() && reasoning.signature.is_empty()) {
+            self.output_full_text.push_str(&reasoning.text);
             return Vec::new();
         }
 
-        let mut events = Vec::new();
+        let mut events = self.flush_echo_tail();
+        self.output_full_text.push_str(&reasoning.text);
         let index = match self.native_thinking_index {
             Some(index) => index,
             None => {

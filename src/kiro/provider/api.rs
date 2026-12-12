@@ -77,7 +77,6 @@ impl KiroProvider {
         request_body: &str,
         bound_ids: &[u64],
     ) -> anyhow::Result<(reqwest::Response, u64)> {
-        let _permit = self.concurrency_limit.acquire().await?;
         let effective_pool = self.retry_pool_size(bound_ids);
         let max_retries = (effective_pool * MAX_RETRIES_PER_CREDENTIAL).min(MAX_TOTAL_RETRIES);
         let small_pool = effective_pool <= 1;
@@ -101,6 +100,9 @@ impl KiroProvider {
             {
                 Ok(c) => c,
                 Err(e) => {
+                    if e.is::<crate::kiro::token_manager::PermanentSelectionError>() {
+                        return Err(e);
+                    }
                     last_error = Some(e);
                     continue;
                 }
@@ -127,8 +129,8 @@ impl KiroProvider {
                 continue;
             }
 
-            // 获取单账号并发 permit（非 sleep 的 continue/Err 分支依赖 _cred_permit 随作用域结束隐式释放；
-            // 仅进入 sleep 退避的分支需要显式 drop，以便退避等待期间归还槛位）
+            // 获取全局与单账号并发 permit（退避 sleep 前均显式释放，防止占坑导致全站假死）
+            let _permit = self.concurrency_limit.acquire().await?;
             let _cred_permit = self.semaphore_for(ctx.id).acquire_owned().await?;
 
             let url = self.mcp_url_for(&ctx.credentials);
@@ -167,6 +169,7 @@ impl KiroProvider {
                     last_error = Some(e.into());
                     if attempt + 1 < max_retries {
                         drop(_cred_permit);
+                        drop(_permit);
                         sleep(Self::retry_delay(attempt)).await;
                     }
                     continue;
@@ -271,6 +274,7 @@ impl KiroProvider {
                 if attempt + 1 < max_retries {
                     let delay = Self::throttle_delay(attempt);
                     drop(_cred_permit);
+                    drop(_permit);
                     sleep(delay).await;
                 }
                 continue;
@@ -288,6 +292,7 @@ impl KiroProvider {
                 last_error = Some(anyhow::anyhow!("MCP 请求失败: {} {}", status, body));
                 if attempt + 1 < max_retries {
                     drop(_cred_permit);
+                    drop(_permit);
                     sleep(Self::retry_delay(attempt)).await;
                 }
                 continue;
@@ -302,6 +307,7 @@ impl KiroProvider {
             last_error = Some(anyhow::anyhow!("MCP 请求失败: {} {}", status, body));
             if attempt + 1 < max_retries {
                 drop(_cred_permit);
+                drop(_permit);
                 sleep(Self::retry_delay(attempt)).await;
             }
         }

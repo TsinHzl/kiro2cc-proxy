@@ -24,11 +24,18 @@ pub fn extract_api_key_from_headers(headers: &HeaderMap) -> Option<&str> {
         return Some(key);
     }
 
-    // 其次检查 Authorization: Bearer
+    // 其次检查 Authorization: Bearer（RFC 6750/9110 要求认证 scheme 大小写不敏感）
     headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
+        .and_then(|v| {
+            let (scheme, token) = v.split_once(' ')?;
+            if scheme.eq_ignore_ascii_case("bearer") {
+                Some(token)
+            } else {
+                None
+            }
+        })
 }
 
 /// 常量时间字符串比较，防止时序攻击

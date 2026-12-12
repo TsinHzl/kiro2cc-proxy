@@ -280,6 +280,74 @@ mod tests {
         assert!(r.is_err(), "deadline 为 None 时 wait_deadline 不应就绪");
     }
 
+    #[tokio::test]
+    async fn cc_deadline_expires_while_initial_upstream_call_is_pending() {
+        use super::super::super::stream::handle_stream_request;
+        use crate::anthropic::types::ApiProtocol;
+        use crate::kiro::model::credentials::KiroCredentials;
+        use crate::kiro::provider::KiroProvider;
+        use crate::kiro::token_manager::MultiTokenManager;
+        use crate::model::config::Config;
+        use std::sync::Arc;
+
+        let credential = KiroCredentials {
+            access_token: Some("test-token".into()),
+            expires_at: Some((chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339()),
+            ..Default::default()
+        };
+        let manager =
+            MultiTokenManager::new(Config::default(), vec![credential], None, None, false).unwrap();
+        let id = manager.current_id();
+        let provider = Arc::new(KiroProvider::new(Arc::new(manager)));
+
+        // 持有该账号全部并发许可，使首轮 call_api_stream 等待，尚未发起网络请求。
+        let semaphore = provider.semaphore_for(id);
+        let _permit = semaphore
+            .acquire_many(semaphore.available_permits() as u32)
+            .await
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let mut request = std::pin::pin!(handle_stream_request(
+            provider,
+            "{}",
+            "claude-sonnet-4",
+            1,
+            0,
+            false,
+            None,
+            None,
+            Default::default(),
+            vec![id],
+            None,
+            Some(deadline),
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            ApiProtocol::Anthropic,
+        ));
+        assert!(futures::poll!(&mut request).is_pending());
+
+        let response = tokio::time::timeout(Duration::from_secs(2), request)
+            .await
+            .expect("首轮建连应在请求的绝对截止时间结束");
+        assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+        let body: serde_json::Value =
+            serde_json::from_str(&response_body_text(response).await).unwrap();
+        assert_eq!(body["error"]["type"], "overloaded_error");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("deadline")
+        );
+    }
+
     // deadline 已过期时立即就绪，保证撞线后 select! 当轮即可选中该分支。
     #[tokio::test]
     async fn test_wait_deadline_past_instant_resolves_immediately() {

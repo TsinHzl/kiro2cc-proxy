@@ -175,6 +175,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn web_search_flushes_echo_prefix_before_tool_block() {
+        let mut ctx = StreamContext::new_with_thinking("test-model", 1, true);
+        ctx.generate_initial_events();
+        assert!(ctx.process_assistant_response("<").is_empty());
+        let mut bridge = Some(BridgeState::new(Some(1)));
+        let (consumed, events) = bridge_handle_event(
+            &mut ctx,
+            &mut bridge,
+            &tool_use_event("web_search", "tu", r#"{"query":"Q"}"#, true),
+        );
+        assert!(consumed);
+        let prefix = events
+            .iter()
+            .position(|e| e.data["delta"]["text"] == "<")
+            .unwrap();
+        let tool = events
+            .iter()
+            .position(|e| e.data["content_block"]["type"] == "server_tool_use")
+            .unwrap();
+        assert!(prefix < tool);
+        assert_eq!(ctx.output_full_text, r#"<{"query":"Q"}"#);
+        assert_eq!(ctx.visible_full_text, ctx.output_full_text);
+    }
+
+    #[test]
     fn test_bridge_input_fragments_aggregated() {
         // 分片到达（stop=false）→ Collecting 聚合，不透传也不发块；
         // stop=true → 截获完成，发 server_tool_use + web_search_tool_result 可见性块

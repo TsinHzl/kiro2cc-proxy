@@ -55,8 +55,16 @@ pub async fn stream_logs(
 
     // 先订阅，再取快照，避免遗漏订阅后、快照前的新事件
     let rx = log_capture.subscribe();
-    let history = log_capture.snapshot_tail(parse_limit(&params));
-    let history_json = serde_json::to_string(&history).unwrap_or_else(|_| "[]".to_string());
+    let limit = parse_limit(&params);
+    let history_json = match crate::common::blocking_query("logs/stream", move || {
+        let history = log_capture.snapshot_tail(limit);
+        serde_json::to_string(&history).unwrap_or_else(|_| "[]".to_string())
+    })
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return status.into_response(),
+    };
 
     let history_stream = stream::once(async move {
         Ok::<Event, Infallible>(Event::default().event("history").data(history_json))
@@ -72,16 +80,22 @@ pub async fn stream_logs(
                     return Some((Ok(Event::default().event("log").data(json)), rx));
                 }
                 Err(RecvError::Lagged(n)) => {
-                    // 广播通道溢出，跳过丢失的消息继续
-                    tracing::warn!("log SSE stream lagged by {} messages", n);
-                    continue;
+                    // 只通知当前订阅者，避免通知再次进入日志广播。
+                    return Some((Ok(Event::default().event("lagged").data(n.to_string())), rx));
                 }
                 Err(RecvError::Closed) => return None,
             }
         }
     });
 
-    let mut response = Sse::new(history_stream.chain(live_stream))
+    let stop = async move {
+        if let Some(mut rx) = state.shutdown {
+            let _ = rx.wait_for(|stopping| *stopping).await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    let mut response = Sse::new(history_stream.chain(live_stream).take_until(stop))
         .keep_alive(
             KeepAlive::new()
                 .interval(Duration::from_secs(15))
@@ -114,17 +128,33 @@ pub async fn snapshot_logs(
         return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
     }
 
-    let Some(log_capture) = &state.log_capture else {
+    let Some(log_capture) = state.log_capture.clone() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "Log capture not enabled").into_response();
     };
 
-    let snapshot = log_capture.snapshot_tail(parse_limit(&params));
-    let json = serde_json::to_string(&snapshot).unwrap_or_else(|_| "[]".to_string());
+    let limit = parse_limit(&params);
+    let json = match crate::common::blocking_query("logs/snapshot", move || {
+        let snapshot = log_capture.snapshot_tail(limit);
+        serde_json::to_string(&snapshot).unwrap_or_else(|_| "[]".to_string())
+    })
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return status.into_response(),
+    };
 
     let mut resp_headers = axum::http::HeaderMap::new();
     resp_headers.insert(
         header::CONTENT_TYPE,
         axum::http::HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    resp_headers.insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    resp_headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        axum::http::HeaderValue::from_static("nosniff"),
     );
     (resp_headers, json).into_response()
 }
@@ -146,18 +176,28 @@ pub async fn download_logs(
         return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
     }
 
-    let Some(log_capture) = &state.log_capture else {
+    let Some(log_capture) = state.log_capture.clone() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "Log capture not enabled").into_response();
     };
 
-    let snapshot = log_capture.snapshot();
-    let mut content = String::with_capacity(snapshot.len() * 120);
-    for entry in &snapshot {
-        content.push_str(&format!(
-            "{} [{}] {} {}\n",
-            entry.timestamp, entry.level, entry.target, entry.message
-        ));
-    }
+    let content = match crate::common::blocking_query("logs/download", move || {
+        use std::fmt::Write as _;
+        let snapshot = log_capture.snapshot();
+        let mut content = String::with_capacity(snapshot.len() * 120);
+        for entry in &snapshot {
+            let _ = writeln!(
+                content,
+                "{} [{}] {} {}",
+                entry.timestamp, entry.level, entry.target, entry.message
+            );
+        }
+        content
+    })
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return status.into_response(),
+    };
 
     let timestamp = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string();
     let disposition = format!(
@@ -175,6 +215,14 @@ pub async fn download_logs(
         axum::http::HeaderValue::from_str(&disposition)
             .unwrap_or_else(|_| axum::http::HeaderValue::from_static("attachment")),
     );
+    resp_headers.insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    resp_headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        axum::http::HeaderValue::from_static("nosniff"),
+    );
 
     (resp_headers, content).into_response()
 }
@@ -189,4 +237,80 @@ fn check_api_key(
         .or_else(|| params.get("api_key").map(|s| s.as_str()))
         .unwrap_or("");
     auth::constant_time_eq(key, &state.admin_psw.read())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        admin::AdminService, kiro::token_manager::MultiTokenManager, log_capture::LogCapture,
+        model::config::Config,
+    };
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn lagged_client_receives_count_and_resumes_without_logging() {
+        use tracing_subscriber::prelude::*;
+
+        let capture = Arc::new(LogCapture::new(512));
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let state = AdminState::new(
+            Arc::new(parking_lot::RwLock::new("test".into())),
+            AdminService::new(Arc::new(manager)),
+        )
+        .with_log_capture(capture.clone());
+        let params = HashMap::from([("api_key".into(), "test".into())]);
+        let response = stream_logs(State(state), HeaderMap::new(), Query(params)).await;
+        let mut body = response.into_body().into_data_stream();
+        body.next().await.unwrap().unwrap(); // history
+        let subscriber = tracing_subscriber::registry().with(capture.as_layer());
+        let _subscriber = tracing::subscriber::set_default(subscriber);
+        for index in 0..260 {
+            tracing::info!(index, "burst");
+        }
+        let notice = body.next().await.unwrap().unwrap();
+        assert_eq!(
+            std::str::from_utf8(&notice).unwrap(),
+            "event: lagged\ndata: 4\n\n"
+        );
+        assert_eq!(capture.snapshot().len(), 260);
+
+        for _ in 0..256 {
+            let frame = body.next().await.unwrap().unwrap();
+            assert!(
+                std::str::from_utf8(&frame)
+                    .unwrap()
+                    .starts_with("event: log\n")
+            );
+        }
+        tracing::info!("after burst");
+        let frame = body.next().await.unwrap().unwrap();
+        assert!(std::str::from_utf8(&frame).unwrap().contains("after burst"));
+        assert_eq!(capture.snapshot().len(), 261);
+    }
+
+    #[tokio::test]
+    async fn open_log_stream_finishes_on_shutdown() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let (stop, rx) = tokio::sync::watch::channel(false);
+        let state = AdminState::new(
+            Arc::new(parking_lot::RwLock::new("test".into())),
+            AdminService::new(Arc::new(manager)),
+        )
+        .with_log_capture(Arc::new(LogCapture::new(1)))
+        .with_shutdown(rx);
+        let params = HashMap::from([("api_key".into(), "test".into())]);
+        let response = stream_logs(State(state.clone()), HeaderMap::new(), Query(params)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut body = response.into_body().into_data_stream();
+        let history = body.next().await.unwrap().unwrap();
+        assert!(std::str::from_utf8(&history).unwrap().contains("history"));
+        stop.send(true).unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), body.next())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 }

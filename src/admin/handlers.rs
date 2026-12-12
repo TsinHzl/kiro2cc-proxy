@@ -223,11 +223,15 @@ fn json_attachment_response(body: String, filename: &str) -> Response {
     response
 }
 
-/// 将 API Key 脱敏显示（保留前半部分 + ***）
+/// 将管理密码/API Key 脱敏显示（短密文全掩，长密文至多展示首尾各 2 个字符）
 fn mask_key(key: &str) -> String {
-    let visible = key.chars().count() / 2;
-    let masked: String = key.chars().take(visible).collect();
-    format!("{}***", masked)
+    let chars: Vec<char> = key.chars().collect();
+    if chars.len() < 8 {
+        return "***".to_string();
+    }
+    let prefix: String = chars.iter().take(2).collect();
+    let suffix: String = chars.iter().skip(chars.len() - 2).collect();
+    format!("{prefix}***{suffix}")
 }
 
 /// GET /api/admin/config/auth-keys
@@ -258,21 +262,24 @@ pub async fn set_auth_keys(
             .into_response();
     }
 
-    // 更新运行时值
-    if let Some(ref new_admin_psw) = payload.admin_psw {
-        *state.admin_psw.write() = new_admin_psw.clone();
-    }
-
-    // 持久化到 config.json（persist_lock 防止与其他 PUT 并发覆盖）
-    let _guard = state.persist_lock.lock();
-    if let Some(ref config_path) = state.config_path
-        && let Err(e) = persist_auth_keys(config_path, &payload.admin_psw)
-    {
-        tracing::error!("持久化认证密钥失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        let _guard = state.persist_lock.lock();
+        if let Some(config_path) = &state.config_path {
+            persist_auth_keys(config_path, &payload.admin_psw)?;
+        }
+        if let Some(new_password) = payload.admin_psw {
+            *state.admin_psw.write() = new_password;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(anyhow::Error::from)
+    .and_then(|saved| saved);
+    if let Err(error) = result {
+        tracing::error!("持久化认证密钥失败: {}", error);
         return (
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!(error)),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error("保存认证密钥失败")),
         )
             .into_response();
     }
@@ -310,18 +317,18 @@ pub async fn set_suggestion_mode(
     // 热更新在锁内执行：保证「内存顺序与磁盘顺序一致」，避免并发请求出现
     // 内存为后值、磁盘为先值 → 重启后设置回退。
     let _guard = state.persist_lock.lock();
-    flag.store(payload.enabled, std::sync::atomic::Ordering::Relaxed);
     if let Some(ref config_path) = state.config_path
         && let Err(e) = persist_suggestion_mode(config_path, payload.enabled)
     {
         tracing::error!("持久化 Suggestion Mode 开关失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!(error)),
         )
             .into_response();
     }
+    flag.store(payload.enabled, std::sync::atomic::Ordering::Relaxed);
 
     Json(SuccessResponse::new(if payload.enabled {
         "Suggestion Mode 已放行"
@@ -348,18 +355,18 @@ pub async fn set_client_token_passthrough(
     // 持久化到 config.json（重启后保持；persist_lock 防止与其他 PUT 并发覆盖）。
     // 热更新在锁内执行，保证内存与磁盘写入顺序一致（见 set_suggestion_mode 注释）。
     let _guard = state.persist_lock.lock();
-    crate::anthropic::set_client_token_passthrough(payload.enabled);
     if let Some(ref config_path) = state.config_path
         && let Err(e) = persist_client_token_passthrough(config_path, payload.enabled)
     {
         tracing::error!("持久化客户端 token 直通开关失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!(error)),
         )
             .into_response();
     }
+    crate::anthropic::set_client_token_passthrough(payload.enabled);
 
     Json(SuccessResponse::new(if payload.enabled {
         "客户端 token 直通已开启"
@@ -385,18 +392,18 @@ pub async fn set_thinking_as_text(
 ) -> impl IntoResponse {
     // 热更新在锁内执行，保证内存与磁盘写入顺序一致（见 set_suggestion_mode 注释）
     let _guard = state.persist_lock.lock();
-    crate::anthropic::set_thinking_as_text(payload.enabled);
     if let Some(ref config_path) = state.config_path
         && let Err(e) = persist_thinking_as_text(config_path, payload.enabled)
     {
         tracing::error!("持久化思考文本化开关失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!(error)),
         )
             .into_response();
     }
+    crate::anthropic::set_thinking_as_text(payload.enabled);
 
     Json(SuccessResponse::new(if payload.enabled {
         "思考文本化已开启"
@@ -429,18 +436,18 @@ pub async fn set_thinking_collapse(
 ) -> impl IntoResponse {
     // 热更新在锁内执行，保证内存与磁盘写入顺序一致（见 set_suggestion_mode 注释）
     let _guard = state.persist_lock.lock();
-    crate::anthropic::set_thinking_collapse(payload.enabled);
     if let Some(ref config_path) = state.config_path
         && let Err(e) = persist_thinking_collapse(config_path, payload.enabled)
     {
         tracing::error!("持久化思考折叠开关失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!(error)),
         )
             .into_response();
     }
+    crate::anthropic::set_thinking_collapse(payload.enabled);
 
     Json(SuccessResponse::new(if payload.enabled {
         "思考折叠已开启"
@@ -473,18 +480,18 @@ pub async fn set_show_session_credits(
 ) -> impl IntoResponse {
     // 热更新在锁内执行，保证内存与磁盘写入顺序一致（见 set_suggestion_mode 注释）
     let _guard = state.persist_lock.lock();
-    crate::anthropic::set_show_session_credits(payload.enabled);
     if let Some(ref config_path) = state.config_path
         && let Err(e) = persist_show_session_credits(config_path, payload.enabled)
     {
         tracing::error!("持久化会话 credits 汇总行开关失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!(error)),
         )
             .into_response();
     }
+    crate::anthropic::set_show_session_credits(payload.enabled);
 
     Json(SuccessResponse::new(if payload.enabled {
         "会话 credits 汇总行已开启"
@@ -520,18 +527,18 @@ pub async fn set_cli_protocol(
 ) -> impl IntoResponse {
     // 热更新在锁内执行，保证内存与磁盘写入顺序一致（见 set_suggestion_mode 注释）
     let _guard = state.persist_lock.lock();
-    state.service.set_cli_protocol(payload.enabled);
     if let Some(ref config_path) = state.config_path
         && let Err(e) = persist_cli_protocol(config_path, payload.enabled)
     {
         tracing::error!("持久化 kiro-cli 请求形态开关失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!(error)),
         )
             .into_response();
     }
+    state.service.set_cli_protocol(payload.enabled);
 
     Json(SuccessResponse::new(if payload.enabled {
         "kiro-cli 请求形态已开启"
@@ -564,25 +571,24 @@ pub async fn set_dump_kiro_body(
 ) -> impl IntoResponse {
     // 热更新在锁内执行，保证内存与磁盘写入顺序一致（见 set_suggestion_mode 注释）
     let _guard = state.persist_lock.lock();
+    if let Some(ref config_path) = state.config_path
+        && let Err(e) = persist_dump_kiro_body(config_path, payload.enabled)
+    {
+        tracing::error!("持久化 Kiro 请求体落盘开关失败: {}", e);
+        let error = serde_json::json!({
+            "success": false,
+            "message": "配置保存失败",
+            "runtimeEnabled": crate::anthropic::kiro_body_dump_enabled(),
+            "persisted": false,
+        });
+        return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response();
+    }
     crate::anthropic::set_kiro_body_dump_enabled(payload.enabled);
     if payload.enabled {
         // 与 main.rs 启动时开启的告警保持一致：落盘含完整请求内容（可能含敏感信息），定位后应关闭
         tracing::warn!(
             "已开启 Kiro 请求体落盘取证（热切换）：请求体将写入 app/config/kiro-body-dump/，包含完整对话内容与凭据信息，定位问题后请及时关闭"
         );
-    }
-    if let Some(ref config_path) = state.config_path
-        && let Err(e) = persist_dump_kiro_body(config_path, payload.enabled)
-    {
-        tracing::error!("持久化 Kiro 请求体落盘开关失败: {}", e);
-        // 显式区分运行时生效与持久化结果，避免客户端仅凭 500 误判开关未生效
-        let error = serde_json::json!({
-            "success": false,
-            "message": "持久化失败，但运行时已生效",
-            "runtimeEnabled": payload.enabled,
-            "persisted": false,
-        });
-        return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response();
     }
 
     Json(SuccessResponse::new(if payload.enabled {
@@ -623,16 +629,16 @@ pub async fn set_debug_logs(
 ) -> impl IntoResponse {
     // 热更新在锁内执行，保证内存与磁盘写入顺序一致（见 set_suggestion_mode 注释）
     let _guard = state.persist_lock.lock();
-    if let Err(msg) = crate::logging::set_debug_enabled(payload.enabled) {
-        tracing::error!("热切换 DEBUG 日志开关失败: {}", msg);
-        let error = super::types::AdminErrorResponse::internal_error(&msg);
-        return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response();
-    }
     if let Some(ref config_path) = state.config_path
         && let Err(e) = persist_debug_logs(config_path, payload.enabled)
     {
         tracing::error!("持久化 DEBUG 日志开关失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
+        return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response();
+    }
+    if let Err(msg) = crate::logging::set_debug_enabled(payload.enabled) {
+        tracing::error!("热切换 DEBUG 日志开关失败: {}", msg);
+        let error = super::types::AdminErrorResponse::internal_error(&msg);
         return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response();
     }
 
@@ -719,9 +725,6 @@ pub async fn set_runtime_config(
     // 持久化写回 config.json（重启后保持；persist_lock 防止与其他 PUT 并发覆盖）。
     // writeChunkingMaxLines 热切换同样在锁内执行，保证内存与磁盘写入顺序一致。
     let _guard = state.persist_lock.lock();
-    if let Some(lines) = payload.write_chunking_max_lines {
-        crate::anthropic::set_write_chunking_max_lines(lines);
-    }
     if let Some(ref config_path) = state.config_path {
         let result = persist_config_field(config_path, |json| {
             if let Some(lines) = payload.write_chunking_max_lines {
@@ -742,10 +745,12 @@ pub async fn set_runtime_config(
         });
         if let Err(e) = result {
             tracing::error!("持久化运行时配置失败: {}", e);
-            let error =
-                super::types::AdminErrorResponse::internal_error("持久化失败，但运行时已生效");
+            let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
             return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response();
         }
+    }
+    if let Some(lines) = payload.write_chunking_max_lines {
+        crate::anthropic::set_write_chunking_max_lines(lines);
     }
 
     // 响应消息按字段区分生效方式
@@ -792,47 +797,7 @@ fn persist_config_field(
     mutate(&mut json);
 
     let output = serde_json::to_string_pretty(&json)?;
-    let tmp_path = config_path.with_extension("json.tmp");
-
-    // 临时文件创建即限制权限并继承原文件权限：默认 write() 受 umask 影响，
-    // 0600 的 config.json（含 adminPsw）经替换后会扩大为 0644，泄露密码可读范围
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-        let mode = std::fs::metadata(config_path)
-            .map(|m| m.permissions().mode())
-            .unwrap_or(0o600);
-        // 崩溃可能残留 .tmp 文件，create_new 会永久失败，先清理
-        let _ = std::fs::remove_file(&tmp_path);
-        let mut tmp = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode & 0o777)
-            .open(&tmp_path)?;
-        tmp.write_all(output.as_bytes())?;
-        tmp.sync_all().ok();
-    }
-    #[cfg(not(unix))]
-    std::fs::write(&tmp_path, &output)?;
-
-    if let Err(e) = std::fs::rename(&tmp_path, config_path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        // config.json 是单文件挂载点（Docker bind mount / 平台配置文件挂载）时，
-        // rename 覆盖会返回 EBUSY（Resource busy, os error 16）。降级为原地写入：
-        // 非原子，但保留 inode 与权限，且比持久化失败更可取。
-        if crate::common::fs::is_replace_blocked(&e) {
-            tracing::warn!(
-                "rename 覆盖 {} 失败（{}），降级为原地写入",
-                config_path.display(),
-                e
-            );
-            crate::common::fs::write_in_place(config_path, output.as_bytes())?;
-            return Ok(());
-        }
-        return Err(e.into());
-    }
+    crate::common::fs::atomic_write(config_path, output.as_bytes())?;
     Ok(())
 }
 
@@ -888,6 +853,119 @@ mod tests {
     /// 每个测试用独立子目录，避免并行测试共享同一 temp 目录互删
     fn temp_config_dir(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("kiro-admin-test-{}-{}", tag, std::process::id()))
+    }
+
+    async fn check_password_persistence() {
+        use crate::admin::{service::AdminService, types::SetAuthKeysRequest};
+        use crate::kiro::token_manager::MultiTokenManager;
+        use parking_lot::RwLock;
+        use std::sync::Arc;
+
+        let dir = std::env::temp_dir().join(format!("kiro-auth-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"adminApiKey":"old-key","port":8080}"#).unwrap();
+        let manager =
+            MultiTokenManager::new(Default::default(), vec![], None, None, false).unwrap();
+        let state = AdminState::new(
+            Arc::new(RwLock::new("old-key".into())),
+            AdminService::new(Arc::new(manager)),
+        )
+        .with_config_path(path.clone());
+        let change = |password: &str| {
+            set_auth_keys(
+                State(state.clone()),
+                Json(SetAuthKeysRequest {
+                    admin_psw: Some(password.into()),
+                }),
+            )
+        };
+
+        assert_eq!(
+            change("new-key").await.into_response().status(),
+            StatusCode::OK
+        );
+        let persisted = std::fs::read(&path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&persisted).unwrap(),
+            serde_json::json!({"adminPsw":"new-key","port":8080})
+        );
+        assert_eq!(&*state.admin_psw.read(), "new-key");
+
+        // Make the configured path inaccessible while retaining the last committed file.
+        let moved = dir.with_extension("moved");
+        std::fs::rename(&dir, &moved).unwrap();
+        assert_eq!(
+            change("failed-key").await.into_response().status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        std::fs::rename(&moved, &dir).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), persisted);
+        assert_eq!(&*state.admin_psw.read(), "new-key");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_password_and_load_mode_updates_preserve_both_fields() {
+        use crate::{
+            admin::AdminService, kiro::token_manager::MultiTokenManager, model::config::Config,
+        };
+        use std::sync::Arc;
+
+        let dir = temp_config_dir("password-and-mode");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"adminPsw":"old"}"#).unwrap();
+        let config_lock = Arc::default();
+        let manager = Arc::new(
+            MultiTokenManager::new_with_config_lock(
+                Config::load(&path).unwrap(),
+                vec![],
+                None,
+                None,
+                true,
+                Arc::clone(&config_lock),
+            )
+            .unwrap(),
+        );
+        let state = AdminState::new(
+            Arc::new(parking_lot::RwLock::new("old".into())),
+            AdminService::new(manager.clone()),
+        )
+        .with_config_lock(config_lock)
+        .with_config_path(path.clone());
+        let mode_manager = manager.clone();
+        let mode = tokio::task::spawn_blocking(move || {
+            mode_manager.set_load_balancing_mode("balanced".into())
+        });
+        let (password, mode) = tokio::join!(
+            set_auth_keys(
+                State(state.clone()),
+                Json(super::super::types::SetAuthKeysRequest {
+                    admin_psw: Some("new".into())
+                })
+            ),
+            mode
+        );
+        assert_eq!(password.into_response().status(), StatusCode::OK);
+        mode.unwrap().unwrap();
+        let reloaded = Config::load(&path).unwrap();
+        assert_eq!(reloaded.admin_psw.as_deref(), Some("new"));
+        assert_eq!(reloaded.load_balancing_mode, "balanced");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(manager.set_load_balancing_mode("priority".into()).is_err());
+        assert_eq!(manager.get_load_balancing_mode(), "balanced");
+    }
+
+    #[tokio::test]
+    async fn password_persistence_current_thread() {
+        check_password_persistence().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn password_persistence_multi_thread() {
+        check_password_persistence().await;
     }
 
     #[test]
@@ -1116,7 +1194,7 @@ mod tests {
         .unwrap();
 
         // 原子替换后临时文件应不存在，目标文件内容为新值
-        assert!(!path.with_extension("json.tmp").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(json["a"], serde_json::json!(2));

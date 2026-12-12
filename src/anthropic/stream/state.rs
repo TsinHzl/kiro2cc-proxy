@@ -1,5 +1,5 @@
 //! 流式状态定义：SseEvent 与 BlockState 等核心结构，驱动 Kiro → Anthropic SSE 转换状态机。
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use serde_json::json;
 
@@ -22,11 +22,18 @@ impl SseEvent {
 
     /// 格式化为 SSE 字符串
     pub fn to_sse_string(&self) -> String {
-        format!(
-            "event: {}\ndata: {}\n\n",
-            self.event,
-            serde_json::to_string(&self.data).unwrap_or_default()
-        )
+        let mut buf = Vec::with_capacity(64);
+        self.write_sse_to(&mut buf);
+        String::from_utf8(buf).unwrap_or_default()
+    }
+
+    /// 直接将 SSE 帧追加写入共享字节缓冲，消除每事件双重 String 分配并支持单 chunk 合并下发
+    pub fn write_sse_to(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(b"event: ");
+        out.extend_from_slice(self.event.as_bytes());
+        out.extend_from_slice(b"\ndata: ");
+        let _ = serde_json::to_writer(&mut *out, &self.data);
+        out.extend_from_slice(b"\n\n");
     }
 }
 
@@ -61,8 +68,8 @@ pub struct SseStateManager {
     message_started: bool,
     /// message_delta 是否已发送
     message_delta_sent: bool,
-    /// 活跃的内容块状态
-    active_blocks: HashMap<i32, BlockState>,
+    /// 活跃的内容块状态（BTreeMap 保证按 index 升序确定性关闭）
+    active_blocks: BTreeMap<i32, BlockState>,
     /// 消息是否已结束
     message_ended: bool,
     /// 下一个块索引
@@ -84,7 +91,7 @@ impl SseStateManager {
         Self {
             message_started: false,
             message_delta_sent: false,
-            active_blocks: HashMap::new(),
+            active_blocks: BTreeMap::new(),
             message_ended: false,
             next_block_index: 0,
             stop_reason: None,
@@ -128,6 +135,18 @@ impl SseStateManager {
         self.has_tool_use
     }
 
+    pub(crate) fn has_server_tool_use(&self) -> bool {
+        self.active_blocks
+            .values()
+            .any(|b| b.block_type == "server_tool_use")
+    }
+
+    pub(crate) fn has_open_tool_use(&self) -> bool {
+        self.active_blocks
+            .values()
+            .any(|b| b.block_type == "tool_use" && !b.stopped)
+    }
+
     /// 获取最终的 stop_reason
     pub fn get_stop_reason(&self) -> String {
         // tool_use 优先级最高：只要本轮发起了工具调用，必须返回 tool_use，
@@ -161,9 +180,15 @@ impl SseStateManager {
     ) -> Vec<SseEvent> {
         let mut events = Vec::new();
 
-        // 如果是 tool_use 块，先关闭之前的文本块
+        // 开启工具类块（tool_use / server_tool_use / web_search_tool_result）前，
+        // 先按 index 顺序关闭之前尚未闭合的文本块，避免块交错违规
         if block_type == "tool_use" {
-            self.has_tool_use = true;
+            self.set_has_tool_use(true);
+        }
+        if matches!(
+            block_type,
+            "tool_use" | "server_tool_use" | "web_search_tool_result"
+        ) {
             for (block_index, block) in self.active_blocks.iter_mut() {
                 if block.block_type == "text" && block.started && !block.stopped {
                     // 自动发送 content_block_stop 关闭文本块
@@ -258,17 +283,8 @@ impl SseStateManager {
     ) -> Vec<SseEvent> {
         let mut events = Vec::new();
 
-        // 关闭所有未关闭的块
-        //
-        // 计数必须在本循环内累加：循环结束后所有块都已置 stopped，事后再统计
-        // "未闭合数"恒为 0，拿不到任何诊断信号。
-        //
-        // 只统计 tool_use 块 —— text 块没有 `handle_content_block_stop` 调用点，仅在
-        // tool_use 开始时被 `handle_content_block_start` 批量关闭，其余情况一律由本循环
-        // 终结；计入会让每个纯文本响应都被误判为异常。tool_use 块正常由 `process_tool_use`
-        // 在收到 `stop=true` 时关闭，走到这里说明上游没发收尾帧，是真实异常。
-        // 另注：上游中途断流 / deadline 截断时若有 tool_use 块未闭合，也会计入此处。
-        let mut auto_closed_tool = 0;
+        // StreamContext 在此之前将未完成的工具调用作为中断处理。
+        debug_assert!(!self.has_open_tool_use());
         for (index, block) in self.active_blocks.iter_mut() {
             if block.started && !block.stopped {
                 events.push(SseEvent::new(
@@ -279,9 +295,6 @@ impl SseStateManager {
                     }),
                 ));
                 block.stopped = true;
-                if block.block_type == "tool_use" {
-                    auto_closed_tool += 1;
-                }
             }
         }
 
@@ -314,17 +327,12 @@ impl SseStateManager {
                 // thinking-only 响应不会误报 —— 上层补发过空格 text_delta（见
                 // `StreamContext::generate_final_events`），执行在本诊断之前，text_n 为 1。
                 //
-                // 注：`output_tokens` 是可见输出口径（已排除 thinking），与
-                // `NEAR_EMPTY_OUTPUT_THRESHOLD` 在 `is_empty_response` 中的计费口径不同。
-                // 当前累加口径下 text_n/tool_n 双零已蕴含可见输出为 0，阈值项恒真，仅作
-                // 防御 —— 若日后可见 token 改为不依赖块存在即累加，该项才会真正参与判定。
                 let near_empty =
                     text_n == 0 && tool_n == 0 && output_tokens < NEAR_EMPTY_OUTPUT_THRESHOLD;
 
                 let detail = format!(
                     "has_tool_use={} raw_stop_reason={:?} final_stop_reason={} \
-                     out_tokens={} blocks(text={},thinking={},tool={},total={}) \
-                     auto_closed_tool={}",
+                     out_tokens={} blocks(text={},thinking={},tool={},total={})",
                     self.has_tool_use,
                     self.stop_reason,
                     self.get_stop_reason(),
@@ -333,16 +341,10 @@ impl SseStateManager {
                     thinking_n,
                     tool_n,
                     self.active_blocks.len(),
-                    auto_closed_tool,
                 );
 
-                if auto_closed_tool > 0 || near_empty {
-                    tracing::warn!(
-                        "[TOOLUSE-DIAG] 结构异常 (auto_closed_tool={} near_empty={}) {}",
-                        auto_closed_tool,
-                        near_empty,
-                        detail,
-                    );
+                if near_empty {
+                    tracing::warn!("[TOOLUSE-DIAG] 结构异常 (near_empty) {}", detail);
                 } else {
                     tracing::debug!("[TOOLUSE-DIAG] {}", detail);
                 }

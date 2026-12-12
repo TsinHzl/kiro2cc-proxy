@@ -115,6 +115,8 @@ fn k_ref_of_lower(m: &str) -> f64 {
 /// estimated_cost × k_ref − credits_used` 依赖这一口径，**不要**在此扣减缓存部分。
 /// Haiku 5.5 的 100K 阈值也据此按总输入判定，与官方「prompt 总长度」口径一致。
 pub(crate) fn calculate_cost(model: &str, input_tokens: i32, output_tokens: i32) -> f64 {
+    let input_tokens = input_tokens.max(0);
+    let output_tokens = output_tokens.max(0);
     let model_lower = model.to_lowercase();
     let pricing = if is_haiku_55(&model_lower) && input_tokens > HAIKU_55_LONG_CONTEXT_THRESHOLD {
         ModelPricing {

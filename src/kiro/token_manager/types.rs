@@ -111,15 +111,30 @@ pub struct ManagerSnapshot {
 ///
 /// 支持多个账号的管理，实现固定优先级 + 故障转移策略
 /// 故障统计基于 API 调用结果，而非 Token 刷新结果
-pub struct MultiTokenManager {
+#[derive(Clone)]
+pub struct MultiTokenManager(pub(crate) Arc<ManagerState>);
+
+impl std::ops::Deref for MultiTokenManager {
+    type Target = ManagerState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+/// Shared with rotation tasks so a disconnected caller cannot cancel a token commit.
+pub struct ManagerState {
+    pub(crate) refresh_tasks: Mutex<Option<tokio::task::JoinSet<()>>>,
+    pub(crate) credentials_save_pending: AtomicBool,
     pub(crate) config: Config,
+    pub(crate) config_lock: Arc<Mutex<()>>,
     pub(crate) proxy: Option<ProxyConfig>,
     /// 账号条目列表
     pub(crate) entries: Mutex<Vec<CredentialEntry>>,
     /// 当前活动账号 ID
     pub(crate) current_id: Mutex<u64>,
-    /// Token 刷新锁，确保同一时间只有一个刷新操作
-    pub(crate) refresh_lock: TokioMutex<()>,
+    /// 按账号粒度的 Token 刷新锁，不同账号可并发刷新，消除单账号慢网络阻塞全池
+    pub(crate) refresh_locks: Mutex<HashMap<u64, Arc<TokioMutex<()>>>>,
     /// 身份更新锁，避免 Token 刷新期间修改认证身份而丢失轮换结果
     pub(crate) credential_identity_lock: TokioMutex<()>,
     /// 账号管理操作锁，避免启用校验期间被并发禁用、更新或删除
@@ -132,8 +147,9 @@ pub struct MultiTokenManager {
     pub(crate) load_balancing_mode: Mutex<String>,
     /// 最近一次统计持久化时间（用于 debounce）
     pub(crate) last_stats_save_at: Mutex<Option<Instant>>,
-    /// 统计数据是否有未落盘更新
-    pub(crate) stats_dirty: AtomicBool,
+    /// 统计变更与最近成功落盘快照的代数。二者不同表示需要补写。
+    pub(crate) stats_generation: AtomicU64,
+    pub(crate) stats_flushed_generation: AtomicU64,
     /// Round-Robin 计数器（balanced 模式下用于均匀轮转账号）
     pub(crate) rr_counter: AtomicU64,
     /// Sticky cache：agentContinuationId → 账号绑定关系
@@ -242,6 +258,8 @@ pub const QUOTA_EXHAUSTED_ALL_MARKER: &str = "QUOTA_EXHAUSTED_ALL";
 pub(crate) const STATS_SAVE_DEBOUNCE: StdDuration = StdDuration::from_secs(30);
 /// Sticky cache 条目存活时间（60 分钟不活跃后自动淘汰）
 pub(crate) const STICKY_CACHE_TTL: StdDuration = StdDuration::from_secs(60 * 60);
+/// Sticky cache 容量上限，防止高基数会话 ID 导致内存无限增长
+pub(crate) const MAX_STICKY_CACHE_ENTRIES: usize = 10_000;
 
 /// 同一会话在同一账号上连续 429 多少次后才解除 sticky 绑定
 ///

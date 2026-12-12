@@ -97,30 +97,37 @@ impl CacheProfile {
         self.blocks.last().map_or(0, |b| b.cum_tokens)
     }
 }
-/// 跳过 block 顶层 `cache_control` 做规范化 JSON：断点每轮会移动，标记本身不能进入哈希。
-///
-/// 只剔除顶层键（与 `breakpoint_of` 的判定层级一致）：嵌套位置的同名键（如工具
-/// `input_schema` 里恰好叫 `cache_control` 的属性）属于内容本身，必须参与哈希。
-/// 直接跳过而非 clone 后删除，避免每个 block 一次深拷贝。
-fn canonical_block(v: &serde_json::Value) -> String {
+/// 跳过 block 顶层 `cache_control` 将规范化 JSON 直接写入复用缓冲区（零中间 String 分配，
+/// 与原 `canonical_block` 输出逐字节完全等价）。
+fn write_canonical_block(buf: &mut Vec<u8>, v: &serde_json::Value) {
     match v {
         serde_json::Value::Object(m) => {
-            let mut keys: Vec<&String> = m.keys().filter(|k| *k != "cache_control").collect();
-            keys.sort_unstable();
-            let parts: Vec<String> = keys
-                .into_iter()
-                .map(|k| {
-                    format!(
-                        "{}:{}",
-                        super::fingerprint::json_key(k),
-                        super::fingerprint::canonical_json(&m[k])
-                    )
-                })
+            buf.push(b'{');
+            let mut keys: Vec<&str> = m
+                .keys()
+                .map(String::as_str)
+                .filter(|k| *k != "cache_control")
                 .collect();
-            format!("{{{}}}", parts.join(","))
+            keys.sort_unstable();
+            for (idx, k) in keys.into_iter().enumerate() {
+                if idx > 0 {
+                    buf.push(b',');
+                }
+                let _ = serde_json::to_writer(&mut *buf, k);
+                buf.push(b':');
+                super::fingerprint::write_canonical_json(buf, &m[k]);
+            }
+            buf.push(b'}');
         }
-        other => super::fingerprint::canonical_json(other),
+        other => super::fingerprint::write_canonical_json(buf, other),
     }
+}
+
+#[cfg(test)]
+fn canonical_block(v: &serde_json::Value) -> String {
+    let mut buf = Vec::with_capacity(128);
+    write_canonical_block(&mut buf, v);
+    String::from_utf8(buf).unwrap_or_default()
 }
 
 /// 工具是否为延迟加载（`defer_loading: true`）
@@ -144,10 +151,10 @@ fn collect_tool_references<'a>(v: &'a serde_json::Value, out: &mut Vec<&'a str>)
     }
 }
 
-/// 请求是否带有 `cache_control`：只看顶层与 tools / system / messages 的 block 层，
-/// 与 `build_profile` 识别断点的位置一致（不扫描 `input_schema` 等内容内部）
+/// 请求是否带有有效 `cache_control` 断点：校验 `breakpoint_of`（而非仅检查键存在），
+/// 避免客户端序列化出 `"cache_control": null` 或非法对象时误判导致自动缓存失效。
 pub fn has_cache_control(body: &serde_json::Value) -> bool {
-    let marked = |v: &serde_json::Value| v.get("cache_control").is_some();
+    let marked = |v: &serde_json::Value| breakpoint_of(v).is_some();
     let array = |k: &str| body.get(k).and_then(|v| v.as_array());
     marked(body)
         || array("tools").is_some_and(|tools| tools.iter().any(marked))
@@ -216,41 +223,59 @@ fn count_tool_tokens(tool: &serde_json::Value) -> u64 {
 /// - `tenant`：缓存隔离域（API Key 标识），并入哈希起点
 /// - `kiro_model`：映射后的 Kiro 模型 ID，同一模型的不同写法共享缓存
 pub fn build_profile(body: &serde_json::Value, tenant: &str, kiro_model: &str) -> CacheProfile {
-    // (规范化内容, token, 断点)
-    let mut segs: Vec<(String, u64, Option<Tier>)> = Vec::new();
+    let mut hasher = Sha256::new();
+    for part in [tenant, kiro_model] {
+        hasher.update((part.len() as u64).to_le_bytes());
+        hasher.update(part.as_bytes());
+    }
+
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut cum: u64 = 0;
+    // 单一复用缓冲区：按段直接流式写入规范化 JSON 后立刻喂给 SHA-256，
+    // 消除旧版每段新建 String/BTreeMap/Vec<String> 并整份驻留内存的巨量堆分配。
+    let mut seg_buf: Vec<u8> = Vec::with_capacity(4096);
+
+    let mut push_seg = |seg_bytes: &[u8], tokens: u64, breakpoint: Option<Tier>| {
+        hasher.update((seg_bytes.len() as u64).to_le_bytes());
+        hasher.update(seg_bytes);
+        cum = cum.saturating_add(tokens);
+        blocks.push(Block {
+            hash: hasher.clone().finalize().into(),
+            cum_tokens: cum.min(i32::MAX as u64) as i32,
+            breakpoint,
+        });
+    };
 
     if let Some(tools) = body.get("tools").and_then(|v| v.as_array()) {
-        // Tool Search 契约（与 fingerprint 路径一致，见 types.rs Tool.defer_loading）：
-        // defer_loading=true 的工具不进入顶层前缀，否则中途增减延迟工具会使 system/历史全部失效
         for tool in tools.iter().filter(|t| !is_deferred_tool(t)) {
-            segs.push((
-                format!("T:{}", canonical_block(tool)),
-                count_tool_tokens(tool),
-                breakpoint_of(tool),
-            ));
+            seg_buf.clear();
+            seg_buf.extend_from_slice(b"T:");
+            write_canonical_block(&mut seg_buf, tool);
+            push_seg(&seg_buf, count_tool_tokens(tool), breakpoint_of(tool));
         }
     }
 
     match body.get("system") {
         Some(serde_json::Value::String(s)) => {
-            segs.push((format!("S:{s}"), crate::token::count_tokens(s), None));
+            seg_buf.clear();
+            seg_buf.extend_from_slice(b"S:");
+            seg_buf.extend_from_slice(s.as_bytes());
+            push_seg(&seg_buf, crate::token::count_tokens(s), None);
         }
-        Some(serde_json::Value::Array(blocks)) => {
-            for b in blocks {
+        Some(serde_json::Value::Array(sys_blocks)) => {
+            for b in sys_blocks {
                 let text = b.get("text").and_then(|v| v.as_str()).unwrap_or("");
-                segs.push((
-                    format!("S:{}", canonical_block(b)),
-                    crate::token::count_tokens(text),
-                    breakpoint_of(b),
-                ));
+                seg_buf.clear();
+                seg_buf.extend_from_slice(b"S:");
+                write_canonical_block(&mut seg_buf, b);
+                push_seg(&seg_buf, crate::token::count_tokens(text), breakpoint_of(b));
             }
         }
         _ => {}
     }
 
-    // 延迟工具定义：不进顶层前缀，改在引用它的 tool_reference 块处展开（见下），
-    // 与 fingerprint 路径一致——否则只改被引用延迟工具的 schema 时缓存键不变，会误命中
-    let deferred_tools: std::collections::HashMap<&str, &serde_json::Value> = body
+    // 延迟工具定义：按名称惰性缓存其规范化字节与 token 数，避免多处引用重复规范化与 BPE
+    let deferred_tools: HashMap<&str, &serde_json::Value> = body
         .get("tools")
         .and_then(|v| v.as_array())
         .map(|tools| {
@@ -261,30 +286,45 @@ pub fn build_profile(body: &serde_json::Value, tenant: &str, kiro_model: &str) -
                 .collect()
         })
         .unwrap_or_default();
+    let mut deferred_cache: HashMap<&str, (Vec<u8>, u64)> = HashMap::new();
 
     if let Some(messages) = body.get("messages").and_then(|v| v.as_array()) {
+        use std::io::Write as _;
         for msg in messages {
             let role = msg.get("role").and_then(|v| v.as_str()).unwrap_or("");
             match msg.get("content") {
                 Some(serde_json::Value::String(s)) => {
-                    segs.push((format!("M:{role}:{s}"), crate::token::count_tokens(s), None));
+                    seg_buf.clear();
+                    seg_buf.extend_from_slice(b"M:");
+                    seg_buf.extend_from_slice(role.as_bytes());
+                    seg_buf.push(b':');
+                    seg_buf.extend_from_slice(s.as_bytes());
+                    push_seg(&seg_buf, crate::token::count_tokens(s), None);
                 }
-                Some(serde_json::Value::Array(blocks)) => {
-                    for (i, b) in blocks.iter().enumerate() {
-                        // 块序号进键：同一消息内拆分方式不同时不应误命中
-                        let mut key = format!("M:{role}:{i}:{}", canonical_block(b));
+                Some(serde_json::Value::Array(content_blocks)) => {
+                    for (i, b) in content_blocks.iter().enumerate() {
+                        seg_buf.clear();
+                        let _ = write!(seg_buf, "M:{role}:{i}:");
+                        write_canonical_block(&mut seg_buf, b);
                         let mut tokens = crate::token::count_content_block(b);
                         if !deferred_tools.is_empty() {
                             let mut refs = Vec::new();
                             collect_tool_references(b, &mut refs);
                             for name in refs {
                                 if let Some(tool) = deferred_tools.get(name) {
-                                    key.push_str(&format!("|D:{}", canonical_block(tool)));
-                                    tokens = tokens.saturating_add(count_tool_tokens(tool));
+                                    let (canon, t_toks) =
+                                        deferred_cache.entry(name).or_insert_with(|| {
+                                            let mut b_buf = Vec::with_capacity(256);
+                                            b_buf.extend_from_slice(b"|D:");
+                                            write_canonical_block(&mut b_buf, tool);
+                                            (b_buf, count_tool_tokens(tool))
+                                        });
+                                    seg_buf.extend_from_slice(canon);
+                                    tokens = tokens.saturating_add(*t_toks);
                                 }
                             }
                         }
-                        segs.push((key, tokens, breakpoint_of(b)));
+                        push_seg(&seg_buf, tokens, breakpoint_of(b));
                     }
                 }
                 _ => {}
@@ -294,32 +334,11 @@ pub fn build_profile(body: &serde_json::Value, tenant: &str, kiro_model: &str) -
 
     // 顶层 cache_control（自动缓存）：断点落在最后一个 block 上（已有显式断点则不覆盖）
     if let Some(tier) = body.get("cache_control").and_then(Tier::from_cache_control)
-        && let Some(last) = segs.last_mut()
-        && last.2.is_none()
+        && let Some(last) = blocks.last_mut()
+        && last.breakpoint.is_none()
     {
-        last.2 = Some(tier);
+        last.breakpoint = Some(tier);
     }
-
-    let mut hasher = Sha256::new();
-    for part in [tenant, kiro_model] {
-        hasher.update((part.len() as u64).to_le_bytes());
-        hasher.update(part.as_bytes());
-    }
-    let mut cum: u64 = 0;
-    let blocks = segs
-        .into_iter()
-        .map(|(content, tokens, breakpoint)| {
-            // 段间分隔符防止 "ab"+"c" 与 "a"+"bc" 拼接碰撞
-            hasher.update((content.len() as u64).to_le_bytes());
-            hasher.update(content.as_bytes());
-            cum = cum.saturating_add(tokens);
-            Block {
-                hash: hasher.clone().finalize().into(),
-                cum_tokens: cum.min(i32::MAX as u64) as i32,
-                breakpoint,
-            }
-        })
-        .collect();
 
     CacheProfile {
         blocks,
@@ -411,6 +430,14 @@ impl CacheAccounting {
         kiro_model: &str,
     ) -> Option<Self> {
         let raw: serde_json::Value = serde_json::from_slice(body).ok()?;
+        // 快路径：请求不含任何有效 cache_control 断点时，直接返回全普通输入计划（read=0, creation=0），
+        // 跳过全量规范化 JSON + SHA-256 + 额外一轮 BPE 计数。
+        if !has_cache_control(&raw) {
+            return Some(Self {
+                cache,
+                plan: CachePlan::default(),
+            });
+        }
         let plan = cache.plan(&build_profile(&raw, tenant, kiro_model));
         tracing::info!(
             "[prompt-cache] plan: tenant={} model={} total={} read={} creation_5m={} creation_1h={} pending_writes={}",
@@ -450,6 +477,7 @@ pub struct BreakpointCache {
     min_tokens_override: Option<i32>,
     snapshot_path: Option<PathBuf>,
     dirty: AtomicBool,
+    snapshot_lock: Mutex<()>,
 }
 
 impl BreakpointCache {
@@ -465,6 +493,7 @@ impl BreakpointCache {
             min_tokens_override: (min_tokens_override > 0).then_some(min_tokens_override),
             snapshot_path,
             dirty: AtomicBool::new(false),
+            snapshot_lock: Mutex::new(()),
         }
     }
 
@@ -549,17 +578,31 @@ impl BreakpointCache {
         }
         let mut table = self.table.lock();
         for (hash, tier) in &pending.entries {
-            table.insert(
-                *hash,
-                Entry {
-                    tier: *tier,
-                    expires_at_ms: now + tier.ttl_ms(),
-                },
-            );
+            let new_entry = Entry {
+                tier: *tier,
+                expires_at_ms: now + tier.ttl_ms(),
+            };
+            table
+                .entry(*hash)
+                .and_modify(|existing| {
+                    if existing.expires_at_ms <= now {
+                        *existing = new_entry;
+                    } else {
+                        existing.expires_at_ms =
+                            existing.expires_at_ms.max(new_entry.expires_at_ms);
+                        if matches!(tier, Tier::OneH) {
+                            existing.tier = Tier::OneH;
+                        }
+                    }
+                })
+                .or_insert(new_entry);
         }
         if table.len() > MAX_ENTRIES {
-            // 淘汰到上限的 90%：留出滞回，避免表满后每次 commit 都对全表排序（且持锁）
-            evict_oldest(&mut table, MAX_ENTRIES / 10 * 9);
+            // 先清理已过期条目，仍超上限再淘汰至 90%
+            table.retain(|_, e| e.expires_at_ms > now);
+            if table.len() > MAX_ENTRIES {
+                evict_oldest(&mut table, MAX_ENTRIES / 10 * 9);
+            }
         }
         self.dirty.store(true, Ordering::Relaxed);
     }
@@ -577,12 +620,13 @@ impl BreakpointCache {
     }
 
     /// 有变更时把缓存表原子写入快照文件
-    pub fn save_snapshot(&self) {
+    pub fn save_snapshot(&self) -> anyhow::Result<()> {
         let Some(path) = &self.snapshot_path else {
-            return;
+            return Ok(());
         };
+        let _writer = self.snapshot_lock.lock();
         if !self.dirty.swap(false, Ordering::Relaxed) {
-            return;
+            return Ok(());
         }
         // 持锁只做 Copy 级拷贝；hex 编码与序列化在锁外，避免大表时阻塞 plan/commit
         let raw: Vec<([u8; 32], Entry)> = {
@@ -591,40 +635,48 @@ impl BreakpointCache {
         };
         let snapshot: HashMap<String, Entry> =
             raw.into_iter().map(|(k, v)| (hex::encode(k), v)).collect();
-        let bytes = match serde_json::to_vec(&snapshot) {
-            Ok(b) => b,
-            Err(e) => {
-                tracing::warn!("[prompt-cache] 快照序列化失败: {}", e);
-                return;
-            }
-        };
-        if let Err(e) = crate::common::fs::atomic_write(path, &bytes) {
-            // 写失败下次重试
+        let result = (|| {
+            let bytes = serde_json::to_vec(&snapshot)?;
+            crate::common::fs::atomic_write(path, &bytes)?;
+            Ok(())
+        })();
+        if result.is_err() {
             self.dirty.store(true, Ordering::Relaxed);
-            tracing::warn!("[prompt-cache] 快照写入失败 {}: {}", path.display(), e);
         }
+        result
     }
 
-    /// 启动后台维护任务：周期清理过期条目并落盘快照
-    pub fn start_maintenance(self: &Arc<Self>) {
-        let this = Arc::clone(self);
+    /// 启动后台维护任务：周期清理过期条目并落盘快照（使用 Weak 防止实例丢弃后任务泄漏）
+    pub fn start_maintenance(
+        self: &Arc<Self>,
+        mut shutdown: tokio::sync::watch::Receiver<bool>,
+    ) -> tokio::task::JoinHandle<()> {
+        let weak = Arc::downgrade(self);
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(MAINTENANCE_INTERVAL);
             tick.tick().await;
             loop {
-                tick.tick().await;
-                let this = Arc::clone(&this);
+                tokio::select! {
+                    biased;
+                    _ = shutdown.wait_for(|stop| *stop) => break,
+                    _ = tick.tick() => {}
+                }
+                let Some(this) = weak.upgrade() else {
+                    break;
+                };
                 // 快照写盘是同步 IO，放到 blocking 线程池
                 if let Err(e) = tokio::task::spawn_blocking(move || {
                     this.evict_expired();
-                    this.save_snapshot();
+                    if let Err(e) = this.save_snapshot() {
+                        tracing::warn!(error = %e, "[prompt-cache] 快照写入失败");
+                    }
                 })
                 .await
                 {
                     tracing::warn!("[prompt-cache] 后台维护任务异常: {}", e);
                 }
             }
-        });
+        })
     }
 }
 
@@ -749,6 +801,28 @@ mod tests {
         let p = run(&cache, &b2, T0 + 6 * 60 * 1000);
         // system 断点条目同样过期 → 全部重新写入
         assert_eq!(p.read, 0);
+    }
+
+    #[test]
+    fn expired_hour_entry_rebuilt_with_five_minute_sliding_ttl() {
+        let cache = BreakpointCache::new(1, None);
+        let mut body = json!({"system": [{"type":"text", "text":"cache me",
+            "cache_control":{"type":"ephemeral","ttl":"1h"}}]});
+        assert!(run(&cache, &body, T0).creation_1h > 0);
+        body["system"][0]["cache_control"] = json!({"type":"ephemeral"});
+        let rebuilt = T0 + Tier::OneH.ttl_ms();
+        let fresh = run(&cache, &body, rebuilt);
+        assert!(fresh.creation_5m > 0);
+        let hit = rebuilt + 4 * 60_000;
+        assert_eq!(run(&cache, &body, hit).read, fresh.creation_5m);
+        let table = cache.table.lock();
+        assert_eq!(table.len(), 1);
+        assert_eq!(
+            table.values().next().unwrap().expires_at_ms,
+            hit + Tier::FiveM.ttl_ms()
+        );
+        drop(table);
+        assert_eq!(run(&cache, &body, hit + Tier::FiveM.ttl_ms()).read, 0);
     }
 
     #[test]
@@ -1008,16 +1082,18 @@ mod tests {
 
     #[test]
     fn snapshot_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("kiro-pc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kiro-pc-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("prompt_cache.json");
-        let _ = std::fs::remove_file(&path);
         {
             let cache = BreakpointCache::new(1024, Some(path.clone()));
             let profile = build_profile(&cc_body(&[], "hello"), "t", "claude-opus-5-5");
             let plan = cache.plan(&profile);
             cache.commit(&plan.pending);
-            cache.save_snapshot();
+            std::fs::create_dir(&path).unwrap();
+            assert!(cache.save_snapshot().is_err());
+            std::fs::remove_dir(&path).unwrap();
+            cache.save_snapshot().unwrap();
         }
         let cache = BreakpointCache::new(1024, Some(path.clone()));
         assert!(cache.len() > 0, "重启后从快照恢复");

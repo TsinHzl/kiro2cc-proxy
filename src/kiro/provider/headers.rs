@@ -23,6 +23,7 @@ const CLI_AMZ_TARGET: &str = "AmazonCodeWhispererStreamingService.GenerateAssist
 
 impl KiroProvider {
     /// `invocation_id` 为 Some 时复用调用方给定的 amz-sdk-invocation-id（同一请求的重试共用）
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn build_headers(
         &self,
         ctx: &CallContext,
@@ -32,8 +33,24 @@ impl KiroProvider {
         invocation_id: Option<&str>,
         cli: bool,
     ) -> anyhow::Result<HeaderMap> {
-        let config = self.token_manager.config();
+        let agent_mode = Self::extract_agent_task_type_from_request(request_body);
+        self.build_headers_with_mode(ctx, agent_mode, attempt, endpoint, invocation_id, cli)
+    }
 
+    /// 使用已提取好的 `agent_mode` 构建请求头，消除热路径上对整份大请求体的重复扫描，
+    /// 并将全部 `HeaderValue::from_str` 改为返回 `Err` 防止凭据/区域非法字符触发 Panic。
+    pub(crate) fn build_headers_with_mode(
+        &self,
+        ctx: &CallContext,
+        agent_mode: &'static str,
+        attempt: usize,
+        endpoint: &Endpoint,
+        invocation_id: Option<&str>,
+        cli: bool,
+    ) -> anyhow::Result<HeaderMap> {
+        use anyhow::Context;
+
+        let config = self.token_manager.config();
         let machine_id = machine_id::generate_from_credentials(&ctx.credentials, config);
 
         let kiro_version = &config.kiro_version;
@@ -66,14 +83,11 @@ impl KiroProvider {
                 ),
             )
         };
-        // kiro-cli 形态按 SDK 语义：attempt 按账号计数，不超过 max
         let sdk_attempt = if cli {
             attempt.min(MAX_RETRIES_PER_CREDENTIAL - 1)
         } else {
             attempt
         };
-
-        let agent_mode = Self::extract_agent_task_type_from_request(request_body);
 
         let mut headers = HeaderMap::new();
 
@@ -85,7 +99,6 @@ impl KiroProvider {
                 "application/json"
             }),
         );
-        // optout 是数据使用授权而非客户端身份特征，两种形态都保持退出
         headers.insert(
             "x-amzn-codewhisperer-optout",
             HeaderValue::from_static("true"),
@@ -98,22 +111,23 @@ impl KiroProvider {
         }
         headers.insert(
             "x-amz-user-agent",
-            HeaderValue::from_str(&x_amz_user_agent).unwrap(),
+            HeaderValue::from_str(&x_amz_user_agent).context("无效的 x-amz-user-agent header")?,
         );
         headers.insert(
             reqwest::header::USER_AGENT,
-            HeaderValue::from_str(&user_agent).unwrap(),
+            HeaderValue::from_str(&user_agent).context("无效的 User-Agent header")?,
         );
         headers.insert(
             HOST,
-            HeaderValue::from_str(&self.base_domain_for(&ctx.credentials, endpoint)).unwrap(),
+            HeaderValue::from_str(&self.base_domain_for(&ctx.credentials, endpoint))
+                .context("无效的 Host header（请检查账号 api_region 配置）")?,
         );
         let invocation_id = invocation_id
             .map(str::to_owned)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
         headers.insert(
             "amz-sdk-invocation-id",
-            HeaderValue::from_str(&invocation_id).unwrap(),
+            HeaderValue::from_str(&invocation_id).context("无效的 invocation-id header")?,
         );
         headers.insert(
             "amz-sdk-request",
@@ -122,11 +136,12 @@ impl KiroProvider {
                 sdk_attempt + 1,
                 MAX_RETRIES_PER_CREDENTIAL
             ))
-            .unwrap(),
+            .context("无效的 amz-sdk-request header")?,
         );
         headers.insert(
             AUTHORIZATION,
-            HeaderValue::from_str(&format!("Bearer {}", ctx.token)).unwrap(),
+            HeaderValue::from_str(&format!("Bearer {}", ctx.token))
+                .context("无效的 Authorization token（包含非法控制字符或换行）")?,
         );
 
         // codewhisperer / amazonq 端点需要 x-amz-target 头路由到对应后端服务；
@@ -177,15 +192,20 @@ impl KiroProvider {
             machine_id
         );
 
+        use anyhow::Context;
+
         let mut headers = HeaderMap::new();
 
         // 按照严格顺序添加请求头
         headers.insert("content-type", HeaderValue::from_static("application/json"));
         headers.insert(
             "x-amz-user-agent",
-            HeaderValue::from_str(&x_amz_user_agent).unwrap(),
+            HeaderValue::from_str(&x_amz_user_agent).context("无效的 x-amz-user-agent header")?,
         );
-        headers.insert("user-agent", HeaderValue::from_str(&user_agent).unwrap());
+        headers.insert(
+            "user-agent",
+            HeaderValue::from_str(&user_agent).context("无效的 User-Agent header")?,
+        );
         // MCP 端点独立于多端点 LB，沿用 q.{region}.amazonaws.com
         headers.insert(
             "host",
@@ -194,11 +214,12 @@ impl KiroProvider {
                 ctx.credentials
                     .effective_api_region(self.token_manager.config())
             ))
-            .unwrap(),
+            .context("无效的 MCP Host header")?,
         );
         headers.insert(
             "amz-sdk-invocation-id",
-            HeaderValue::from_str(&Uuid::new_v4().to_string()).unwrap(),
+            HeaderValue::from_str(&Uuid::new_v4().to_string())
+                .context("无效的 amz-sdk-invocation-id header")?,
         );
         headers.insert(
             "amz-sdk-request",
@@ -207,11 +228,12 @@ impl KiroProvider {
                 attempt + 1,
                 MAX_RETRIES_PER_CREDENTIAL
             ))
-            .unwrap(),
+            .context("无效的 amz-sdk-request header")?,
         );
         headers.insert(
             "Authorization",
-            HeaderValue::from_str(&format!("Bearer {}", ctx.token)).unwrap(),
+            HeaderValue::from_str(&format!("Bearer {}", ctx.token))
+                .context("无效的 MCP Authorization token")?,
         );
 
         // MCP 走 q.{region}.amazonaws.com 控制面，External IdP 同样需要身份类头，

@@ -11,7 +11,7 @@ use crate::kiro::model::token_refresh::{
 use crate::kiro::model::usage_limits::UsageLimitsResponse;
 use crate::model::config::Config;
 use anyhow::bail;
-use chrono::{Duration, Utc};
+use chrono::{Datelike, Duration, Utc};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -23,6 +23,17 @@ pub(crate) const KIRO_HTTP_SHORT_TIMEOUT_SECS: u64 = 60;
 const DEFAULT_TOKEN_EXPIRES_IN_SECS: i64 = 3600;
 const AMZ_SDK_REQUEST_SINGLE_ATTEMPT: &str = "attempt=1; max=1";
 const LIST_MODELS_TIMEOUT_SECS: u64 = 15;
+
+/// 无法表示为 RFC 3339 的有效期沿用缺失字段时的默认值，以便提交已轮换的凭据。
+fn refreshed_expires_at(expires_in: Option<i64>) -> String {
+    let now = Utc::now();
+    expires_in
+        .and_then(Duration::try_seconds)
+        .and_then(|ttl| now.checked_add_signed(ttl))
+        .filter(|expiry| (0..=9999).contains(&expiry.year()))
+        .unwrap_or_else(|| now + Duration::seconds(DEFAULT_TOKEN_EXPIRES_IN_SECS))
+        .to_rfc3339()
+}
 
 /// 检查 Token 是否已过期（提前 5 分钟判断）
 pub(crate) fn is_token_expired(credentials: &KiroCredentials) -> bool {
@@ -155,10 +166,24 @@ pub(crate) fn is_transient_usage_limits_error(err: &anyhow::Error) -> bool {
 impl std::error::Error for RefreshTokenInvalidError {}
 
 /// 判断刷新响应是否为服务端已撤销 refreshToken（invalid_grant）
+///
+/// 兼容 Kiro Social/IdC 的 `Invalid refresh token provided` 以及标准 OAuth2/OIDC IdP
+/// （如 Microsoft Entra ID / Azure AD 的 `AADSTS70000`）返回的标准 JSON `{"error": "invalid_grant"}`。
 pub(crate) fn is_invalid_grant_response(status: u16, body: &str) -> bool {
-    status == 400
-        && body.contains("invalid_grant")
-        && body.contains("Invalid refresh token provided")
+    if status != 400 {
+        return false;
+    }
+    if body.contains("invalid_grant") && body.contains("Invalid refresh token provided") {
+        return true;
+    }
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| {
+            v.get("error")
+                .and_then(|e| e.as_str())
+                .map(|s| s.eq_ignore_ascii_case("invalid_grant"))
+        })
+        .unwrap_or(false)
 }
 
 /// 刷新 Token（复用调用方提供的 HTTP Client 以保持连接池复用）
@@ -267,10 +292,7 @@ async fn refresh_social_token(
         new_credentials.profile_arn = Some(profile_arn);
     }
 
-    if let Some(expires_in) = data.expires_in {
-        let expires_at = Utc::now() + Duration::seconds(expires_in);
-        new_credentials.expires_at = Some(expires_at.to_rfc3339());
-    }
+    new_credentials.expires_at = Some(refreshed_expires_at(data.expires_in));
 
     Ok(new_credentials)
 }
@@ -400,10 +422,7 @@ pub(crate) fn apply_idc_refresh_response(
         credentials.refresh_token = Some(new_refresh_token);
     }
 
-    if let Some(expires_in) = data.expires_in {
-        let expires_at = Utc::now() + Duration::seconds(expires_in);
-        credentials.expires_at = Some(expires_at.to_rfc3339());
-    }
+    credentials.expires_at = Some(refreshed_expires_at(data.expires_in));
 }
 
 /// 刷新 external_idp Token（Microsoft Entra ID / Azure AD 等 OIDC IdP）
@@ -483,11 +502,7 @@ async fn refresh_external_idp_token(
         new_credentials.refresh_token = Some(new_rt.to_string());
     }
 
-    let expires_in = data["expires_in"]
-        .as_i64()
-        .unwrap_or(DEFAULT_TOKEN_EXPIRES_IN_SECS);
-    let expires_at = Utc::now() + Duration::seconds(expires_in);
-    new_credentials.expires_at = Some(expires_at.to_rfc3339());
+    new_credentials.expires_at = Some(refreshed_expires_at(data["expires_in"].as_i64()));
 
     Ok(new_credentials)
 }

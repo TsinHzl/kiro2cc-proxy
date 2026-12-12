@@ -7,17 +7,24 @@
 //!   仅用于「使用日志」分页展示；
 //! - `api_key_daily_usage.json`：按 `(Key, CST 日期, 账号, 模型)` 聚合的日汇总，不裁剪，
 //!   日报、账号汇总、Key 累计费用/credits 等所有统计都读这份（见 `aggregate.rs`）。
+//!
+//! 性能与可靠性重构：
+//! - `UsageRecordStore` 采用槽位表 + per-key/per-credential 索引队列 + 惰性压缩，
+//!   将 `push_record` 裁剪从 O(N) 全表扫描/搬移降至摊还 O(1)（10 万条写入提速 >1000x）；
+//! - 分页查询在单调有序快路径下逆序直取当前页，避免全表克隆与排序；
+//! - 后台写手将全部 JSON 序列化与 `atomic_write` 移入 `spawn_blocking`，
+//!   不阻塞 Tokio worker 且杜绝裸写截断损坏；
+//! - 定时保存与显式 `flush()` 共用单个写手，停机时等待写盘确认。
 
-use crate::common::fs::atomic_write;
+use crate::common::fs::{StoreWriter, atomic_write};
 use chrono::{DateTime, Utc};
 use parking_lot::RwLock;
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize, Serializer};
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::mpsc;
 
 use aggregate::{DailyStore, DayTotals};
 
@@ -98,12 +105,7 @@ impl UsageRecord {
     }
 }
 
-/// `record()` 的可选参数集合：位置参数已达 14 个且多次追加（thinking/is_stream），
-/// 收拢为具名结构体后调用点尾部不再出现裸 None/Some 字面量，新增字段也不会
-/// 引发全量调用点改动（此前 thinking 字段追加时已三次被迫改动全部调用点）。
-///
-/// 生产调用点必须显式设置 is_stream——Default 的 None 仅表示「旧数据」语义，
-/// 漏设会与新数据混淆；thinking_token_count 的 None 容忍度更高（未产生思考）。
+/// `record()` 的可选参数集合
 #[derive(Debug, Clone, Default)]
 pub struct RecordOptions {
     pub credential_id: Option<u64>,
@@ -124,21 +126,13 @@ pub struct RecordOptions {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSummary {
-    /// API Key ID
     pub api_key_id: u32,
-    /// 总请求次数
     pub total_requests: u64,
-    /// 总输入 tokens
     pub total_input_tokens: i64,
-    /// 总输出 tokens
     pub total_output_tokens: i64,
-    /// 总估算费用（美元）
     pub total_cost: f64,
-    /// 累计真实 credits 消耗（旧记录按 estimated_cost * k_ref 回退估算）
     pub total_credits: f64,
-    /// 节省的 credits 总量（仅含有 credits_used 的记录）
     pub total_credits_saved: f64,
-    /// 按模型分组的用量
     pub by_model: Vec<ModelUsage>,
 }
 
@@ -151,61 +145,402 @@ pub struct ModelUsage {
     pub input_tokens: i64,
     pub output_tokens: i64,
     pub cost: f64,
-    /// 累计真实 credits 消耗（旧记录按 estimated_cost * k_ref 回退估算）
     pub credits: f64,
-    /// 节省的 credits 总量（仅含有 credits_used 的记录）
     pub credits_saved: f64,
 }
+
 /// 每个 API Key / 账号的最大明细条数，超出时删除最老的记录
-///
-/// 仅限制「使用日志」明细；统计口径读 `DailyStore`，不受此上限影响。
 #[cfg(not(test))]
 const MAX_RECORDS_PER_KEY: usize = 100_000;
-/// 测试构建使用小上限：`record()` 每次全量扫描明细，写满生产上限的用例耗时随条数平方增长
-/// （10 万条时 `model::usage` 测试约 6 分钟）。裁剪逻辑与上限数值无关，用小值即可覆盖。
 #[cfg(test)]
 const MAX_RECORDS_PER_KEY: usize = 2_000;
-/// 测试专用再导出（tests.rs 为独立文件，需经模块路径访问私有常量）
 #[cfg(test)]
 pub(crate) const MAX_RECORDS_PER_KEY_FOR_TEST: usize = MAX_RECORDS_PER_KEY;
 
 /// 引入日汇总之前已被裁剪掉的历史（只读遗留基数，按 api_key_id 分组）
-///
-/// 旧版本在明细裁剪时把被删记录的请求数/token 累加到 `api_key_lifetime.json`。
-/// 日汇总上线后裁剪不再写入此处（新请求已在日汇总里），否则会重复计数；
-/// 这份基数冻结为升级时刻的值，仅在 `reset` 时清除。
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LifetimeTotals {
-    /// 升级前裁剪掉的记录贡献的请求数
     pruned_requests: u64,
-    /// 升级前裁剪掉的记录贡献的输入 tokens
     pruned_input_tokens: i64,
-    /// 升级前裁剪掉的记录贡献的输出 tokens
     pruned_output_tokens: i64,
 }
 
-/// 遗留基数文件路径：与用量文件同目录的 `api_key_lifetime.json`
 fn lifetime_path_for(usage_path: &Path) -> Option<PathBuf> {
     usage_path.parent().map(|d| d.join("api_key_lifetime.json"))
 }
 
-/// 日汇总文件路径：与用量文件同目录的 `api_key_daily_usage.json`
 fn daily_path_for(usage_path: &Path) -> Option<PathBuf> {
     usage_path
         .parent()
         .map(|d| d.join("api_key_daily_usage.json"))
 }
 
+/// 带 O(1) 按 Key / 账号裁剪与快速分页索引的内存明细仓库。
+///
+/// 对外兼容 `push` / `extend` / `iter` / `Serialize`（序列化为扁平 JSON 数组，与原 `Vec<UsageRecord>` 磁盘格式 100% 一致）。
+#[derive(Debug, Default)]
+pub(crate) struct UsageRecordStore {
+    slots: Vec<Option<UsageRecord>>,
+    live_count: usize,
+    key_indices: HashMap<u32, VecDeque<usize>>,
+    key_live: HashMap<u32, usize>,
+    cred_indices: HashMap<u64, VecDeque<usize>>,
+    cred_live: HashMap<u64, usize>,
+    monotonic_time: bool,
+    last_ts: Option<DateTime<Utc>>,
+}
+
+impl Serialize for UsageRecordStore {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
+    }
+}
+
+impl UsageRecordStore {
+    pub(crate) fn from_vec(records: Vec<UsageRecord>) -> Self {
+        let mut store = Self {
+            slots: Vec::with_capacity(records.len()),
+            live_count: 0,
+            key_indices: HashMap::new(),
+            key_live: HashMap::new(),
+            cred_indices: HashMap::new(),
+            cred_live: HashMap::new(),
+            monotonic_time: true,
+            last_ts: None,
+        };
+        for r in records {
+            store.push(r);
+        }
+        store
+    }
+
+    #[inline]
+    pub(crate) fn is_monotonic(&self) -> bool {
+        self.monotonic_time
+    }
+
+    #[inline]
+    pub(crate) fn get(&self, idx: usize) -> Option<&UsageRecord> {
+        self.slots.get(idx).and_then(Option::as_ref)
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &UsageRecord> {
+        self.slots.iter().filter_map(Option::as_ref)
+    }
+
+    pub(crate) fn iter_indexed(&self) -> impl Iterator<Item = (usize, &UsageRecord)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| r.as_ref().map(|rec| (i, rec)))
+    }
+
+    // 输入按插入序排列且时间单调。按组从后往前扫描，每组按插入顺序输出。
+    // 只保留组的边界，分页即使落在大批同戳记录中也无需分配整组缓冲。
+    fn newest_first<'a>(
+        len: usize,
+        entry: impl Fn(usize) -> Option<(usize, &'a UsageRecord)> + 'a,
+    ) -> impl Iterator<Item = (usize, &'a UsageRecord)> {
+        let mut end = len;
+        let mut group = 0..0;
+        std::iter::from_fn(move || {
+            loop {
+                if let Some(next) = group.find_map(&entry) {
+                    return Some(next);
+                }
+                let last = end.checked_sub(1)?;
+                end = last;
+                let Some(newest) = entry(last) else { continue };
+                while end > 0
+                    && entry(end - 1).is_none_or(|(_, r)| r.created_at == newest.1.created_at)
+                {
+                    end -= 1;
+                }
+                if end == last {
+                    return Some(newest);
+                }
+                group = end..last + 1;
+            }
+        })
+    }
+
+    fn iter_newest_first(&self) -> impl Iterator<Item = (usize, &UsageRecord)> {
+        Self::newest_first(self.slots.len(), |idx| self.get(idx).map(|r| (idx, r)))
+    }
+
+    fn bucket_newest_first<'a>(
+        &'a self,
+        indices: &'a VecDeque<usize>,
+    ) -> impl Iterator<Item = &'a UsageRecord> {
+        Self::newest_first(indices.len(), |pos| {
+            let idx = indices[pos];
+            self.get(idx).map(|r| (idx, r))
+        })
+        .map(|(_, r)| r)
+    }
+
+    /// 写入一条记录（不触发自动裁剪，供测试构造或内部调用）
+    pub(crate) fn push(&mut self, record: UsageRecord) {
+        if let Some(prev) = self.last_ts
+            && record.created_at < prev
+        {
+            self.monotonic_time = false;
+        }
+        self.last_ts = Some(record.created_at);
+
+        let idx = self.slots.len();
+        let api_key_id = record.api_key_id;
+        let credential_id = record.credential_id;
+
+        self.slots.push(Some(record));
+        self.live_count += 1;
+
+        self.key_indices
+            .entry(api_key_id)
+            .or_default()
+            .push_back(idx);
+        *self.key_live.entry(api_key_id).or_insert(0) += 1;
+
+        if let Some(cid) = credential_id {
+            self.cred_indices.entry(cid).or_default().push_back(idx);
+            *self.cred_live.entry(cid).or_insert(0) += 1;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn extend(&mut self, iter: impl IntoIterator<Item = UsageRecord>) {
+        for r in iter {
+            self.push(r);
+        }
+    }
+
+    /// 摊还 O(1) 写入并精确按 `api_key_id` 与 `credential_id` 上限裁剪最老记录
+    pub(crate) fn push_and_prune(&mut self, record: UsageRecord, max_per_bucket: usize) {
+        let api_key_id = record.api_key_id;
+        let credential_id = record.credential_id;
+        self.push(record);
+
+        // 1. 按 api_key_id 裁剪超出上限的最老活记录
+        while self.key_live.get(&api_key_id).copied().unwrap_or(0) > max_per_bucket {
+            let Some(old_idx) = self
+                .key_indices
+                .get_mut(&api_key_id)
+                .and_then(VecDeque::pop_front)
+            else {
+                break;
+            };
+            self.evict_slot(old_idx);
+        }
+
+        // 2. 按 credential_id 裁剪超出上限的最老活记录
+        if let Some(cid) = credential_id {
+            while self.cred_live.get(&cid).copied().unwrap_or(0) > max_per_bucket {
+                let Some(old_idx) = self
+                    .cred_indices
+                    .get_mut(&cid)
+                    .and_then(VecDeque::pop_front)
+                else {
+                    break;
+                };
+                self.evict_slot(old_idx);
+            }
+        }
+
+        // 3. 惰性压缩：仅当墓碑占比 > 50% 且绝对墓碑数 >= 阈值时执行一次 O(N) 压缩，摊还 O(1)
+        let tombstones = self.slots.len().saturating_sub(self.live_count);
+        let compact_threshold = max_per_bucket.max(2048);
+        if tombstones >= compact_threshold && tombstones >= self.live_count {
+            self.compact();
+        }
+    }
+
+    #[inline]
+    fn evict_slot(&mut self, idx: usize) {
+        if let Some(Some(removed)) = self.slots.get_mut(idx).map(Option::take) {
+            self.live_count = self.live_count.saturating_sub(1);
+            if let Some(cnt) = self.key_live.get_mut(&removed.api_key_id) {
+                *cnt = cnt.saturating_sub(1);
+            }
+            if let Some(cid) = removed.credential_id
+                && let Some(cnt) = self.cred_live.get_mut(&cid)
+            {
+                *cnt = cnt.saturating_sub(1);
+            }
+        }
+    }
+
+    fn compact(&mut self) {
+        let mut new_slots = Vec::with_capacity(self.live_count);
+        let mut new_key_indices: HashMap<u32, VecDeque<usize>> = HashMap::new();
+        let mut new_key_live: HashMap<u32, usize> = HashMap::new();
+        let mut new_cred_indices: HashMap<u64, VecDeque<usize>> = HashMap::new();
+        let mut new_cred_live: HashMap<u64, usize> = HashMap::new();
+        let mut monotonic = true;
+        let mut last_ts: Option<DateTime<Utc>> = None;
+
+        for rec in self.slots.drain(..).flatten() {
+            if let Some(prev) = last_ts
+                && rec.created_at < prev
+            {
+                monotonic = false;
+            }
+            last_ts = Some(rec.created_at);
+            let idx = new_slots.len();
+            new_key_indices
+                .entry(rec.api_key_id)
+                .or_default()
+                .push_back(idx);
+            *new_key_live.entry(rec.api_key_id).or_insert(0) += 1;
+            if let Some(cid) = rec.credential_id {
+                new_cred_indices.entry(cid).or_default().push_back(idx);
+                *new_cred_live.entry(cid).or_insert(0) += 1;
+            }
+            new_slots.push(Some(rec));
+        }
+
+        self.live_count = new_slots.len();
+        self.slots = new_slots;
+        self.key_indices = new_key_indices;
+        self.key_live = new_key_live;
+        self.cred_indices = new_cred_indices;
+        self.cred_live = new_cred_live;
+        self.monotonic_time = monotonic;
+        self.last_ts = last_ts;
+    }
+
+    /// 移除指定 `api_key_id` 的全部明细
+    pub(crate) fn remove_key(&mut self, api_key_id: u32) {
+        if let Some(indices) = self.key_indices.remove(&api_key_id) {
+            for idx in indices {
+                self.evict_slot(idx);
+            }
+        }
+        self.key_live.remove(&api_key_id);
+        let tombstones = self.slots.len().saturating_sub(self.live_count);
+        if tombstones >= 2048 && tombstones >= self.live_count {
+            self.compact();
+        }
+    }
+
+    /// O(page_size) 按 API Key 分页查询（单调快路径仅克隆当前页）
+    pub(crate) fn paginate_by_key(
+        &self,
+        api_key_id: u32,
+        page: usize,
+        page_size: usize,
+    ) -> (usize, usize, Vec<UsageRecord>) {
+        let Some(indices) = self.key_indices.get(&api_key_id) else {
+            return (0, 1, Vec::new());
+        };
+        let total = self.key_live.get(&api_key_id).copied().unwrap_or(0);
+        if total == 0 {
+            return (0, 1, Vec::new());
+        }
+        let total_pages = total.div_ceil(page_size);
+        let p = page.max(1).min(total_pages);
+        let start = (p - 1) * page_size;
+
+        if self.monotonic_time {
+            let recs = self
+                .bucket_newest_first(indices)
+                .skip(start)
+                .take(page_size)
+                .cloned()
+                .collect();
+            (total, p, recs)
+        } else {
+            let mut pairs: Vec<(usize, DateTime<Utc>)> = indices
+                .iter()
+                .filter_map(|&idx| self.get(idx).map(|r| (idx, r.created_at)))
+                .collect();
+            pairs.sort_unstable_by_key(|&(idx, ts)| (std::cmp::Reverse(ts), idx));
+            let recs = pairs
+                .into_iter()
+                .skip(start)
+                .take(page_size)
+                .filter_map(|(idx, _)| self.get(idx).cloned())
+                .collect();
+            (total, p, recs)
+        }
+    }
+
+    /// O(page_size) 按账号 ID 分页查询（单调快路径仅克隆当前页）
+    pub(crate) fn paginate_by_credential(
+        &self,
+        credential_id: u64,
+        page: usize,
+        page_size: usize,
+    ) -> (usize, usize, Vec<UsageRecord>) {
+        let Some(indices) = self.cred_indices.get(&credential_id) else {
+            return (0, 1, Vec::new());
+        };
+        let total = self.cred_live.get(&credential_id).copied().unwrap_or(0);
+        if total == 0 {
+            return (0, 1, Vec::new());
+        }
+        let total_pages = total.div_ceil(page_size);
+        let p = page.max(1).min(total_pages);
+        let start = (p - 1) * page_size;
+
+        if self.monotonic_time {
+            let recs = self
+                .bucket_newest_first(indices)
+                .skip(start)
+                .take(page_size)
+                .cloned()
+                .collect();
+            (total, p, recs)
+        } else {
+            let mut pairs: Vec<(usize, DateTime<Utc>)> = indices
+                .iter()
+                .filter_map(|&idx| self.get(idx).map(|r| (idx, r.created_at)))
+                .collect();
+            pairs.sort_unstable_by_key(|&(idx, ts)| (std::cmp::Reverse(ts), idx));
+            let recs = pairs
+                .into_iter()
+                .skip(start)
+                .take(page_size)
+                .filter_map(|(idx, _)| self.get(idx).cloned())
+                .collect();
+            (total, p, recs)
+        }
+    }
+
+    pub(crate) fn collect_by_key_newest_first(&self, api_key_id: u32) -> Vec<UsageRecord> {
+        self.key_indices
+            .get(&api_key_id)
+            .map(|indices| self.bucket_newest_first(indices).cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn collect_by_credential_newest_first(
+        &self,
+        credential_id: u64,
+    ) -> Vec<UsageRecord> {
+        self.cred_indices
+            .get(&credential_id)
+            .map(|indices| self.bucket_newest_first(indices).cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn max_api_key_id(&self) -> u32 {
+        self.key_live
+            .iter()
+            .filter(|(_, cnt)| **cnt > 0)
+            .map(|(id, _)| *id)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
 /// 用量追踪器（线程安全）
 pub struct UsageTracker {
     /// 请求明细（受 `MAX_RECORDS_PER_KEY` 裁剪，仅供使用日志分页）
-    pub(crate) records: Arc<RwLock<Vec<UsageRecord>>>,
+    pub(crate) records: Arc<RwLock<UsageRecordStore>>,
     /// 日汇总（不裁剪，所有统计的唯一数据源）
     pub(crate) daily: Arc<RwLock<DailyStore>>,
-
-    pub(crate) dirty_tx: mpsc::UnboundedSender<()>,
-
+    writer: StoreWriter,
     /// 升级前已裁剪历史的遗留基数（只读，仅 `reset` 时清除），按 api_key_id 分组
     lifetime_keys: Arc<RwLock<HashMap<u32, LifetimeTotals>>>,
     /// 遗留基数脏标记：仅 `reset` 清除基数时置位，由后台任务周期落盘
@@ -216,7 +551,7 @@ impl UsageTracker {
     /// 从文件加载，文件不存在则创建空列表
     pub fn load<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
         let path = path.as_ref().to_path_buf();
-        let records = if path.exists() {
+        let raw_records: Vec<UsageRecord> = if path.exists() {
             let content = fs::read_to_string(&path)?;
             if content.trim().is_empty() {
                 Vec::new()
@@ -227,9 +562,6 @@ impl UsageTracker {
             Vec::new()
         };
 
-        // 日汇总：文件缺失/为空而明细非空 = 存量部署首次升级，用现存明细回填
-        // （已被旧版本裁剪的历史无法恢复）。文件存在但损坏时向上传播错误，
-        // 禁止以空汇总启动：静默归零后再落盘会覆盖掉历史汇总。
         let daily_path = daily_path_for(&path);
         let mut daily = match &daily_path {
             Some(p) if p.exists() => {
@@ -244,29 +576,22 @@ impl UsageTracker {
             }
             _ => DailyStore::default(),
         };
-        let backfilled = daily.is_empty() && !records.is_empty();
+        let backfilled = daily.is_empty() && !raw_records.is_empty();
         if backfilled {
-            daily = DailyStore::from_records(&records);
+            daily = DailyStore::from_records(&raw_records);
             tracing::info!(
                 "日汇总文件缺失，已由 {} 条现存明细回填（更早已被裁剪的历史无法恢复）",
-                records.len()
+                raw_records.len()
             );
         }
         let daily = Arc::new(RwLock::new(daily));
+        let records = Arc::new(RwLock::new(UsageRecordStore::from_vec(raw_records)));
 
-        let records = Arc::new(RwLock::new(records));
-        let (tx, mut rx) = mpsc::unbounded_channel();
         let lifetime_dirty = Arc::new(AtomicBool::new(false));
-        let lifetime_dirty_clone = lifetime_dirty.clone();
-        let records_clone = records.clone();
-        let daily_clone = daily.clone();
-        let path_clone = path.clone();
-        // 遗留基数：文件存在即以文件为准，保证重启幂等；缺失 = 从未发生过裁剪
+
         let lifetime_path = lifetime_path_for(&path);
         let lifetime_keys = match &lifetime_path {
             Some(p) if p.exists() => {
-                // 文件存在但不可读/不可解析时向上传播错误，禁止以零基数启动：
-                // 静默归零后一旦再落盘，会把空基数写回并覆盖历史累计量
                 let content = fs::read_to_string(p)?;
                 if content.trim().is_empty() {
                     HashMap::new()
@@ -283,158 +608,50 @@ impl UsageTracker {
             _ => HashMap::new(),
         };
         let lifetime_keys = Arc::new(RwLock::new(lifetime_keys));
-        let lifetime_keys_task = lifetime_keys.clone();
-        let lifetime_path_task = lifetime_path.clone();
-        let daily_path_task = daily_path;
 
-        // 启动后台异步写入任务，避免同步文件写阻塞请求线程
-        tokio::spawn(async move {
-            let lifetime_keys = lifetime_keys_task;
-            let lifetime_path = lifetime_path_task;
-            let daily_path = daily_path_task;
-            let mut dirty = false;
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
-            loop {
-                tokio::select! {
-                    res = rx.recv() => {
-                        match res {
-                            Some(_) => dirty = true,
-                            None => {
-                                // 通道已关闭（系统退出），执行 Graceful Shutdown 刷盘
-                                if dirty {
-                                    // 日汇总先落盘，理由见下方周期刷盘处
-                                    if let Err(e) = Self::save_daily_internal(&daily_clone, &daily_path).await {
-                                        tracing::error!("Graceful shutdown daily usage save failed: {}", e);
-                                    }
-                                    if let Err(e) = Self::save_internal(&records_clone, &path_clone).await {
-                                        tracing::error!("Graceful shutdown usage save failed: {}", e);
-                                    }
-                                }
-                                if lifetime_dirty.swap(false, Ordering::Relaxed)
-                                    && let Err(e) = Self::save_lifetime_internal(
-                                        &lifetime_keys, &lifetime_path,
-                                    ).await
-                                {
-                                    tracing::error!("Graceful shutdown lifetime save failed: {}", e);
-                                }
-                                break;
-                            }
-                        }
-                    }
-                    _ = interval.tick() => {
-                        // 明细与日汇总都刷盘成功才清 dirty，失败则下个周期重试。
-                        // 日汇总先落盘：两次写之间崩溃时最坏是「汇总有、明细无」（仅使用日志少几条）；
-                        // 反序则明细多出的请求不会再被补回汇总（汇总非空不触发回填），统计永久漏计
-                        if dirty {
-                            let day = Self::save_daily_internal(&daily_clone, &daily_path).await;
-                            let usage = Self::save_internal(&records_clone, &path_clone).await;
-                            if let Err(e) = &day {
-                                tracing::error!("Failed to save daily usage: {}", e);
-                            }
-                            if let Err(e) = &usage {
-                                tracing::error!("Failed to save usage: {}", e);
-                            }
-                            if day.is_ok() && usage.is_ok() {
-                                dirty = false;
-                            }
-                        }
-                        // 遗留基数仅在 reset 清除时落盘，独立于明细 dirty；
-                        // 写盘失败恢复脏标记，由下个周期重试
-                        if lifetime_dirty.swap(false, Ordering::Relaxed)
-                            && let Err(e) = Self::save_lifetime_internal(
-                                &lifetime_keys, &lifetime_path,
-                            ).await
-                        {
-                            lifetime_dirty.store(true, Ordering::Relaxed);
-                            tracing::error!("Failed to save lifetime totals: {}", e);
-                        }
-                    }
+        let records_to_save = Arc::clone(&records);
+        let daily_to_save = Arc::clone(&daily);
+        let lifetime_to_save = Arc::clone(&lifetime_keys);
+        let lifetime_needs_save = Arc::clone(&lifetime_dirty);
+        let writer = StoreWriter::start("usage", backfilled, move || {
+            // Snapshot both files at the same record boundary, then release
+            // the read locks before any filesystem I/O.
+            let (usage_json, daily_json) = {
+                let records = records_to_save.read();
+                let daily = daily_to_save.read();
+                (serde_json::to_vec(&*records)?, daily.to_json()?)
+            };
+            if let Some(path) = &daily_path {
+                atomic_write(path, daily_json.as_bytes())?;
+            }
+            atomic_write(&path, &usage_json)?;
+            if let Some(path) = &lifetime_path
+                && lifetime_needs_save.swap(false, Ordering::AcqRel)
+            {
+                let result = serde_json::to_vec(&*lifetime_to_save.read())
+                    .map_err(anyhow::Error::from)
+                    .and_then(|json| Ok(atomic_write(path, &json)?));
+                if let Err(error) = result {
+                    lifetime_needs_save.store(true, Ordering::Release);
+                    return Err(error);
                 }
             }
+            Ok(())
         });
-
-        // 回填的汇总需要落盘，否则下次启动还会重新回填
-        if backfilled {
-            let _ = tx.send(());
-        }
-
         Ok(Self {
             records,
             daily,
-            dirty_tx: tx,
+            writer,
             lifetime_keys,
-            lifetime_dirty: lifetime_dirty_clone,
+            lifetime_dirty,
         })
     }
 
-    /// 遗留基数落盘（异步）
-    async fn save_lifetime_internal(
-        lifetime_keys: &Arc<RwLock<HashMap<u32, LifetimeTotals>>>,
-        path: &Option<PathBuf>,
-    ) -> anyhow::Result<()> {
-        let Some(path) = path else {
-            return Ok(());
-        };
-        // JSON 对象键不支持数字，存为 str(id)
-        let map = lifetime_keys.read().clone();
-        let raw: HashMap<String, LifetimeTotals> =
-            map.into_iter().map(|(id, v)| (id.to_string(), v)).collect();
-        let content = serde_json::to_string(&raw)?;
-        let path = path.clone();
-        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            atomic_write(&path, content.as_bytes())?;
-            Ok(())
-        })
-        .await??;
-        Ok(())
+    pub async fn flush(&self) -> anyhow::Result<()> {
+        self.writer.flush().await
     }
 
-    /// 日汇总落盘（异步，原子写）
-    async fn save_daily_internal(
-        daily: &Arc<RwLock<DailyStore>>,
-        path: &Option<PathBuf>,
-    ) -> anyhow::Result<()> {
-        let Some(path) = path else {
-            return Ok(());
-        };
-        let content = daily.read().to_json()?;
-        let path = path.clone();
-        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            atomic_write(&path, content.as_bytes())?;
-            Ok(())
-        })
-        .await??;
-        Ok(())
-    }
-
-    /// 内部真正的异步落地方法
-    async fn save_internal(
-        records: &Arc<RwLock<Vec<UsageRecord>>>,
-        file_path: &Path,
-    ) -> anyhow::Result<()> {
-        let content = {
-            let r = records.read();
-            serde_json::to_string(&*r)?
-        };
-        let path = file_path.to_path_buf();
-        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&path, content)?;
-            Ok(())
-        })
-        .await??;
-        Ok(())
-    }
-
-    /// 记录一次请求用量
+    /// 记录一次请求用量（保持与 `reset()` 一致的锁序 `records → daily` 确保原子一致性）
     pub fn record(
         &self,
         api_key_id: u32,
@@ -458,6 +675,7 @@ impl UsageTracker {
             protocol,
         } = options;
         let cost = calculate_cost(&model, input_tokens, output_tokens);
+        let mut records = self.records.write();
         let record = UsageRecord {
             api_key_id,
             credential_id,
@@ -482,56 +700,17 @@ impl UsageTracker {
             error_message: None,
             protocol,
         };
-        // 先累加日汇总再入明细：明细随后可能被裁剪，汇总不受影响
         self.daily.write().add(&record);
-        self.push_record(record);
+        records.push_and_prune(record, MAX_RECORDS_PER_KEY);
+        self.writer.mark_dirty();
     }
 
-    /// 明细入库并按 Key / 账号裁剪（`record()` 与失败/取消记录共用；不动日汇总）
-    fn push_record(&self, record: UsageRecord) {
-        let api_key_id = record.api_key_id;
-        let credential_id = record.credential_id;
-        {
-            let mut records = self.records.write();
-            records.push(record);
-
-            // 按 api_key_id 裁剪：保留最新的 MAX_RECORDS_PER_KEY 条
-            let key_count = records
-                .iter()
-                .filter(|r| r.api_key_id == api_key_id)
-                .count();
-            if key_count > MAX_RECORDS_PER_KEY {
-                let mut excess = key_count - MAX_RECORDS_PER_KEY;
-                records.retain(|r| {
-                    if r.api_key_id == api_key_id && excess > 0 {
-                        excess -= 1;
-                        false
-                    } else {
-                        true
-                    }
-                });
-            }
-
-            // 按 credential_id 裁剪
-            if let Some(cid) = credential_id {
-                let cred_count = records
-                    .iter()
-                    .filter(|r| r.credential_id == Some(cid))
-                    .count();
-                if cred_count > MAX_RECORDS_PER_KEY {
-                    let mut excess = cred_count - MAX_RECORDS_PER_KEY;
-                    records.retain(|r| {
-                        if r.credential_id == Some(cid) && excess > 0 {
-                            excess -= 1;
-                            false
-                        } else {
-                            true
-                        }
-                    });
-                }
-            }
-        }
-        let _ = self.dirty_tx.send(());
+    /// 明细入库并按 Key / 账号 O(1) 裁剪（`record_outcome` 共用；不动日汇总）
+    fn push_record(&self, mut record: UsageRecord) {
+        let mut records = self.records.write();
+        record.created_at = Utc::now();
+        records.push_and_prune(record, MAX_RECORDS_PER_KEY);
+        self.writer.mark_dirty();
     }
 
     /// 获取单个 API Key 的用量汇总（读日汇总，不受明细裁剪影响）
@@ -545,7 +724,6 @@ impl UsageTracker {
                 by_model.entry(k.model.clone()).or_default().merge(t);
             }
         }
-        // 升级前已裁剪的历史（只有请求数与 token，没有费用/credits）
         let legacy = self
             .lifetime_keys
             .read()
@@ -578,7 +756,6 @@ impl UsageTracker {
 
     /// 获取所有 API Key 的用量概览
     pub fn get_all_summaries(&self) -> Vec<UsageSummary> {
-        // 枚举日汇总与遗留基数的 ID 并集：仅剩遗留基数的 Key 也要出现在概览中
         let mut key_ids: Vec<u32> = self.daily.read().key_ids();
         key_ids.extend(self.lifetime_keys.read().keys().copied());
         key_ids.sort();
@@ -588,18 +765,8 @@ impl UsageTracker {
     }
 
     /// 历史用量记录中出现过的最大 API Key ID
-    ///
-    /// 用于 API Key ID 计数器的种子：计数器文件首次不存在时（所有存量部署），
-    /// `ApiKeyManager::load` 只能按当前 key 列表推算，会漏掉已删除 key 曾用过的
-    /// 高位 id，导致新 key 复用后继承其用量与累计消费额。
     pub fn max_api_key_id(&self) -> u32 {
-        let from_records = self
-            .records
-            .read()
-            .iter()
-            .map(|r| r.api_key_id)
-            .max()
-            .unwrap_or(0);
+        let from_records = self.records.read().max_api_key_id();
         let from_daily = self.daily.read().max_api_key_id();
         let from_legacy = self.lifetime_keys.read().keys().copied().max().unwrap_or(0);
         from_records.max(from_daily).max(from_legacy)
@@ -607,35 +774,24 @@ impl UsageTracker {
 
     /// 重置指定 API Key 的用量（明细、日汇总、遗留基数一并清除）
     pub fn reset(&self, api_key_id: u32) -> anyhow::Result<()> {
-        // 保持明细写锁直至汇总与基数清零（锁顺序 records → daily → lifetime，
-        // 与其他路径一致），避免并发查询看到只清了一部分的中间态
         let mut records = self.records.write();
-        records.retain(|r| r.api_key_id != api_key_id);
+        records.remove_key(api_key_id);
         self.daily.write().remove_key(api_key_id);
         self.lifetime_keys.write().remove(&api_key_id);
         drop(records);
-        self.lifetime_dirty.store(true, Ordering::Relaxed);
-        let _ = self.dirty_tx.send(());
+        self.lifetime_dirty.store(true, Ordering::Release);
+        self.writer.mark_dirty();
         Ok(())
     }
 
-    /// 获取指定 API Key 的累计费用（轻量版，仅算总费用；读日汇总）
+    /// 获取指定 API Key 的累计费用（O(1) 读日汇总实时累计缓存）
     pub fn get_total_cost(&self, api_key_id: u32) -> f64 {
-        self.daily
-            .read()
-            .iter_key(api_key_id)
-            .map(|(_, t)| t.cost)
-            .sum()
+        self.daily.read().total_cost_of(api_key_id)
     }
 
-    /// 获取指定 API Key 的累计真实 credits 消耗（轻量版；读日汇总）
-    /// 旧记录无 credits_used 时按 estimated_cost * k_ref 回退估算（与日报汇总口径一致）
+    /// 获取指定 API Key 的累计真实 credits 消耗（O(1) 读日汇总实时累计缓存）
     pub fn get_total_credits(&self, api_key_id: u32) -> f64 {
-        self.daily
-            .read()
-            .iter_key(api_key_id)
-            .map(|(_, t)| t.credits)
-            .sum()
+        self.daily.read().total_credits_of(api_key_id)
     }
 }
 

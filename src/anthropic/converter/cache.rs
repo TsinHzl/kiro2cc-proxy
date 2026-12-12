@@ -32,4 +32,5 @@ pub(super) fn evict_oldest_if_full<T: Clone>(map: &mut HashMap<String, CacheEntr
     }
 }
 
-pub(super) static PREV_H0: OnceLock<Mutex<HashMap<String, CacheEntry<String>>>> = OnceLock::new();
+/// 只记录完整内容摘要对应的最近访问时间（不再重复缓存 50KB 系统提示原文，内存降低 ~1500x）
+pub(super) static PREV_H0: OnceLock<Mutex<HashMap<String, CacheEntry<()>>>> = OnceLock::new();

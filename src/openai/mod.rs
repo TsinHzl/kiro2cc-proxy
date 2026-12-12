@@ -25,7 +25,7 @@ mod handlers;
 mod model_map;
 mod responses_request;
 mod responses_response;
-mod sse;
+pub(crate) mod sse;
 
 pub(crate) use handlers::{post_chat_completions, post_responses};
 

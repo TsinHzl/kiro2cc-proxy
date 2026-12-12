@@ -34,20 +34,23 @@ pub async fn login(
         } => {
             // 查询用量
             let summary = state.usage_tracker.get_summary(id);
-            // 查询 key 详情（过期时间等）
-            let keys = state.api_key_manager.list();
-            let key_info = keys.iter().find(|k| k.id == id);
+            // O(1) 查询当前 key 详情（不克隆其他用户的明文密钥）
+            let key_info = state.api_key_manager.get_by_id(id);
 
             let response = LoginResponse {
                 id,
-                name,
+                name: name.to_string(),
                 spending_limit,
-                limit_unit,
+                limit_unit: limit_unit.to_string(),
                 total_cost: summary.total_cost,
                 total_credits: summary.total_credits,
-                expires_at: key_info.and_then(|k| k.expires_at.map(|t| t.to_rfc3339())),
-                duration_days: key_info.and_then(|k| k.duration_days),
-                activated_at: key_info.and_then(|k| k.activated_at.map(|t| t.to_rfc3339())),
+                expires_at: key_info
+                    .as_ref()
+                    .and_then(|k| k.expires_at.map(|t| t.to_rfc3339())),
+                duration_days: key_info.as_ref().and_then(|k| k.duration_days),
+                activated_at: key_info
+                    .as_ref()
+                    .and_then(|k| k.activated_at.map(|t| t.to_rfc3339())),
             };
             (StatusCode::OK, Json(response)).into_response()
         }
@@ -83,18 +86,21 @@ pub async fn get_usage(
 ) -> impl IntoResponse {
     let summary = state.usage_tracker.get_summary(ctx.key_id);
 
-    // 查询 key 详情
-    let keys = state.api_key_manager.list();
-    let key_info = keys.iter().find(|k| k.id == ctx.key_id);
+    // O(1) 查询当前 key 详情（避免克隆全体用户密钥）
+    let key_info = state.api_key_manager.get_by_id(ctx.key_id);
 
     let response = UsageResponse {
         id: ctx.key_id,
         name: ctx.key_name,
         spending_limit: ctx.spending_limit,
         limit_unit: ctx.limit_unit,
-        expires_at: key_info.and_then(|k| k.expires_at.map(|t| t.to_rfc3339())),
-        duration_days: key_info.and_then(|k| k.duration_days),
-        activated_at: key_info.and_then(|k| k.activated_at.map(|t| t.to_rfc3339())),
+        expires_at: key_info
+            .as_ref()
+            .and_then(|k| k.expires_at.map(|t| t.to_rfc3339())),
+        duration_days: key_info.as_ref().and_then(|k| k.duration_days),
+        activated_at: key_info
+            .as_ref()
+            .and_then(|k| k.activated_at.map(|t| t.to_rfc3339())),
         total_requests: summary.total_requests,
         total_input_tokens: summary.total_input_tokens,
         total_output_tokens: summary.total_output_tokens,
@@ -121,17 +127,21 @@ pub async fn get_usage_records(
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(50)
         .min(500);
-    let mut page_data = state.usage_tracker.get_records_paged(
-        ctx.key_id,
-        page,
-        page_size,
-        &std::collections::HashMap::new(),
-    );
+    let tracker = state.usage_tracker.clone();
+    let key_id = ctx.key_id;
+    let mut page_data = match crate::common::blocking_query("user/usage/records", move || {
+        tracker.get_records_paged(key_id, page, page_size, &HashMap::new())
+    })
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return status.into_response(),
+    };
     // 失败原因可能含上游/账号侧细节，与账号标签一样不向 Key 持有者暴露（只保留 outcome）
     for record in &mut page_data.records {
         record.error_message = None;
     }
-    Json(page_data)
+    Json(page_data).into_response()
 }
 
 /// GET /api/user/usage/records/download
@@ -140,11 +150,20 @@ pub async fn download_usage_records(
     State(state): State<UserState>,
     Extension(ctx): Extension<UserContext>,
 ) -> Response {
-    let csv = state.usage_tracker.export_records_csv(
-        ExportScope::ApiKey(ctx.key_id),
-        ExportAudience::User,
-        &HashMap::new(),
-    );
+    let tracker = state.usage_tracker.clone();
+    let key_id = ctx.key_id;
+    let csv = match crate::common::blocking_query("user/usage/records/download", move || {
+        tracker.export_records_csv(
+            ExportScope::ApiKey(key_id),
+            ExportAudience::User,
+            &HashMap::new(),
+        )
+    })
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return status.into_response(),
+    };
     let timestamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     csv_attachment(&format!("usage-logs-{timestamp}.csv"), csv)
 }

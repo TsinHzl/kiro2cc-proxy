@@ -5,9 +5,10 @@ use super::super::refresh::{
     is_token_expiring_soon, refresh_token_with_client,
 };
 use super::super::types::{
-    CallContext, HTTP_CLIENT_CACHE_MAX_ENTRIES, MultiTokenManager, STICKY_CACHE_TTL,
-    STICKY_THROTTLE_EVICT_THRESHOLD, StickyCacheEntry, TOKEN_REFRESH_COOLDOWN,
+    CallContext, HTTP_CLIENT_CACHE_MAX_ENTRIES, MAX_STICKY_CACHE_ENTRIES, MultiTokenManager,
+    STICKY_CACHE_TTL, STICKY_THROTTLE_EVICT_THRESHOLD, StickyCacheEntry, TOKEN_REFRESH_COOLDOWN,
 };
+use std::sync::Arc;
 
 use crate::http_client::{ProxyConfig, build_client};
 use crate::kiro::machine_id;
@@ -19,6 +20,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 use tokio::sync::Mutex as TokioMutex;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static REFRESH_RESPONSE: (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+}
 
 impl MultiTokenManager {
     /// 距离该账号上一次成功刷新 Token 已过去的时间（本进程内）。
@@ -41,12 +47,31 @@ impl MultiTokenManager {
     /// * `proxy` - 可选的代理配置
     /// * `credentials_path` - 账号文件路径（用于回写）
     /// * `is_multiple_format` - 是否为多账号格式（决定回写 JSON 形状：数组 vs 单对象，不再影响是否回写）
+    #[cfg(test)]
     pub fn new(
         config: Config,
         credentials: Vec<KiroCredentials>,
         proxy: Option<ProxyConfig>,
         credentials_path: Option<PathBuf>,
         is_multiple_format: bool,
+    ) -> anyhow::Result<Self> {
+        Self::new_with_config_lock(
+            config,
+            credentials,
+            proxy,
+            credentials_path,
+            is_multiple_format,
+            Arc::default(),
+        )
+    }
+
+    pub fn new_with_config_lock(
+        config: Config,
+        credentials: Vec<KiroCredentials>,
+        proxy: Option<ProxyConfig>,
+        credentials_path: Option<PathBuf>,
+        is_multiple_format: bool,
+        config_lock: Arc<Mutex<()>>,
     ) -> anyhow::Result<Self> {
         // 计算当前最大 ID，为没有 ID 的账号分配新 ID
         //
@@ -158,19 +183,23 @@ impl MultiTokenManager {
 
         let load_balancing_mode = config.load_balancing_mode.clone();
         let cli_protocol = config.cli_protocol;
-        let manager = Self {
+        let state = super::super::types::ManagerState {
+            refresh_tasks: Mutex::new(Some(tokio::task::JoinSet::new())),
+            credentials_save_pending: AtomicBool::new(false),
             config,
+            config_lock,
             proxy,
             entries: Mutex::new(entries),
             current_id: Mutex::new(initial_id),
-            refresh_lock: TokioMutex::new(()),
+            refresh_locks: Mutex::new(HashMap::new()),
             credential_identity_lock: TokioMutex::new(()),
             credential_admin_lock: TokioMutex::new(()),
             credentials_path,
             is_multiple_format: AtomicBool::new(is_multiple_format),
             load_balancing_mode: Mutex::new(load_balancing_mode),
             last_stats_save_at: Mutex::new(None),
-            stats_dirty: AtomicBool::new(false),
+            stats_generation: AtomicU64::new(0),
+            stats_flushed_generation: AtomicU64::new(0),
             rr_counter: AtomicU64::new(0),
             sticky_cache: Mutex::new(HashMap::new()),
             sticky_hits: AtomicU64::new(0),
@@ -185,6 +214,7 @@ impl MultiTokenManager {
             balance_refresh_locks: Mutex::new(HashMap::new()),
             balance_snapshot_seq: AtomicU64::new(0),
         };
+        let manager = Self(Arc::new(state));
 
         // 持久化历史最大 ID 计数器（即使本次没有新增账号，也要确保计数器文件与内存一致，
         // 避免文件丢失/首次运行时缺失导致回退到仅按当前列表推算）
@@ -225,6 +255,16 @@ impl MultiTokenManager {
         self.http_client_for(proxy.as_ref())
     }
 
+    /// 获取（或惰性创建）指定账号的 Token 刷新串行锁，允许不同账号并行刷新
+    pub(crate) fn refresh_lock_for(&self, id: u64) -> Arc<TokioMutex<()>> {
+        let mut locks = self.refresh_locks.lock();
+        Arc::clone(
+            locks
+                .entry(id)
+                .or_insert_with(|| Arc::new(TokioMutex::new(()))),
+        )
+    }
+
     /// 获取（或懒创建并缓存）控制面共用的 `reqwest::Client`（按有效代理隔离连接池）。
     ///
     /// 复用 Client 可保持 HTTP/2 连接池与长连接复用，避免每次控制面请求新建并立即
@@ -234,13 +274,21 @@ impl MultiTokenManager {
         proxy: Option<&ProxyConfig>,
     ) -> anyhow::Result<reqwest::Client> {
         let key = proxy.cloned();
-        let mut cache = self.http_client_cache.lock();
-        if let Some(client) = cache.get(&key) {
-            return Ok(client.clone());
+        if let Some(client) = self.http_client_cache.lock().get(&key).cloned() {
+            return Ok(client);
         }
+        // 在锁外构建 TLS/连接池，避免持锁阻塞所有其它线程
         let client = build_client(proxy, KIRO_HTTP_SHORT_TIMEOUT_SECS, self.config.tls_backend)?;
+        let mut cache = self.http_client_cache.lock();
+        if let Some(existing) = cache.get(&key) {
+            return Ok(existing.clone());
+        }
         if cache.len() >= HTTP_CLIENT_CACHE_MAX_ENTRIES
-            && let Some(evict) = cache.keys().next().cloned()
+            && let Some(evict) = cache
+                .keys()
+                .find(|k| *k != &self.proxy)
+                .or_else(|| cache.keys().next())
+                .cloned()
         {
             cache.remove(&evict);
         }
@@ -248,14 +296,110 @@ impl MultiTokenManager {
         Ok(client)
     }
 
+    /// Run the whole exchange (including commit and local persistence) independently
+    /// of the HTTP caller. Registration and shutdown admission use the same lock.
+    pub(super) async fn run_refresh<T, F>(&self, operation: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = anyhow::Result<T>> + Send + 'static,
+    {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        {
+            let mut tasks = self.refresh_tasks.lock();
+            let tasks = tasks
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("服务正在停机，无法刷新账号"))?;
+            while let Some(done) = tasks.try_join_next() {
+                if let Err(error) = done {
+                    tracing::error!("令牌刷新任务异常终止: {error}");
+                }
+            }
+            tasks.spawn(async move {
+                let _ = reply.send(operation.await);
+            });
+        }
+        result
+            .await
+            .map_err(|_| anyhow::anyhow!("令牌刷新任务异常终止"))?
+    }
+
+    /// Close admission before checking outstanding work. A detached model probe
+    /// that has not sent its request yet can no longer start a rotation.
+    pub async fn wait_inflight_refreshes(
+        &self,
+        timeout: std::time::Duration,
+    ) -> anyhow::Result<()> {
+        let Some(mut tasks) = self.refresh_tasks.lock().take() else {
+            return Ok(());
+        };
+        let mut task_error = None;
+        let drain = async {
+            while let Some(result) = tasks.join_next().await {
+                if let Err(error) = result {
+                    task_error = Some(error);
+                }
+            }
+        };
+        if tokio::time::timeout(timeout, drain).await.is_err() {
+            tasks.shutdown().await;
+            anyhow::bail!("等待令牌刷新提交超时");
+        }
+        if let Some(error) = task_error {
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
     /// 使用按有效代理复用的控制面 HTTP Client 刷新指定账号的 Token。
     pub(crate) async fn refresh_with_cached_client(
         &self,
         credentials: &KiroCredentials,
     ) -> anyhow::Result<KiroCredentials> {
+        // An admitted admin operation may have waited for a lock before reaching the wire.
+        anyhow::ensure!(
+            self.refresh_tasks.lock().is_some(),
+            "服务正在停机，无法刷新账号"
+        );
         let proxy = credentials.effective_proxy(self.proxy.as_ref());
         let client = self.http_client_for(proxy.as_ref())?;
         refresh_token_with_client(credentials, &self.config, &client).await
+    }
+
+    /// Caller owns the per-account lock and already checked the token after acquiring it.
+    pub(super) async fn rotate_account(
+        &self,
+        id: u64,
+        current: KiroCredentials,
+        guard: tokio::sync::OwnedMutexGuard<()>,
+    ) -> anyhow::Result<KiroCredentials> {
+        let manager = self.clone();
+        #[cfg(test)]
+        let mock = REFRESH_RESPONSE.try_with(Clone::clone).ok();
+        self.run_refresh(async move {
+            let _guard = guard;
+            let request = manager.refresh_with_cached_client(&current);
+            #[cfg(test)]
+            let request = async {
+                if let Some((sent, respond)) = mock {
+                    sent.notify_one();
+                    respond.notified().await;
+                    Ok(KiroCredentials {
+                        refresh_token: Some("rotated".into()),
+                        ..current.clone()
+                    })
+                } else {
+                    request.await
+                }
+            };
+            let refreshed = request.await?;
+            let committed = manager
+                .commit_refreshed_credentials_if_identity_matches(id, &current, &refreshed)?;
+            if let Err(e) = manager.persist_credentials() {
+                tracing::warn!("Token 刷新后持久化失败，等待补写: {e}");
+            }
+            Ok(committed)
+        })
+        .await
     }
 
     /// 全局 kiro-cli 请求形态开关的当前值（运行时热切换后的值）
@@ -474,7 +618,7 @@ impl MultiTokenManager {
                 // 统一走 describe_unavailable，确保全局池首次全部触线/耗尽时也能携带
                 // QUOTA_EXHAUSTED_ALL_MARKER 正确映射为 HTTP 402
                 if self.available_count() == 0 {
-                    anyhow::bail!("{}", self.describe_unavailable(model, &[]));
+                    return Err(self.selection_error(model, &[]));
                 }
                 anyhow::bail!(
                     "所有账号均无法获取有效 Token（可用: {}/{}）",
@@ -542,7 +686,7 @@ impl MultiTokenManager {
                             }
                             drop(entries);
                             // 落盘清除的禁用原因，否则重启后 load_stats 会让禁用态复活
-                            self.save_stats();
+                            self.save_changed_stats();
                             best = self.select_next_credential(model, &[]);
                         }
                     }
@@ -555,7 +699,7 @@ impl MultiTokenManager {
                     } else {
                         // describe_unavailable 内部会获取 entries 锁，
                         // 因此必须在任何 entries 锁作用域之外调用，否则死锁
-                        anyhow::bail!("{}", self.describe_unavailable(model, &[]));
+                        return Err(self.selection_error(model, &[]));
                     }
                 }
             };
@@ -606,7 +750,7 @@ impl MultiTokenManager {
 
         loop {
             if tried_ids.len() >= allowed_ids.len() {
-                anyhow::bail!("{}", self.describe_unavailable(model, allowed_ids));
+                return Err(self.selection_error(model, allowed_ids));
             }
 
             // 从白名单中排除已尝试过的账号
@@ -620,7 +764,7 @@ impl MultiTokenManager {
                 match self.select_next_credential(model, &effective_ids) {
                     Some((new_id, new_creds, new_ver)) => (new_id, new_creds, new_ver),
                     None => {
-                        anyhow::bail!("{}", self.describe_unavailable(model, allowed_ids));
+                        return Err(self.selection_error(model, allowed_ids));
                     }
                 }
             };
@@ -695,8 +839,14 @@ impl MultiTokenManager {
         avoid_ids: &[u64],
     ) -> anyhow::Result<CallContext> {
         let Some(cid) = continuation_id else {
-            // 新会话无 continuation_id 是正常流程，不计入 miss，避免稀释真实掉线率
-            return self.acquire_context_filtered(model, allowed_ids).await;
+            // 新会话无 continuation_id 是正常流程，不计入 miss；但若本次请求内已有避让列表，
+            // 仍需尊重 avoid_ids 以免重试时反复打回刚限流的同一账号。
+            return if avoid_ids.is_empty() {
+                self.acquire_context_filtered(model, allowed_ids).await
+            } else {
+                self.acquire_context_avoiding(model, allowed_ids, avoid_ids)
+                    .await
+            };
         };
 
         // 绑定是否指向本次请求内已限流的账号：决定后续是否保留绑定
@@ -748,16 +898,13 @@ impl MultiTokenManager {
                         self.sticky_cache.lock().remove(cid);
                         self.sticky_misses.fetch_add(1, Ordering::Relaxed);
                     } else {
-                        // 命中成功，续期
+                        // 命中成功，续期（直接 get_mut 避免热路径分配 String）
                         self.sticky_hits.fetch_add(1, Ordering::Relaxed);
-                        self.sticky_cache
-                            .lock()
-                            .entry(cid.to_string())
-                            .and_modify(|e| {
-                                e.inserted_at = Instant::now();
-                                // 成功命中说明该账号仍可承载此会话，清零连续限流计数
-                                e.consecutive_throttles = 0;
-                            });
+                        if let Some(e) = self.sticky_cache.lock().get_mut(cid) {
+                            e.inserted_at = Instant::now();
+                            // 成功命中说明该账号仍可承载此会话，清零连续限流计数
+                            e.consecutive_throttles = 0;
+                        }
                         return Ok(ctx);
                     }
                 }
@@ -811,6 +958,17 @@ impl MultiTokenManager {
             }
             // 懒惰 GC：清理所有过期条目
             cache.retain(|_, v| v.inserted_at.elapsed() < STICKY_CACHE_TTL);
+            // 容量上限防线：极端高基数 continuation_id 下淘汰最久未命中的条目
+            if cache.len() > MAX_STICKY_CACHE_ENTRIES {
+                // The lock spans insertion and eviction, so only one item can exceed the cap.
+                if let Some(oldest_key) = cache
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.inserted_at)
+                    .map(|(key, _)| key.clone())
+                {
+                    cache.remove(&oldest_key);
+                }
+            }
         }
 
         Ok(ctx)
@@ -916,9 +1074,9 @@ impl MultiTokenManager {
         let needs_refresh = is_token_expired(credentials) || is_token_expiring_soon(credentials);
 
         let (creds, identity_version) = if needs_refresh {
-            // 获取刷新锁，确保同一时间只有一个刷新操作
-            let _guard = self.refresh_lock.lock().await;
-            let _identity_guard = self.credential_identity_lock.lock().await;
+            // 按账号粒度的刷新锁：同账号去重，不同账号可并发刷新
+            let refresh_lock = self.refresh_lock_for(id);
+            let guard = refresh_lock.lock_owned().await;
 
             // 第二次检查：获取锁后重新读取账号及身份版本号，因为其他请求可能已经完成刷新
             let (current_creds, current_ver) = {
@@ -947,14 +1105,14 @@ impl MultiTokenManager {
                 } else {
                     // 确实需要刷新
                     let refresh_started = Instant::now();
-                    let refresh_result = self.refresh_with_cached_client(&current_creds).await;
+                    let refresh_result = self.rotate_account(id, current_creds, guard).await;
                     let refreshed_creds = match refresh_result {
                         Ok(creds) => {
                             tracing::info!(
                                 "[TOKEN-REFRESH] credential={} ok elapsed_ms={} auth_method={} expires_at={}",
                                 id,
                                 refresh_started.elapsed().as_millis(),
-                                current_creds.auth_method.as_deref().unwrap_or("social"),
+                                creds.auth_method.as_deref().unwrap_or("social"),
                                 creds.expires_at.as_deref().unwrap_or("-")
                             );
                             creds
@@ -973,18 +1131,7 @@ impl MultiTokenManager {
                         anyhow::bail!("刷新后的 Token 仍然无效或已过期");
                     }
 
-                    let committed_creds = self.commit_refreshed_credentials_if_identity_matches(
-                        id,
-                        &current_creds,
-                        &refreshed_creds,
-                    )?;
-
-                    // 回写账号到文件（仅多账号格式），失败只记录警告
-                    if let Err(e) = self.persist_credentials() {
-                        tracing::warn!("Token 刷新后持久化失败（不影响本次请求）: {}", e);
-                    }
-
-                    (committed_creds, current_ver)
+                    (refreshed_creds, current_ver)
                 }
             } else {
                 // 其他请求已经完成刷新，直接使用新账号

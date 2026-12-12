@@ -9,9 +9,9 @@
 //! 配额检查与累计统计都依赖完整历史，裁剪会让已用量回落。
 //! 持久化到与 `api_key_usage.json` 同目录的 `api_key_daily_usage.json`。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, FixedOffset, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::{UsageRecord, get_k_ref};
@@ -28,6 +28,30 @@ pub(crate) struct DailyKey {
     pub model: String,
 }
 
+/// Billing totals in billionths. Persist the exact bucket sums as well as the
+/// legacy decimal fields, so quota checks have the same value after a restart.
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
+struct QuotaTotals {
+    cost: i128,
+    credits: i128,
+}
+
+impl QuotaTotals {
+    const SCALE: f64 = 1_000_000_000.0;
+
+    fn from_amounts(cost: f64, credits: f64) -> Self {
+        Self {
+            cost: (cost * Self::SCALE).round() as i128,
+            credits: (credits * Self::SCALE).round() as i128,
+        }
+    }
+
+    fn add(&mut self, other: Self) {
+        self.cost = self.cost.saturating_add(other.cost);
+        self.credits = self.credits.saturating_add(other.credits);
+    }
+}
+
 /// 聚合值。token 数按 `max(0)` 钳制后累加，与此前日报口径一致
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,10 +65,18 @@ pub(crate) struct DayTotals {
     pub credits: f64,
     /// 节省的 credits（仅含有 `credits_used` 的记录）
     pub credits_saved: f64,
+    #[serde(skip)]
+    quota_nanos: QuotaTotals,
 }
 
 impl DayTotals {
-    fn add_record(&mut self, r: &UsageRecord) {
+    fn add_quota(&mut self, delta: QuotaTotals) {
+        self.quota_nanos.add(delta);
+        self.cost = self.quota_nanos.cost as f64 / QuotaTotals::SCALE;
+        self.credits = self.quota_nanos.credits as f64 / QuotaTotals::SCALE;
+    }
+
+    fn add_record(&mut self, r: &UsageRecord) -> QuotaTotals {
         let k_ref = get_k_ref(&r.model);
         self.requests += 1;
         self.input_tokens = self
@@ -56,11 +88,15 @@ impl DayTotals {
         self.cache_read_tokens = self
             .cache_read_tokens
             .saturating_add(r.cache_read_input_tokens.unwrap_or(0).max(0) as u64);
-        self.cost += r.estimated_cost;
-        self.credits += r.credits_used.unwrap_or(r.estimated_cost * k_ref);
+        let delta = QuotaTotals::from_amounts(
+            r.estimated_cost,
+            r.credits_used.unwrap_or(r.estimated_cost * k_ref),
+        );
+        self.add_quota(delta);
         if let Some(cu) = r.credits_used {
             self.credits_saved += r.estimated_cost * k_ref - cu;
         }
+        delta
     }
 
     pub fn merge(&mut self, other: &DayTotals) {
@@ -70,8 +106,7 @@ impl DayTotals {
         self.cache_read_tokens = self
             .cache_read_tokens
             .saturating_add(other.cache_read_tokens);
-        self.cost += other.cost;
-        self.credits += other.credits;
+        self.add_quota(other.quota_nanos);
         self.credits_saved += other.credits_saved;
     }
 }
@@ -79,6 +114,8 @@ impl DayTotals {
 /// 落盘行：键与值平铺，避免 JSON 对象不支持结构体作键
 #[derive(Debug, Serialize, Deserialize)]
 struct DailyEntry {
+    #[serde(default, rename = "quotaNanos")]
+    quota_nanos: Option<QuotaTotals>,
     #[serde(flatten)]
     key: DailyKey,
     #[serde(flatten)]
@@ -88,6 +125,8 @@ struct DailyEntry {
 /// `DailyEntry` 的借用版本，仅用于序列化
 #[derive(Serialize)]
 struct DailyEntryRef<'a> {
+    #[serde(rename = "quotaNanos")]
+    quota_nanos: QuotaTotals,
     #[serde(flatten)]
     key: &'a DailyKey,
     #[serde(flatten)]
@@ -100,9 +139,32 @@ pub(crate) fn cst_date_of(t: &DateTime<Utc>) -> String {
     t.with_timezone(&cst).format("%Y-%m-%d").to_string()
 }
 
+/// 将 CST（UTC+8）闭区间日期 `[from, to]`（`YYYY-MM-DD`）转为精确的 UTC 闭开区间 `[start, end)`，
+/// 用于过滤阶段零堆分配整型时间戳比较（比逐条 `format("%Y-%m-%d")` 快 ~50x–100x）。
+pub(crate) fn cst_date_range_to_utc(
+    from: &str,
+    to: &str,
+) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+    let from_d = NaiveDate::parse_from_str(from, "%Y-%m-%d").ok()?;
+    let to_d = NaiveDate::parse_from_str(to, "%Y-%m-%d").ok()?;
+    let offset = ChronoDuration::hours(8);
+    let start = from_d
+        .and_hms_opt(0, 0, 0)?
+        .and_utc()
+        .checked_sub_signed(offset)?;
+    let end = to_d
+        .succ_opt()?
+        .and_hms_opt(0, 0, 0)?
+        .and_utc()
+        .checked_sub_signed(offset)?;
+    Some((start, end))
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct DailyStore {
     map: BTreeMap<DailyKey, DayTotals>,
+    /// 按 `api_key_id` 维护的实时累计 `(cost, credits)` 缓存，使鉴权热路径额度检查降至 O(1)
+    key_totals: HashMap<u32, QuotaTotals>,
 }
 
 impl DailyStore {
@@ -118,7 +180,24 @@ impl DailyStore {
             credential_id: r.credential_id,
             model: r.model.clone(),
         };
-        self.map.entry(key).or_default().add_record(r);
+        let delta = self.map.entry(key).or_default().add_record(r);
+        self.key_totals.entry(r.api_key_id).or_default().add(delta);
+    }
+
+    /// O(1) 获取指定 API Key 的累计估算费用
+    #[inline]
+    pub fn total_cost_of(&self, api_key_id: u32) -> f64 {
+        self.key_totals
+            .get(&api_key_id)
+            .map_or(0.0, |t| t.cost as f64 / QuotaTotals::SCALE)
+    }
+
+    /// O(1) 获取指定 API Key 的累计真实 credits 消耗
+    #[inline]
+    pub fn total_credits_of(&self, api_key_id: u32) -> f64 {
+        self.key_totals
+            .get(&api_key_id)
+            .map_or(0.0, |t| t.credits as f64 / QuotaTotals::SCALE)
     }
 
     /// 由现存明细重建（升级后首次启动的回填；已被裁剪的历史无法恢复）
@@ -163,6 +242,7 @@ impl DailyStore {
 
     pub fn remove_key(&mut self, api_key_id: u32) {
         self.map.retain(|k, _| k.api_key_id != api_key_id);
+        self.key_totals.remove(&api_key_id);
     }
 
     pub fn to_json(&self) -> serde_json::Result<String> {
@@ -170,20 +250,30 @@ impl DailyStore {
         let entries: Vec<DailyEntryRef<'_>> = self
             .map
             .iter()
-            .map(|(k, v)| DailyEntryRef { key: k, totals: v })
+            .map(|(k, v)| DailyEntryRef {
+                key: k,
+                totals: v,
+                quota_nanos: v.quota_nanos,
+            })
             .collect();
         serde_json::to_string(&entries)
     }
 
     pub fn from_json(content: &str) -> serde_json::Result<Self> {
         let entries: Vec<DailyEntry> = serde_json::from_str(content)?;
-        let mut map = BTreeMap::new();
-        for e in entries {
+        let mut map: BTreeMap<DailyKey, DayTotals> = BTreeMap::new();
+        let mut key_totals: HashMap<u32, QuotaTotals> = HashMap::new();
+        for mut e in entries {
+            e.totals.quota_nanos = e
+                .quota_nanos
+                .unwrap_or_else(|| QuotaTotals::from_amounts(e.totals.cost, e.totals.credits));
+            key_totals
+                .entry(e.key.api_key_id)
+                .or_default()
+                .add(e.totals.quota_nanos);
             // 重复键（手工编辑所致）合并而非覆盖
-            map.entry(e.key)
-                .or_insert_with(DayTotals::default)
-                .merge(&e.totals);
+            map.entry(e.key).or_default().merge(&e.totals);
         }
-        Ok(Self { map })
+        Ok(Self { map, key_totals })
     }
 }

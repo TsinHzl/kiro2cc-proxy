@@ -279,7 +279,7 @@ impl MultiTokenManager {
                 cleared.len(),
                 cleared
             );
-            self.save_stats();
+            self.save_changed_stats();
         }
     }
 
@@ -472,10 +472,8 @@ impl MultiTokenManager {
                 existing.last_failed_at = Some(now);
             }
             _ => {
-                let new_seq = self
-                    .balance_snapshot_seq
-                    .fetch_add(1, Ordering::Relaxed)
-                    .wrapping_add(1);
+                // Unknown 占位快照不推进 snapshot_seq（置 0），避免并发在途的首个上游余额响应
+                // （started_seq == 0）因 existing.snapshot_seq > started_seq 被误当成乱序丢弃。
                 snapshots.insert(
                     id,
                     AccountBalanceSnapshot {
@@ -485,7 +483,7 @@ impl MultiTokenManager {
                         synced_utc: None,
                         last_failed_at: Some(now),
                         local_delta_credits: 0.0,
-                        snapshot_seq: new_seq,
+                        snapshot_seq: 0,
                     },
                 );
             }
@@ -535,10 +533,8 @@ impl MultiTokenManager {
                     }
                 },
                 _ => {
-                    let new_seq = self
-                        .balance_snapshot_seq
-                        .fetch_add(1, Ordering::Relaxed)
-                        .wrapping_add(1);
+                    // Unknown 占位快照不推进 snapshot_seq（置 0），防止在首个 getUsageLimits
+                    // 查询在途期间收到本地 metering 扣减导致首次上游余额基准被误判为乱序丢弃。
                     snapshots.insert(
                         id,
                         AccountBalanceSnapshot {
@@ -548,7 +544,7 @@ impl MultiTokenManager {
                             synced_utc: None,
                             last_failed_at: None,
                             local_delta_credits: credits,
-                            snapshot_seq: new_seq,
+                            snapshot_seq: 0,
                         },
                     );
                     false
@@ -583,11 +579,11 @@ impl MultiTokenManager {
                 } else {
                     tracing::warn!("所有账号均已不可用（或已达保留底线）！");
                 }
-                self.save_stats();
+                self.save_changed_stats();
             }
             ReserveEvalOutcome::Recovered(reason_msg) => {
                 tracing::info!("账号 #{} 已自动恢复可用（{}）", id, reason_msg);
-                self.save_stats();
+                self.save_changed_stats();
             }
         }
     }

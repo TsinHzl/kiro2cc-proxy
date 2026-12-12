@@ -24,7 +24,7 @@ use super::helpers::{
     resolve_thinking_enabled, suggestion_mode_response,
 };
 use super::nonstream::handle_non_stream_request;
-use super::stream::handle_stream_request;
+use super::stream::{before_deadline, deadline_response, handle_stream_request};
 use crate::anthropic::websearch;
 
 /// /cc/v1/messages 流式响应全局 deadline（秒），防止上游挂起导致请求永不结束
@@ -48,6 +48,7 @@ pub async fn post_messages_cc(
     headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Response {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(CC_STREAM_DEADLINE_SECS);
     let mut payload = match parse_messages_request(&body) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -76,6 +77,12 @@ pub async fn post_messages_cc(
         "Received POST /cc/v1/messages request"
     );
     log_small_request_fingerprint(&payload, &headers);
+
+    // 补齐 RPM 记录（与 /v1/messages 口径一致，避免 /cc 流量从全局/per-key RPM 中遗漏）
+    if let Some(rpm_tracker) = &state.rpm_tracker {
+        let api_key_id = identity.as_ref().map(|ext| ext.0.id);
+        rpm_tracker.record_request(api_key_id);
+    }
 
     // 检查 KiroProvider 是否可用
     let provider = match &state.kiro_provider {
@@ -118,8 +125,11 @@ pub async fn post_messages_cc(
             payload.tools.clone(),
         ) as i32;
 
-        return websearch::handle_websearch_request(provider, &payload, input_tokens, &bound_ids)
-            .await;
+        let search =
+            websearch::handle_websearch_request(provider, &payload, input_tokens, &bound_ids);
+        return before_deadline(Some(deadline), search)
+            .await
+            .unwrap_or_else(deadline_response);
     }
 
     // 转换请求
@@ -200,25 +210,33 @@ pub async fn post_messages_cc(
                 .map_or_else(|| "anon".to_string(), |ext| format!("key:{}", ext.0.id));
             let kiro_model = crate::anthropic::converter::map_model(&payload.model)
                 .unwrap_or_else(|| payload.model.clone());
-            crate::cache::breakpoint::CacheAccounting::from_request(
+            let plan = crate::cache::breakpoint::CacheAccounting::from_request(
                 cache,
                 body.clone(),
                 tenant,
                 kiro_model,
-            )
-            .await
+            );
+            match before_deadline(payload.stream.then_some(deadline), plan).await {
+                Some(accounting) => accounting,
+                None => return deadline_response(),
+            }
         }
         None => None,
     };
 
     let fp_tracker = state.fingerprint_tracker.clone();
-    let fp_profile = fp_tracker.as_ref().map(|_| {
-        crate::cache::fingerprint::FingerprintTracker::build_profile_with_tools(
-            payload.system.as_deref(),
-            &payload.messages,
-            payload.tools.as_deref(),
+    // 流式请求完全不消费 fp_profile，避免每请求在异步线程白算一遍全量 BPE + SHA-256
+    let fp_profile = if !payload.stream && fp_tracker.as_ref().is_some_and(|t| t.is_enabled()) {
+        Some(
+            crate::cache::fingerprint::FingerprintTracker::build_profile_with_tools(
+                payload.system.as_deref(),
+                &payload.messages,
+                payload.tools.as_deref(),
+            ),
         )
-    });
+    } else {
+        None
+    };
 
     // 估算"缓存前缀" token 数（与 post_messages 共用同一实现，口径与门控见 helpers::estimate_prefix_tokens）
     let (raw_prefix_tokens, prefix_estimated_tokens) =
@@ -271,8 +289,6 @@ pub async fn post_messages_cc(
         .flatten();
 
     if payload.stream {
-        // 流式响应：与 /v1 相同的实时转发，额外带 300s 全局 deadline
-        // （上游挂起保护，沿用此端点历史上一直具备的 5min 上限）
         handle_stream_request(
             provider,
             &request_body,
@@ -285,7 +301,7 @@ pub async fn post_messages_cc(
             prompt_cache_usage,
             bound_ids,
             client_ip,
-            Some(Duration::from_secs(CC_STREAM_DEADLINE_SECS)),
+            Some(deadline),
             is_compact_request,
             thinking_adaptive_requested,
             bridge_ctx,

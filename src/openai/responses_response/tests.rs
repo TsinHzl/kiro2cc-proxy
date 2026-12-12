@@ -159,6 +159,114 @@ mod tests {
     }
 
     #[test]
+    fn estimate_is_hidden_until_terminal_usage_snapshot() {
+        let frames = run_stream(&[
+            (
+                "message_start",
+                json!({"message":{"usage":{"input_tokens":17, "output_tokens":1}}}),
+            ),
+            ("message_delta", json!({"usage":{"output_tokens":7}})),
+            ("message_stop", json!({})),
+        ]);
+        let parsed = parse_all(&frames);
+        assert_eq!(parsed[0].1["response"]["usage"], Value::Null);
+        assert_eq!(parsed[1].1["response"]["usage"], Value::Null);
+        let usage = &parsed[2].1["response"]["usage"];
+        assert_eq!(usage["input_tokens"], 17);
+        assert_eq!(usage["output_tokens"], 7);
+    }
+
+    #[test]
+    fn invalid_and_valid_replacements_retire_old_tool_slot() {
+        let mut c = ResponsesStreamConverter::new("model", HashSet::new());
+        let start = |id: &str, name: &str| json!({"index":1,"content_block":{"type":"tool_use","id":id,"name":name}});
+        c.on_event("content_block_start", &start("a", "foo"));
+        let frames = c.on_event("content_block_start", &start("b", "bar"));
+        let parsed = parse_all(&frames);
+        assert_eq!(parsed.last().unwrap().1["item"]["call_id"], "b");
+        assert_eq!(parsed.last().unwrap().1["output_index"], 1);
+        assert_eq!(parsed[1].1["item"]["status"], "incomplete");
+        let delta = json!({"index":1,"delta":{"type":"input_json_delta","partial_json":"1"}});
+        assert_eq!(
+            parse_frame(&c.on_event("content_block_delta", &delta)[0]).1["output_index"],
+            1
+        );
+        c.on_event("content_block_start", &start("c", ""));
+        assert!(c.on_event("content_block_delta", &delta).is_empty());
+        c.on_event("error", &json!({}));
+        assert!(
+            c.on_event("content_block_stop", &json!({"index":1}))
+                .is_empty()
+        );
+        assert!(
+            c.on_event("content_block_start", &start("d", "late"))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn lazy_text_and_reasoning_reuse_tool_slot_in_order() {
+        let mut c = ResponsesStreamConverter::new("model", HashSet::new());
+        c.on_event(
+            "content_block_start",
+            &json!({"content_block":{"type":"tool_use","id":"a","name":"foo"}}),
+        );
+        for (expected_index, delta) in [
+            (1, json!({"type":"text_delta","text":"a"})),
+            (2, json!({"type":"thinking_delta","thinking":"b"})),
+        ] {
+            let frames = parse_all(&c.on_event("content_block_delta", &json!({"delta":delta})));
+            assert!(
+                frames
+                    .iter()
+                    .any(|(name, _)| name == "response.output_item.done")
+            );
+            assert_eq!(frames.last().unwrap().1["output_index"], expected_index);
+        }
+        let frames = parse_all(&c.finish());
+        let output = frames.last().unwrap().1["response"]["output"]
+            .as_array()
+            .unwrap();
+        let types: Vec<_> = output
+            .iter()
+            .map(|item| item["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(types, ["function_call", "message", "reasoning"]);
+    }
+
+    #[test]
+    fn compaction_summary_matches_nonstream_with_reversed_stop_order() {
+        use base64::Engine as _;
+        let mut c = ResponsesStreamConverter::new_compaction("model", HashSet::new());
+        let first = json!({"type":"text","text":"前"});
+        let second = json!({"type":"text","text":"后"});
+        c.on_event(
+            "content_block_start",
+            &json!({"index":0,"content_block":first}),
+        );
+        c.on_event(
+            "content_block_start",
+            &json!({"index":1,"content_block":second}),
+        );
+        c.on_event("content_block_stop", &json!({"index":1}));
+        let frames = parse_all(&c.finish());
+        let wire = &frames.last().unwrap().1["response"]["output"][0]["encrypted_content"];
+        let nonstream = convert_non_stream_compaction(
+            &json!({"content":[first,second]}),
+            "model",
+            &HashSet::new(),
+            &NamespaceMap::new(),
+        );
+        assert_eq!(wire, &nonstream["output"][0]["encrypted_content"]);
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(wire.as_str().unwrap())
+                .unwrap(),
+            "前后".as_bytes()
+        );
+    }
+
+    #[test]
     fn empty_text_block_produces_no_output_item() {
         // 上游在工具调用前会先发一个空 text 块，不能因此给客户端塞空 message item
         let frames = run_stream(&[
@@ -742,6 +850,37 @@ mod tests {
     }
 
     #[test]
+    fn parallel_tools_closed_in_reverse_keep_snapshot_output_indices() {
+        let frames = run_stream(&[
+            (
+                "content_block_start",
+                json!({"index": 8, "content_block": {"type": "tool_use", "id": "A", "name": "a"}}),
+            ),
+            (
+                "content_block_start",
+                json!({"index": 4, "content_block": {"type": "tool_use", "id": "B", "name": "b"}}),
+            ),
+            ("content_block_stop", json!({"index": 4})),
+            ("content_block_stop", json!({"index": 8})),
+            ("message_stop", json!({})),
+        ]);
+        let parsed = parse_all(&frames);
+        let (terminal, data) = parsed.last().unwrap();
+        assert_eq!(terminal, "response.completed");
+        let output = data["response"]["output"].as_array().unwrap();
+        assert_eq!(output.len(), 2);
+        assert_eq!(output[0]["call_id"], "A");
+        assert_eq!(output[1]["call_id"], "B");
+        for (_, done) in parsed
+            .iter()
+            .filter(|(event, _)| event == "response.output_item.done")
+        {
+            let index = done["output_index"].as_u64().unwrap() as usize;
+            assert_eq!(output[index], done["item"]);
+        }
+    }
+
+    #[test]
     fn parallel_tool_uses_keep_distinct_call_ids() {
         let out = convert_non_stream(
             &json!({
@@ -1138,5 +1277,56 @@ mod tests {
             .expect("回放的调用应转成 tool_use")["name"]
             .clone();
         assert_eq!(replayed, json!(declared));
+    }
+
+    #[test]
+    fn compaction_stream_preserves_continuous_sequence_and_handles_missing_start_or_stop() {
+        // 回归 Codex remote compaction v2 四重协议修复：
+        // 1) 无 message_start 时不吞掉 response.created / response.in_progress
+        // 2) sequence_number 严格从 0 连续递增 [0, 1, 2, 3, 4]
+        // 3) 流结束前未收到 content_block_stop 时不泄漏普通 message 的 .done 帧
+        // 4) max_tokens 截断时发出 response.incomplete 而非 response.completed
+        let mut conv = ResponsesStreamConverter::new_compaction("gpt-5.6-terra", HashSet::new());
+        let mut frames = Vec::new();
+        for (name, data) in [
+            (
+                "content_block_start",
+                json!({"index": 0, "content_block": {"type": "text", "text": "Part A "}}),
+            ),
+            (
+                "content_block_delta",
+                json!({"index": 0, "delta": {"type": "text_delta", "text": "Part B"}}),
+            ),
+            // 故意省略 content_block_stop 模拟流提前结束
+            (
+                "message_delta",
+                json!({"delta": {"stop_reason": "max_tokens"}, "usage": {"output_tokens": 9}}),
+            ),
+            ("message_stop", json!({})),
+        ] {
+            frames.extend(conv.on_event(name, &data));
+        }
+        frames.extend(conv.finish());
+
+        let parsed = parse_all(&frames);
+        let names: Vec<&str> = parsed.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "response.created",
+                "response.in_progress",
+                "response.output_item.added",
+                "response.output_item.done",
+                "response.incomplete",
+            ]
+        );
+        let seqs: Vec<i64> = parsed
+            .iter()
+            .map(|(_, d)| d["sequence_number"].as_i64().unwrap())
+            .collect();
+        assert_eq!(seqs, vec![0, 1, 2, 3, 4], "sequence_number 必须严格连续");
+        assert_eq!(parsed[2].1["item"]["type"], "compaction");
+        assert_eq!(parsed[3].1["item"]["type"], "compaction");
+        assert_eq!(parsed[4].1["response"]["status"], "incomplete");
     }
 }

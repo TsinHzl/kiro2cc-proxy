@@ -7,15 +7,23 @@ use crate::anthropic::types::OutputConfig;
 /// cch 是 Claude Code 每轮注入的计费哈希，对 Kiro 无意义，固定后 history[0] 跨请求稳定，
 /// 使 Kiro 能命中 prompt cache。
 pub(super) fn normalize_billing_header(content: String) -> String {
+    const HEADER_MARKER: &str = "x-anthropic-billing-header";
     const PREFIX: &str = "cch=";
-    let Some(cch_pos) = content.find(PREFIX) else {
+    let Some(header_pos) = content.find(HEADER_MARKER) else {
         return content;
     };
-    let value_start = cch_pos + PREFIX.len();
-    let value_end = content[value_start..]
-        .find([';', '\n'])
-        .map(|i| value_start + i)
+    let line_end = content[header_pos..]
+        .find('\n')
+        .map(|i| header_pos + i)
         .unwrap_or(content.len());
+    let Some(rel_cch) = content[header_pos..line_end].find(PREFIX) else {
+        return content;
+    };
+    let value_start = header_pos + rel_cch + PREFIX.len();
+    let value_end = content[value_start..line_end]
+        .find(';')
+        .map(|i| value_start + i)
+        .unwrap_or(line_end);
     let mut result = content;
     result.replace_range(value_start..value_end, "0");
     result
@@ -177,11 +185,22 @@ pub(super) fn append_recent_knowledge_hints(mut text_content: String) -> String 
 
 fn build_recent_knowledge_instruction(text: &str) -> Option<String> {
     let mut answer_lines = Vec::new();
+    let mut lower_buf = String::new();
 
     for line in text.lines() {
+        // 避免每行 × 9 次双重 to_lowercase() 堆分配：每行最多转小写 1 次并复用缓冲区
+        if line.len() < 12 {
+            continue;
+        }
+        lower_buf.clear();
+        for ch in line.chars() {
+            for lc in ch.to_lowercase() {
+                lower_buf.push(lc);
+            }
+        }
         let Some(answer) = RECENT_KNOWLEDGE_HINTS
             .iter()
-            .find(|hint| contains_case_insensitive(line, hint.needle))
+            .find(|hint| contains_ascii_lower_needle(&lower_buf, hint.needle))
             .map(|hint| hint.answer)
         else {
             continue;
@@ -204,8 +223,14 @@ fn build_recent_knowledge_instruction(text: &str) -> Option<String> {
     ))
 }
 
-fn contains_case_insensitive(haystack: &str, needle: &str) -> bool {
-    haystack.to_lowercase().contains(&needle.to_lowercase())
+#[inline]
+fn contains_ascii_lower_needle(lower_haystack: &str, needle: &str) -> bool {
+    if needle.bytes().all(|b| !b.is_ascii_uppercase()) {
+        lower_haystack.contains(needle)
+    } else {
+        let lower_needle = needle.to_ascii_lowercase();
+        lower_haystack.contains(&lower_needle)
+    }
 }
 
 fn extract_leading_question_index(line: &str) -> Option<usize> {

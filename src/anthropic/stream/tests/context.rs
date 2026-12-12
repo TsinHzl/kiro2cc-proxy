@@ -87,16 +87,11 @@ mod tests {
     }
 
     #[test]
-    fn test_near_empty_response_oversized_context_flagged() {
-        // 大上下文（>28万）+ 极短输出（< 30 tokens）+ 无工具调用 → 视为退化空响应
+    fn short_answer_with_large_input_remains_valid() {
         let mut ctx = StreamContext::new_with_thinking("test-model", 300_000, false);
-        let _ = ctx.generate_initial_events();
-        // 模拟极短输出（40 个 'a'，BPE 8 字符合并 1 token = 5 token）
-        ctx.output_full_text = "a".repeat(40);
-        assert!(
-            ctx.is_empty_response(),
-            "大上下文+极短输出应判定为近似空响应"
-        );
+        ctx.generate_initial_events();
+        ctx.process_assistant_response("OK");
+        assert!(!ctx.is_empty_response());
     }
 
     #[test]
@@ -104,7 +99,7 @@ mod tests {
         // 小上下文 + 极短输出 → 不应判定为空响应（可能是正常的短回复）
         let mut ctx = StreamContext::new_with_thinking("test-model", 50_000, false);
         let _ = ctx.generate_initial_events();
-        ctx.output_full_text = "a".repeat(40);
+        ctx.process_assistant_response("a");
         assert!(
             !ctx.is_empty_response(),
             "小上下文+极短输出不应判定为空响应"
@@ -116,18 +111,16 @@ mod tests {
         // 大上下文 + 极短输出 + 有工具调用 → 不应判定为空响应（工具调用是有效响应）
         let mut ctx = StreamContext::new_with_thinking("test-model", 300_000, false);
         let _ = ctx.generate_initial_events();
-        ctx.output_full_text = "a".repeat(40);
+        ctx.process_assistant_response("a");
         ctx.state_manager.set_has_tool_use(true);
         assert!(!ctx.is_empty_response(), "有工具调用时不应判定为空响应");
     }
 
     #[test]
-    fn test_near_empty_long_output_not_flagged_at_byte_boundary() {
-        // 3841 字节 > 30 × 128：在 cl100k 单 token 最长 128 字节的前提下必然 ≥ 31 token；
-        // 本用例校验短路结论与全文编码一致（等价性保护），不单独证明短路分支本身
+    fn long_output_with_large_context_remains_valid() {
         let mut ctx = StreamContext::new_with_thinking("test-model", 300_000, false);
         let _ = ctx.generate_initial_events();
-        ctx.output_full_text = "a".repeat(3841);
+        ctx.process_assistant_response(&"a".repeat(3841));
         assert!(!ctx.is_empty_response());
     }
 
@@ -828,12 +821,12 @@ mod tests {
                 overage_rate: None,
                 overage_cap: None,
                 current_usage: used as i64,
-                current_usage_with_precision: used,
+                current_usage_with_precision: Some(used),
                 bonuses: Vec::new(),
                 free_trial_info: None,
                 next_date_reset: None,
                 usage_limit: limit as i64,
-                usage_limit_with_precision: limit,
+                usage_limit_with_precision: Some(limit),
             }],
         };
 

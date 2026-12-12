@@ -90,7 +90,8 @@ app/config/                 # 运行时配置（gitignore）
 - `cargo fmt` + `cargo clippy` clean 后才可提交
 - **打 tag 必须同步版本号**：创建 vX.Y.Z tag 前先提交 `chore: 发布 vX.Y.Z`，同步 `Cargo.toml` version、`Cargo.lock`（`cargo check` 刷新）与 `src/admin/changelog_data.rs` 条目；CI `build.yaml` pre-check 校验不一致即失败
 - 不引入新外部 crate（能用已有依赖解决的不新增）
-  - **例外**：`ip2region`（IP 归属地离线解析，服务端替代浏览器直连 `ip-api.com`/`ipify.org`，消除 Mixed Content 失效与隐私外泄问题），详见 `openspec/archive/2026-08-05-server-side-ip-geolocation/`
+  - **例外**：`crc32fast`（EventStream 帧的硬件加速增量 CRC32）；`hyper` / `hyper-util` / `tower-service` / `tokio-util` 原为 axum 间接依赖，提升为直接依赖以支持自实现 HTTP server 的优雅停机
+  - `ip2region` crate 已移除，IP 归属地改为 `src/model/geo.rs` 自实现 XDB 查询（数据内嵌 `assets/ip2region_v4.xdb`），历史背景见 `openspec/archive/2026-08-05-server-side-ip-geolocation/`
 - 改动局限于最小必要范围，不做无关重构
 - 所有公开行为变更需同步更新单元测试（模块内 `#[cfg(test)]`，大型模块用例放所属模块的 `tests/` 子目录）
 - Commit：Conventional Commits（feat/fix/refactor/docs/style/chore），提交信息用中文

@@ -130,6 +130,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn extreme_expiry_uses_default_and_preserves_rotated_token() {
+        for expires_in in [i64::MAX, i64::MIN, 10_000_000_000_000, 1_000_000_000_000] {
+            let mut credentials = KiroCredentials::default();
+            let data = IdcRefreshResponse {
+                access_token: "access".into(),
+                id_token: None,
+                refresh_token: Some("rotated".into()),
+                expires_in: Some(expires_in),
+            };
+            let before = chrono::Utc::now();
+            apply_idc_refresh_response(&mut credentials, data);
+            let after = chrono::Utc::now();
+
+            assert_eq!(credentials.refresh_token.as_deref(), Some("rotated"));
+            let expiry =
+                chrono::DateTime::parse_from_rfc3339(credentials.expires_at.as_deref().unwrap())
+                    .unwrap();
+            assert!(expiry >= before + chrono::Duration::hours(1));
+            assert!(expiry <= after + chrono::Duration::hours(1));
+        }
+    }
+
+    #[test]
     fn test_apply_idc_refresh_response_falls_back_when_no_id_token() {
         // 若上游响应未返回 id_token（历史/异常场景），access_token 字段回退用
         // accessToken 顶替，保持与 commit 4f39dd7 之前一致的 fallback 行为；

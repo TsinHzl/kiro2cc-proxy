@@ -213,11 +213,19 @@ where
             Ok(None)
         }
 
+        fn visit_unit<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            // JSON `"system": null` 经 deserialize_any 会走 visit_unit 而非 visit_none
+            Ok(None)
+        }
+
         fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
         where
             D: serde::Deserializer<'de>,
         {
-            serde::de::Deserialize::deserialize(deserializer)
+            deserializer.deserialize_any(self)
         }
     }
 

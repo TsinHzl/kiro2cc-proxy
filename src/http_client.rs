@@ -51,10 +51,15 @@ pub fn build_client(
     tls_backend: TlsBackend,
 ) -> anyhow::Result<Client> {
     let mut builder = Client::builder()
+        .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(timeout_secs))
-        .pool_max_idle_per_host(20)
-        .pool_idle_timeout(Duration::from_secs(90))
-        .tcp_keepalive(Duration::from_secs(30));
+        .pool_max_idle_per_host(64)
+        .pool_idle_timeout(Duration::from_secs(55))
+        .tcp_keepalive(Duration::from_secs(30))
+        .tcp_nodelay(true)
+        .http2_keep_alive_interval(Duration::from_secs(20))
+        .http2_keep_alive_timeout(Duration::from_secs(10))
+        .http2_keep_alive_while_idle(true);
 
     if tls_backend == TlsBackend::Rustls {
         builder = builder.use_rustls_tls();

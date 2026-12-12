@@ -114,6 +114,8 @@ pub(crate) enum KiroLoginError {
     Upstream(String),
     /// 会话不存在或已过期（对应 400）
     SessionExpired,
+    /// 容量已满且所有会话都持有轮询租约
+    CapacityReached,
 }
 
 impl KiroLoginError {
@@ -122,6 +124,7 @@ impl KiroLoginError {
         match self {
             Self::Invalid(_) | Self::SessionExpired => StatusCode::BAD_REQUEST,
             Self::Upstream(_) => StatusCode::BAD_GATEWAY,
+            Self::CapacityReached => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -129,6 +132,7 @@ impl KiroLoginError {
         match self {
             Self::Invalid(msg) | Self::Upstream(msg) => msg,
             Self::SessionExpired => "登录会话不存在或已过期，请重新开始",
+            Self::CapacityReached => "登录会话已满，所有会话均在轮询中，请稍后重试",
         }
     }
 }

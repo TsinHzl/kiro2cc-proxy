@@ -143,3 +143,60 @@ fn test_normalize_unresolvable_ref_degrades_to_object() {
     assert!(normalized["properties"]["a"].get("$ref").is_none());
     assert!(normalized["properties"]["b"].get("$ref").is_none());
 }
+
+#[test]
+fn preserves_large_inline_enum_and_required_ref_named_parameter() {
+    use serde_json::json;
+    let values: Vec<_> = (0..4100).map(|i| format!("value-{i}")).collect();
+    let schema =
+        json!({"properties": {"$ref": {"type": "string", "enum": values}}, "required": ["$ref"]});
+    let normalized = normalize_json_schema(schema);
+    assert_eq!(normalized["required"], json!(["$ref"]));
+    assert_eq!(
+        normalized["properties"]["$ref"],
+        json!({"type": "string", "enum": values})
+    );
+}
+
+#[test]
+fn branching_refs_are_bounded_without_truncating_inline_siblings() {
+    use serde_json::json;
+    let mut defs = serde_json::Map::new();
+    defs.insert("0".into(), json!({"type":"string"}));
+    for i in 1..=15 {
+        let child = json!({"$ref": format!("#/$defs/{}", i - 1)});
+        defs.insert(
+            i.to_string(),
+            json!({"properties": {"a":child, "b":child, "c":child}}),
+        );
+    }
+    let out = normalize_json_schema(json!({"$defs": defs, "properties": {
+        "a":{"$ref":"#/$defs/15"}, "z":{"type":"integer"}
+    }}));
+    assert_eq!(out["properties"]["z"], json!({"type":"integer"}));
+    let tree = out["properties"]["a"].to_string();
+    assert!(tree.contains("\"type\":\"string\""));
+    assert!(tree.contains("\"additionalProperties\":true"));
+    assert!(tree.len() < 1_000_000);
+}
+
+#[test]
+fn nested_array_refs_cannot_exceed_json_recursion_limit() {
+    use serde_json::json;
+    let mut defs = serde_json::Map::new();
+    let mut leaf = json!({"type": "integer"});
+    for i in 0..5 {
+        for _ in 0..40 {
+            leaf = json!({"type": "array", "items": leaf});
+        }
+        defs.insert(i.to_string(), leaf);
+        leaf = json!({"$ref": format!("#/$defs/{i}")});
+    }
+    let schema = normalize_json_schema(json!({"properties":{"value":leaf}, "$defs":defs}));
+    let mut node = &schema["properties"]["value"];
+    while let Some(items) = node.get("items") {
+        node = items;
+    }
+    assert_eq!(node["additionalProperties"], true);
+    serde_json::from_str::<serde_json::Value>(&schema.to_string()).unwrap();
+}

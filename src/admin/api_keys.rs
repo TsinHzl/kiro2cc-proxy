@@ -55,15 +55,27 @@ pub async fn create_api_key(
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
 
-    match manager.create(
-        payload.name,
-        payload.expires_at,
-        payload.spending_limit,
-        payload.limit_unit,
-        payload.duration_days,
-        payload.bound_credential_ids,
-    ) {
-        Ok(api_key) => (StatusCode::CREATED, Json(api_key)).into_response(),
+    let manager = manager.clone();
+    match tokio::task::spawn_blocking(move || {
+        manager.create(
+            payload.name,
+            payload.expires_at,
+            payload.spending_limit,
+            payload.limit_unit,
+            payload.duration_days,
+            payload.bound_credential_ids,
+        )
+    })
+    .await
+    {
+        Ok(Ok(api_key)) => (StatusCode::CREATED, Json(api_key)).into_response(),
+        Ok(Err(e)) if e.is::<crate::model::api_key::InvalidKeyParameters>() => {
+            bad_request(&e.to_string())
+        }
+        Ok(Err(e)) => {
+            let error = AdminErrorResponse::internal_error(e.to_string());
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response()
+        }
         Err(e) => {
             let error = AdminErrorResponse::internal_error(e.to_string());
             (StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response()
@@ -83,20 +95,32 @@ pub async fn update_api_key(
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
 
-    match manager.update(
-        id,
-        payload.name,
-        payload.enabled,
-        payload.expires_at,
-        payload.spending_limit,
-        payload.limit_unit,
-        payload.duration_days,
-        payload.bound_credential_ids,
-    ) {
-        Ok(Some(api_key)) => Json(api_key).into_response(),
-        Ok(None) => {
+    let manager = manager.clone();
+    match tokio::task::spawn_blocking(move || {
+        manager.update(
+            id,
+            payload.name,
+            payload.enabled,
+            payload.expires_at,
+            payload.spending_limit,
+            payload.limit_unit,
+            payload.duration_days,
+            payload.bound_credential_ids,
+        )
+    })
+    .await
+    {
+        Ok(Ok(Some(api_key))) => Json(api_key).into_response(),
+        Ok(Ok(None)) => {
             let error = AdminErrorResponse::not_found(format!("API Key #{} 不存在", id));
             (StatusCode::NOT_FOUND, Json(error)).into_response()
+        }
+        Ok(Err(e)) if e.is::<crate::model::api_key::InvalidKeyParameters>() => {
+            bad_request(&e.to_string())
+        }
+        Ok(Err(e)) => {
+            let error = AdminErrorResponse::internal_error(e.to_string());
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response()
         }
         Err(e) => {
             let error = AdminErrorResponse::internal_error(e.to_string());
@@ -116,11 +140,18 @@ pub async fn delete_api_key(
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
 
-    match manager.delete(id) {
-        Ok(true) => Json(SuccessResponse::new(format!("API Key #{} 已删除", id))).into_response(),
-        Ok(false) => {
+    let manager = manager.clone();
+    match tokio::task::spawn_blocking(move || manager.delete(id)).await {
+        Ok(Ok(true)) => {
+            Json(SuccessResponse::new(format!("API Key #{} 已删除", id))).into_response()
+        }
+        Ok(Ok(false)) => {
             let error = AdminErrorResponse::not_found(format!("API Key #{} 不存在", id));
             (StatusCode::NOT_FOUND, Json(error)).into_response()
+        }
+        Ok(Err(e)) => {
+            let error = AdminErrorResponse::internal_error(e.to_string());
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response()
         }
         Err(e) => {
             let error = AdminErrorResponse::internal_error(e.to_string());
@@ -214,8 +245,24 @@ pub async fn get_key_usage_records(
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(50)
         .min(500);
-    let labels = state.service.credential_labels();
-    Json(tracker.get_records_paged(id, page, page_size, &labels)).into_response()
+    let tracker = std::sync::Arc::clone(tracker);
+    let service = std::sync::Arc::clone(&state.service);
+    match tokio::task::spawn_blocking(move || {
+        let labels = service.credential_labels();
+        tracker.get_records_paged(id, page, page_size, &labels)
+    })
+    .await
+    {
+        Ok(paged) => Json(paged).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error(format!(
+                "查询用量记录失败: {}",
+                e
+            ))),
+        )
+            .into_response(),
+    }
 }
 
 /// GET /api/admin/credentials/:id/usage/records?page=1&page_size=50
@@ -238,8 +285,24 @@ pub async fn get_credential_usage_records(
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(50)
         .min(500);
-    let labels = state.service.credential_labels();
-    Json(tracker.get_records_paged_by_credential(id, page, page_size, &labels)).into_response()
+    let tracker = std::sync::Arc::clone(tracker);
+    let service = std::sync::Arc::clone(&state.service);
+    match tokio::task::spawn_blocking(move || {
+        let labels = service.credential_labels();
+        tracker.get_records_paged_by_credential(id, page, page_size, &labels)
+    })
+    .await
+    {
+        Ok(paged) => Json(paged).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error(format!(
+                "查询账号用量记录失败: {}",
+                e
+            ))),
+        )
+            .into_response(),
+    }
 }
 
 /// GET /api/admin/credentials/:id/usage/summary
@@ -371,6 +434,9 @@ pub async fn get_daily_usage_records(
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
+    if !is_valid_date(&date) {
+        return bad_request("date 须为 YYYY-MM-DD 格式");
+    }
     let filter = match parse_usage_filter(&params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
@@ -383,9 +449,24 @@ pub async fn get_daily_usage_records(
         .get("page_size")
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(50);
-    let labels = state.service.credential_labels();
-    Json(tracker.get_records_paged_by_date_filtered(&date, page, page_size, &labels, filter))
-        .into_response()
+    let tracker = std::sync::Arc::clone(tracker);
+    let service = std::sync::Arc::clone(&state.service);
+    match tokio::task::spawn_blocking(move || {
+        let labels = service.credential_labels();
+        tracker.get_records_paged_by_date_filtered(&date, page, page_size, &labels, filter)
+    })
+    .await
+    {
+        Ok(paged) => Json(paged).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error(format!(
+                "查询日用量记录失败: {}",
+                e
+            ))),
+        )
+            .into_response(),
+    }
 }
 
 /// GET /api/admin/usage/records?from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&page_size=50&api_key_id=1&credential_id=2
@@ -399,7 +480,7 @@ pub async fn get_usage_records(
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
     let (from, to) = match parse_cst_date_range(&params) {
-        Ok(range) => range,
+        Ok(range) => (range.0.to_string(), range.1.to_string()),
         Err(message) => return bad_request(message),
     };
     let filter = match parse_usage_filter(&params) {
@@ -414,12 +495,25 @@ pub async fn get_usage_records(
         .get("page_size")
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(50);
-    let labels = state.service.credential_labels();
-    Json(
+    let tracker = std::sync::Arc::clone(tracker);
+    let service = std::sync::Arc::clone(&state.service);
+    match tokio::task::spawn_blocking(move || {
+        let labels = service.credential_labels();
         tracker
-            .get_records_paged_by_date_range_filtered(from, to, page, page_size, &labels, filter),
-    )
-    .into_response()
+            .get_records_paged_by_date_range_filtered(&from, &to, page, page_size, &labels, filter)
+    })
+    .await
+    {
+        Ok(paged) => Json(paged).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error(format!(
+                "查询区间用量记录失败: {}",
+                e
+            ))),
+        )
+            .into_response(),
+    }
 }
 
 /// GET /api/admin/usage/by-model?from=YYYY-MM-DD&to=YYYY-MM-DD&api_key_id=1&credential_id=2
@@ -471,6 +565,15 @@ fn parse_usage_filter(
     })
 }
 
+fn is_valid_date(s: &str) -> bool {
+    s.len() == 10
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        })
+        && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
+}
+
 /// 解析并校验 `from` / `to` 查询参数：严格 YYYY-MM-DD（零填充、合法日期）且 from <= to。
 /// 失败时返回对应的错误文案（调用方转 400）。
 fn parse_cst_date_range(
@@ -481,15 +584,6 @@ fn parse_cst_date_range(
     };
     let Some(to) = params.get("to") else {
         return Err("缺少 to 参数");
-    };
-    // 格式校验：严格 YYYY-MM-DD（零填充、合法日期；2026-13-01、2026-1-1 均拒绝。
-    // parse_from_str 的 %Y-%m-%d 接受非零填充，故先验长度/分隔符再 parse）；
-    // 合法格式前提下字符串比较等价日期比较
-    let is_valid_date = |s: &str| {
-        s.len() == 10
-            && s.as_bytes()[4] == b'-'
-            && s.as_bytes()[7] == b'-'
-            && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
     };
     if !is_valid_date(from) || !is_valid_date(to) {
         return Err("from/to 须为 YYYY-MM-DD 格式");
@@ -516,23 +610,40 @@ pub async fn download_usage_records(
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
     let (from, to) = match parse_cst_date_range(&params) {
-        Ok(range) => range,
+        Ok(range) => (range.0.to_string(), range.1.to_string()),
         Err(message) => return bad_request(message),
     };
     let filter = match parse_usage_filter(&params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
-    let emails = state.service.credential_emails();
-    let csv = tracker.export_records_csv(
-        ExportScope::DateRange { from, to, filter },
-        ExportAudience::Admin,
-        &emails,
-    );
-    csv_attachment(
-        &format!("usage-logs-{from}_{to}-{}.csv", export_timestamp()),
-        csv,
-    )
+    let filename = format!("usage-logs-{from}_{to}-{}.csv", export_timestamp());
+    let tracker = std::sync::Arc::clone(tracker);
+    let service = std::sync::Arc::clone(&state.service);
+    match tokio::task::spawn_blocking(move || {
+        let emails = service.credential_emails();
+        tracker.export_records_csv(
+            ExportScope::DateRange {
+                from: &from,
+                to: &to,
+                filter,
+            },
+            ExportAudience::Admin,
+            &emails,
+        )
+    })
+    .await
+    {
+        Ok(csv) => csv_attachment(&filename, csv),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error(format!(
+                "导出用量记录失败: {}",
+                e
+            ))),
+        )
+            .into_response(),
+    }
 }
 
 /// GET /api/admin/credentials/:id/usage/records/download
@@ -545,13 +656,25 @@ pub async fn download_credential_usage_records(
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
-    let emails = state.service.credential_emails();
-    let csv =
-        tracker.export_records_csv(ExportScope::Credential(id), ExportAudience::Admin, &emails);
-    csv_attachment(
-        &format!("usage-logs-credential-{id}-{}.csv", export_timestamp()),
-        csv,
-    )
+    let filename = format!("usage-logs-credential-{id}-{}.csv", export_timestamp());
+    let tracker = std::sync::Arc::clone(tracker);
+    let service = std::sync::Arc::clone(&state.service);
+    match tokio::task::spawn_blocking(move || {
+        let emails = service.credential_emails();
+        tracker.export_records_csv(ExportScope::Credential(id), ExportAudience::Admin, &emails)
+    })
+    .await
+    {
+        Ok(csv) => csv_attachment(&filename, csv),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error(format!(
+                "导出账号用量记录失败: {}",
+                e
+            ))),
+        )
+            .into_response(),
+    }
 }
 
 /// GET /api/admin/api-keys/:id/usage/records/download
@@ -564,12 +687,25 @@ pub async fn download_key_usage_records(
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
-    let emails = state.service.credential_emails();
-    let csv = tracker.export_records_csv(ExportScope::ApiKey(id), ExportAudience::Admin, &emails);
-    csv_attachment(
-        &format!("usage-logs-key-{id}-{}.csv", export_timestamp()),
-        csv,
-    )
+    let filename = format!("usage-logs-key-{id}-{}.csv", export_timestamp());
+    let tracker = std::sync::Arc::clone(tracker);
+    let service = std::sync::Arc::clone(&state.service);
+    match tokio::task::spawn_blocking(move || {
+        let emails = service.credential_emails();
+        tracker.export_records_csv(ExportScope::ApiKey(id), ExportAudience::Admin, &emails)
+    })
+    .await
+    {
+        Ok(csv) => csv_attachment(&filename, csv),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error(format!(
+                "导出 API Key 用量记录失败: {}",
+                e
+            ))),
+        )
+            .into_response(),
+    }
 }
 
 /// GET /api/admin/credentials/:id/failure-logs?page=1&page_size=50
@@ -715,6 +851,75 @@ mod tests {
         );
         let state = empty_admin_state().with_usage_tracker(tracker.clone());
         (state, tracker, guard)
+    }
+
+    #[tokio::test]
+    async fn invalid_api_key_changes_are_400_and_failed_renewal_is_atomic() {
+        use crate::model::api_key::{ApiKey, ApiKeyAuthResult, ApiKeyManager};
+        let guard = TempDirGuard::new();
+        let path = guard.0.join("keys.json");
+        let mut original = ApiKey::new(
+            1,
+            "old".into(),
+            Some(chrono::DateTime::<chrono::Utc>::MAX_UTC),
+            None,
+            "usd".into(),
+            Some(1.0),
+            None,
+        );
+        original.activated_at = Some(chrono::Utc::now());
+        let bytes = serde_json::to_vec(&[&original]).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let manager = Arc::new(ApiKeyManager::load(path.clone()).unwrap());
+        let state = empty_admin_state().with_api_key_manager(manager.clone());
+        for (field, value) in [
+            ("durationDays", serde_json::json!(-1.0)),
+            ("spendingLimit", serde_json::json!(-2)),
+            ("limitUnit", serde_json::json!("eur")),
+        ] {
+            let payload = serde_json::json!({"name":"changed", field: value});
+            let create = create_api_key(
+                State(state.clone()),
+                Json(serde_json::from_value(payload.clone()).unwrap()),
+            )
+            .await;
+            assert_eq!(create.into_response().status(), StatusCode::BAD_REQUEST);
+            let update = update_api_key(
+                State(state.clone()),
+                Path(1),
+                Json(serde_json::from_value(payload).unwrap()),
+            )
+            .await;
+            assert_eq!(update.into_response().status(), StatusCode::BAD_REQUEST);
+        }
+        let payload = serde_json::json!({"name":"changed", "durationDays":1});
+        let update = update_api_key(
+            State(state),
+            Path(1),
+            Json(serde_json::from_value(payload).unwrap()),
+        )
+        .await;
+        assert_eq!(update.into_response().status(), StatusCode::BAD_REQUEST);
+        assert_eq!(manager.get_by_id(1).unwrap().name, "old");
+        assert!(
+            matches!(manager.authenticate(&original.key), ApiKeyAuthResult::Valid {name,..} if &*name == "old")
+        );
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+
+    #[tokio::test]
+    async fn single_day_rejects_noncanonical_and_unrepresentable_dates() {
+        let (state, _tracker, _guard) = admin_state_with_usage_tracker();
+        for date in ["2026-2-01", "2026-02-29", "-262143-01-01", " 026-01-01"] {
+            let response = get_daily_usage_records(
+                State(state.clone()),
+                Path(date.into()),
+                axum::extract::Query(Default::default()),
+            )
+            .await
+            .into_response();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{date}");
+        }
     }
 
     /// 直接注入指定时间戳的记录（绕过 record() 的 Utc::now()，控制 CST 归属日）

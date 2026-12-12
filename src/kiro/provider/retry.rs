@@ -64,18 +64,12 @@ impl KiroProvider {
         thinking_adaptive_requested: bool,
         bound_ids: &[u64],
     ) -> anyhow::Result<(reqwest::Response, u64, u64)> {
-        // 模型感知路由：确保各账号的实际可用模型探测结果是新的。
-        // 探测是全局共享的（缓存 + 串行锁），放在并发 permit 之前，
-        // 避免冷启动时大量请求占着额度排队等探测
-        let model = Self::extract_model_from_request(request_body);
+        // 单遍零 DOM 提取 model / continuation_id / agent_mode，避免 3 次全量解析数 MB 请求体
+        let (model, continuation_id, agent_mode) = Self::extract_request_meta(request_body);
         self.token_manager
             .refresh_model_support_if_stale(model.as_deref(), bound_ids)
             .await;
 
-        let _permit = self.concurrency_limit.acquire().await?;
-        // 流式请求的响应体在上游 200 headers 返回后仍持续生成，受 reqwest
-        // 总超时约束，统一使用 `UPSTREAM_TIMEOUT_SECS` 长超时档；若使用较短
-        // 档位会在长生成中途被掐断（历史分档背景见常量注释）
         let use_long_timeout = is_stream || is_compact;
         let effective_pool = self.retry_pool_size(bound_ids);
         let max_retries = (effective_pool * MAX_RETRIES_PER_CREDENTIAL).min(MAX_TOTAL_RETRIES);
@@ -83,8 +77,6 @@ impl KiroProvider {
         let mut last_error: Option<anyhow::Error> = None;
         let api_type = if is_stream { "流式" } else { "非流式" };
 
-        // 尝试从请求体中提取会话 ID（模型信息已在上方提取）
-        let continuation_id = Self::extract_continuation_id_from_request(request_body);
         // 本次请求内已限流的账号：重试时避开，但不销毁 sticky 绑定
         let mut throttled_in_request: Vec<u64> = Vec::new();
         // cliProtocol：请求入口快照一次开关，所有重试共用同一形态（热切换只影响之后的新请求）；
@@ -107,7 +99,13 @@ impl KiroProvider {
             {
                 Ok(c) => c,
                 Err(e) => {
+                    if e.is::<crate::kiro::token_manager::PermanentSelectionError>() {
+                        return Err(e);
+                    }
                     last_error = Some(e);
+                    if attempt + 1 < max_retries {
+                        sleep(Self::retry_delay(attempt)).await;
+                    }
                     continue;
                 }
             };
@@ -130,8 +128,9 @@ impl KiroProvider {
                 continue;
             }
 
-            // 获取单账号并发 permit（非 sleep 的 continue/Err 分支依赖 _cred_permit 随作用域结束隐式释放；
-            // 仅进入 sleep 退避的分支需要显式 drop，以便退避等待期间归还槛位）
+            // 获取全局并发 permit 与单账号并发 permit（放在 RPM 门控之后、发包之前；
+            // 进入 sleep 退避前同步释放，防止限流退避休眠期间占满 50 个全局槽位饿死健康流量）
+            let _permit = self.concurrency_limit.acquire().await?;
             let _cred_permit = self.semaphore_for(ctx.id).acquire_owned().await?;
 
             // 选择下一个可用端点（单账号内轮询，跳过被封禁桶）
@@ -174,9 +173,11 @@ impl KiroProvider {
                         .token_manager
                         .credential_ids()
                         .iter()
+                        .filter(|id| bound_ids.is_empty() || bound_ids.contains(id))
                         .all(|id| throttled_in_request.contains(id));
                     if (small_pool || all_avoided) && attempt + 1 < max_retries {
                         drop(_cred_permit);
+                        drop(_permit);
                         sleep(Self::throttle_delay(attempt)).await;
                     }
                     continue;
@@ -198,9 +199,9 @@ impl KiroProvider {
                 cli,
             );
             let cred_attempt = next_cred_attempt(&mut cred_attempts, ctx.id);
-            let headers = match self.build_headers(
+            let headers = match self.build_headers_with_mode(
                 &ctx,
-                &effective_body,
+                agent_mode,
                 if cli { cred_attempt } else { attempt },
                 &endpoint,
                 cli.then_some(invocation_id.as_str()),
@@ -276,6 +277,7 @@ impl KiroProvider {
                     last_error = Some(e.into());
                     if attempt + 1 < max_retries {
                         drop(_cred_permit);
+                        drop(_permit);
                         sleep(Self::retry_delay(attempt)).await;
                     }
                     continue;
@@ -465,9 +467,20 @@ impl KiroProvider {
                     account_level,
                 }));
                 if attempt + 1 < max_retries {
+                    // 端点级限流且当前账号仍有其他未封禁端点时，立即切端点而不 GiveUp
+                    let has_other_endpoint = !account_level
+                        && self
+                            .select_endpoint(&ctx.credentials, attempt + 1)
+                            .is_some();
+                    if has_other_endpoint {
+                        drop(_cred_permit);
+                        drop(_permit);
+                        continue;
+                    }
                     match Self::throttle_action(small_pool, account_level, retry_after, attempt) {
                         ThrottleAction::Retry(delay) => {
                             drop(_cred_permit);
+                            drop(_permit);
                             sleep(delay).await;
                         }
                         ThrottleAction::GiveUp => {
@@ -501,6 +514,7 @@ impl KiroProvider {
                 ));
                 if attempt + 1 < max_retries {
                     drop(_cred_permit);
+                    drop(_permit);
                     sleep(Self::retry_delay(attempt)).await;
                 }
                 continue;
@@ -527,6 +541,7 @@ impl KiroProvider {
             ));
             if attempt + 1 < max_retries {
                 drop(_cred_permit);
+                drop(_permit);
                 sleep(Self::retry_delay(attempt)).await;
             }
         }

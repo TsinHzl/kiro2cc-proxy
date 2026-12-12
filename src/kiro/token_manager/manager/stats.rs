@@ -1,6 +1,6 @@
 //! 凭据统计持久化：stats.json 防抖写入、缓存目录与统计文件路径管理。
 use super::super::entry::{CredentialEntry, DisabledReason, HealthStatus, StatsEntry};
-use super::super::types::{MultiTokenManager, STATS_SAVE_DEBOUNCE};
+use super::super::types::{ManagerState, MultiTokenManager, STATS_SAVE_DEBOUNCE};
 use crate::common::fs::atomic_write;
 use crate::kiro::model::credentials::KiroCredentials;
 use chrono::{DateTime, Utc};
@@ -11,81 +11,82 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration as StdDuration, Instant};
 
 impl MultiTokenManager {
-    /// 将账号列表回写到源文件
-    ///
-    /// 仅在以下条件满足时回写：
-    /// - 源文件是多账号格式（数组）
-    /// - credentials_path 已设置
-    ///
-    /// # Returns
-    /// - `Ok(true)` - 成功写入文件
-    /// - `Ok(false)` - 跳过写入（非多账号格式或无路径配置）
-    /// - `Err(_)` - 写入失败
+    /// 按源文件的单对象或数组格式保存账号；没有配置路径时返回 Ok(false)。
     pub(crate) fn persist_credentials(&self) -> anyhow::Result<bool> {
         use anyhow::Context;
 
         let path = match &self.credentials_path {
-            Some(p) => p,
+            Some(p) => p.clone(),
             None => return Ok(false),
         };
 
-        // 收集所有账号
-        let credentials: Vec<KiroCredentials> = {
-            let entries = self.entries.lock();
-            entries
-                .iter()
-                .map(|e| {
-                    let mut cred = e.credentials.clone();
-                    cred.canonicalize_auth_method();
-                    // 仅把「手动禁用」同步到配置文件——它是用户的显式意图，必须长期生效。
-                    // 额度耗尽/连续失败属于运行时自动判定，写入这里会在重启后（若 stats
-                    // 缓存缺失）被当成手动禁用，从而绕过所有自愈逻辑把账号永久钉死。
-                    cred.disabled = e.disabled && e.disabled_reason == Some(DisabledReason::Manual);
-                    cred
-                })
-                .collect()
-        };
+        // 严格锁序：persist_lock -> entries，保证采集快照与落盘原子串行，
+        // 避免并发写时旧快照覆盖新轮换出来的 refreshToken。
+        crate::common::fs::run_blocking_io(|| {
+            let _guard = self.persist_lock.lock();
+            let do_write = || -> anyhow::Result<()> {
+                let credentials: Vec<KiroCredentials> = {
+                    let entries = self.entries.lock();
+                    entries
+                        .iter()
+                        .map(|e| {
+                            let mut cred = e.credentials.clone();
+                            cred.canonicalize_auth_method();
+                            // 仅把「手动禁用」同步到配置文件——它是用户的显式意图，必须长期生效。
+                            // 额度耗尽/连续失败属于运行时自动判定，写入这里会在重启后（若 stats
+                            // 缓存缺失）被当成手动禁用，从而绕过所有自愈逻辑把账号永久钉死。
+                            cred.disabled =
+                                e.disabled && e.disabled_reason == Some(DisabledReason::Manual);
+                            cred
+                        })
+                        .collect()
+                };
 
-        // 单账号格式（credentials.json 原为单对象）时保持单对象形状回写，避免把用户
-        // 原本的单对象文件强行转成数组；账号被删光清空后没有形状可保持，回退为数组
-        // （加载时仍可正确解析为空多账号格式）。
-        let json = if !self.is_multiple_format.load(Ordering::Relaxed) && credentials.len() == 1 {
-            serde_json::to_string_pretty(&credentials[0]).context("序列化账号失败")?
-        } else {
-            serde_json::to_string_pretty(&credentials).context("序列化账号失败")?
-        };
+                // 单账号格式（credentials.json 原为单对象）时保持单对象形状回写，避免把用户
+                // 原本的单对象文件强行转成数组；账号被删光清空后没有形状可保持，回退为数组
+                // （加载时仍可正确解析为空多账号格式）。
+                let json =
+                    if !self.is_multiple_format.load(Ordering::Relaxed) && credentials.len() == 1 {
+                        serde_json::to_string_pretty(&credentials[0]).context("序列化账号失败")?
+                    } else {
+                        serde_json::to_string_pretty(&credentials).context("序列化账号失败")?
+                    };
 
-        // 原子写 + 串行化，确保数据落盘且不被并发写交错（容器持久化卷必须 fsync）
-        let write_result = {
-            let path = path.clone();
-            let json = json.clone();
-            let do_write = move || -> std::io::Result<()> {
-                let _guard = self.persist_lock.lock();
-                atomic_write(&path, json.as_bytes())
+                if let Err(e) = atomic_write(&path, json.as_bytes()) {
+                    let detail = format!(
+                        "回写账号文件失败: path={:?}, credentials_count={}, json_bytes={}, os_error={:?}",
+                        path,
+                        credentials.len(),
+                        json.len(),
+                        e
+                    );
+                    tracing::error!("{}", detail);
+                    anyhow::bail!(detail);
+                }
+                Ok(())
             };
-            if tokio::runtime::Handle::try_current().is_ok() {
-                tokio::task::block_in_place(do_write)
-            } else {
-                do_write()
-            }
-        };
 
-        if let Err(e) = write_result {
-            let detail = format!(
-                "回写账号文件失败: path={:?}, credentials_count={}, json_bytes={}, os_error={:?}",
-                path,
-                credentials.len(),
-                json.len(),
-                e
-            );
-            tracing::error!("{}", detail);
-            anyhow::bail!(detail);
-        }
+            let result = do_write();
+            self.credentials_save_pending
+                .store(result.is_err(), Ordering::Release);
+            result
+        })?;
 
         tracing::debug!("已回写账号到文件（已 fsync）: {:?}", path);
         Ok(true)
     }
 
+    /// Retry the local snapshot without repeating an upstream token rotation.
+    pub fn flush_pending_credentials(&self) -> anyhow::Result<bool> {
+        if self.credentials_save_pending.load(Ordering::Acquire) {
+            self.persist_credentials()
+        } else {
+            Ok(false)
+        }
+    }
+}
+
+impl ManagerState {
     /// 获取缓存目录（账号文件所在目录）
     pub fn cache_dir(&self) -> Option<PathBuf> {
         self.credentials_path
@@ -97,7 +98,9 @@ impl MultiTokenManager {
     pub(crate) fn stats_path(&self) -> Option<PathBuf> {
         self.cache_dir().map(|d| d.join("kiro_stats.json"))
     }
+}
 
+impl MultiTokenManager {
     /// 历史最大账号 ID 计数器文件路径
     ///
     /// 与 credentials.json 同目录持久化，独立于账号列表本身，确保账号被删除后
@@ -141,20 +144,16 @@ impl MultiTokenManager {
             return;
         };
         let credentials_path = self.credentials_path.clone();
-        let in_memory = self.next_id_counter.load(Ordering::Relaxed);
-        let do_write = move || {
+        let do_write = || {
+            let _guard = self.persist_lock.lock();
+            let in_memory = self.next_id_counter.load(Ordering::Relaxed);
             let on_disk = Self::load_id_counter_from_path(credentials_path.as_deref());
             let target = on_disk.max(min_value).max(in_memory);
             let json = serde_json::json!({ "maxId": target }).to_string();
             atomic_write(&path, json.as_bytes())
         };
 
-        let _guard = self.persist_lock.lock();
-        let result = if tokio::runtime::Handle::try_current().is_ok() {
-            tokio::task::block_in_place(do_write)
-        } else {
-            do_write()
-        };
+        let result = crate::common::fs::run_blocking_io(do_write);
         if let Err(e) = result {
             tracing::warn!("保存账号 ID 计数器失败: {}", e);
         }
@@ -218,79 +217,158 @@ impl MultiTokenManager {
             }
         }
         *self.last_stats_save_at.lock() = Some(Instant::now());
-        self.stats_dirty.store(false, Ordering::Relaxed);
         tracing::info!("已从缓存加载 {} 条统计数据", stats.len());
     }
 
-    /// 将当前统计数据持久化到磁盘
-    pub(crate) fn save_stats(&self) {
-        let path = match self.stats_path() {
-            Some(p) => p,
-            None => return,
-        };
+    pub(super) fn mark_stats_changed(&self) {
+        self.stats_generation.fetch_add(1, Ordering::AcqRel);
+    }
 
-        let stats: HashMap<String, StatsEntry> = {
-            let entries = self.entries.lock();
-            entries
-                .iter()
-                .map(|e| {
-                    (
-                        e.id.to_string(),
-                        StatsEntry {
-                            success_count: e.success_count,
-                            last_used_at: e.last_used_at.clone(),
-                            throttle_count: e.throttle_count,
-                            last_throttled_wall: e.last_throttled_wall.map(|t| t.to_rfc3339()),
-                            // 仅持久化自动判定的原因；Manual 由 credentials.json 承载，
-                            // 写入 stats 会让手动/自动禁用无法区分
-                            disabled_reason: e.disabled_reason.filter(|r| {
-                                matches!(
-                                    r,
-                                    DisabledReason::QuotaExceeded
-                                        | DisabledReason::QuotaLimitReached
-                                        | DisabledReason::TooManyFailures
-                                        | DisabledReason::InvalidRefreshToken
-                                        | DisabledReason::TooManyRefreshFailures
-                                        | DisabledReason::ProfileArnMissing
-                                )
-                            }),
-                            quota_exhausted_at: e.quota_exhausted_at.map(|t| t.to_rfc3339()),
-                            quota_reset_at: e.quota_reset_at.map(|t| t.to_rfc3339()),
-                            quota_reserve_fingerprint: e.quota_reserve_fingerprint.clone(),
-                        },
-                    )
-                })
-                .collect()
-        };
+    /// Critical state transitions save immediately. Keep the generation pending on I/O errors.
+    pub(super) fn save_changed_stats(&self) {
+        self.mark_stats_changed();
+        self.try_save_stats();
+    }
+}
 
-        match serde_json::to_string_pretty(&stats) {
-            Ok(json) => {
-                let _guard = self.persist_lock.lock();
-                if let Err(e) = atomic_write(&path, json.as_bytes()) {
-                    tracing::warn!("保存统计缓存失败: {}", e);
-                } else {
-                    *self.last_stats_save_at.lock() = Some(Instant::now());
-                    self.stats_dirty.store(false, Ordering::Relaxed);
-                }
-            }
-            Err(e) => tracing::warn!("序列化统计数据失败: {}", e),
+impl ManagerState {
+    pub(super) fn stats_pending(&self) -> bool {
+        self.stats_flushed_generation.load(Ordering::Acquire)
+            < self.stats_generation.load(Ordering::Acquire)
+    }
+
+    pub(super) fn try_save_stats(&self) {
+        if let Err(e) = self.save_stats() {
+            tracing::warn!("保存统计缓存失败: {e:#}");
         }
     }
 
-    /// 标记统计数据已更新，并按 debounce 策略决定是否立即落盘
+    /// Serialize snapshot and write under the same lock. Only acknowledge the sampled generation.
+    pub fn save_stats(&self) -> anyhow::Result<bool> {
+        let Some(path) = self.stats_path() else {
+            return Ok(false);
+        };
+        crate::common::fs::run_blocking_io(|| {
+            let _guard = self.persist_lock.lock();
+            let (sampled_gen, stats) = {
+                let entries = self.entries.lock();
+                let generation = self.stats_generation.load(Ordering::Acquire);
+                let stats: HashMap<String, StatsEntry> = entries
+                    .iter()
+                    .map(|e| {
+                        (
+                            e.id.to_string(),
+                            StatsEntry {
+                                success_count: e.success_count,
+                                last_used_at: e.last_used_at.clone(),
+                                throttle_count: e.throttle_count,
+                                last_throttled_wall: e.last_throttled_wall.map(|t| t.to_rfc3339()),
+                                // 仅持久化自动判定的原因；Manual 由 credentials.json 承载，
+                                // 写入 stats 会让手动/自动禁用无法区分
+                                disabled_reason: e.disabled_reason.filter(|r| {
+                                    matches!(
+                                        r,
+                                        DisabledReason::QuotaExceeded
+                                            | DisabledReason::QuotaLimitReached
+                                            | DisabledReason::TooManyFailures
+                                            | DisabledReason::InvalidRefreshToken
+                                            | DisabledReason::TooManyRefreshFailures
+                                            | DisabledReason::ProfileArnMissing
+                                    )
+                                }),
+                                quota_exhausted_at: e.quota_exhausted_at.map(|t| t.to_rfc3339()),
+                                quota_reset_at: e.quota_reset_at.map(|t| t.to_rfc3339()),
+                                quota_reserve_fingerprint: e.quota_reserve_fingerprint.clone(),
+                            },
+                        )
+                    })
+                    .collect();
+                (generation, stats)
+            };
+
+            #[cfg(test)]
+            AFTER_STATS_SNAPSHOT.with(|hook| {
+                if let Some(hook) = hook.take() {
+                    hook();
+                }
+            });
+
+            let written = serde_json::to_vec_pretty(&stats)
+                .map_err(anyhow::Error::from)
+                .and_then(|json| atomic_write(&path, &json).map_err(anyhow::Error::from));
+            let mut last = self.last_stats_save_at.lock();
+            if let Err(e) = written {
+                *last = None;
+                return Err(e);
+            }
+            self.stats_flushed_generation
+                .store(sampled_gen, Ordering::Release);
+            // A simultaneous update may have skipped its own flush after this writer reserved
+            // the debounce slot. Leave it eligible for the next report and for Drop.
+            *last = if self.stats_pending() {
+                None
+            } else {
+                Some(Instant::now())
+            };
+            Ok(true)
+        })
+    }
+}
+
+impl MultiTokenManager {
+    /// 标记统计数据已更新，并按 debounce 策略决定是否立即落盘。
+    ///
+    /// 在 `last_stats_save_at` 锁内原子预占本次落盘槽位，消除每 30 秒高并发下
+    /// 多请求同时判定超时而触发的 `fsync` 惊群效应。
     pub(crate) fn save_stats_debounced(&self) {
-        self.stats_dirty.store(true, Ordering::Relaxed);
+        self.mark_stats_changed();
+        self.save_stats_if_due();
+    }
+
+    fn save_stats_if_due(&self) {
+        if self.credentials_path.is_none() {
+            return;
+        }
 
         let should_flush = {
-            let last = *self.last_stats_save_at.lock();
-            match last {
+            let mut last = self.last_stats_save_at.lock();
+            let due = match *last {
                 Some(last_saved_at) => last_saved_at.elapsed() >= STATS_SAVE_DEBOUNCE,
                 None => true,
+            };
+            if due {
+                *last = Some(Instant::now());
+                true
+            } else {
+                false
             }
         };
 
         if should_flush {
-            self.save_stats();
+            self.try_save_stats();
+        }
+    }
+
+    /// Service-lifetime tail flush: a quiet account can have a final debounced update
+    /// or a failed write without another request to trigger the next attempt.
+    pub(super) async fn run_stats_timer(
+        &self,
+        mut shutdown: tokio::sync::watch::Receiver<bool>,
+        period: StdDuration,
+    ) {
+        loop {
+            tokio::select! {
+                biased;
+                _ = shutdown.wait_for(|stop| *stop) => return,
+                _ = tokio::time::sleep(period) => {
+                    if let Err(e) = self.flush_pending_credentials() {
+                        tracing::warn!("补写账号文件失败: {e}");
+                    }
+                    if self.stats_pending() {
+                        self.save_stats_if_due();
+                    }
+                }
+            }
         }
     }
 
@@ -336,5 +414,100 @@ impl MultiTokenManager {
         } else {
             HealthStatus::Healthy
         }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static AFTER_STATS_SNAPSHOT: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::config::Config;
+    use std::sync::Arc;
+
+    fn manager_on_disk() -> (PathBuf, Arc<MultiTokenManager>) {
+        let dir = std::env::temp_dir().join(format!("kiro-stats-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let config_path = dir.join("config.json");
+        std::fs::write(&config_path, "{}").unwrap();
+        let manager = MultiTokenManager::new(
+            Config::load(&config_path).unwrap(),
+            vec![KiroCredentials::default()],
+            None,
+            Some(dir.join("credentials.json")),
+            true,
+        )
+        .unwrap();
+        (dir, Arc::new(manager))
+    }
+
+    fn saved_count(dir: &Path) -> u64 {
+        let stats: HashMap<String, StatsEntry> =
+            serde_json::from_slice(&std::fs::read(dir.join("kiro_stats.json")).unwrap()).unwrap();
+        stats["1"].success_count
+    }
+
+    #[tokio::test]
+    async fn debounced_save_retains_change_after_snapshot() {
+        let (dir, manager) = manager_on_disk();
+        let concurrent = manager.clone();
+        AFTER_STATS_SNAPSHOT.with(|hook| {
+            hook.set(Some(Box::new(move || {
+                std::thread::spawn(move || concurrent.report_success(1))
+                    .join()
+                    .unwrap();
+            })))
+        });
+        manager.report_success(1);
+        assert_eq!(saved_count(&dir), 1);
+        assert!(manager.stats_pending());
+        let (stop, shutdown) = tokio::sync::watch::channel(false);
+        let timer = tokio::spawn({
+            let manager = manager.clone();
+            async move {
+                manager
+                    .run_stats_timer(shutdown, StdDuration::from_millis(5))
+                    .await
+            }
+        });
+        tokio::time::timeout(StdDuration::from_secs(2), async {
+            while manager.stats_pending() {
+                tokio::time::sleep(StdDuration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        stop.send(true).unwrap();
+        timer.await.unwrap();
+        assert_eq!(saved_count(&dir), 2);
+        drop(manager);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn stats_failure_retries_next_report_on_current_thread() {
+        let (dir, manager) = manager_on_disk();
+        let stats = manager.stats_path().unwrap();
+        std::fs::create_dir(&stats).unwrap();
+        manager.report_success(1);
+        assert!(manager.save_stats().is_err());
+        assert!(manager.stats_pending());
+        std::fs::remove_dir(&stats).unwrap();
+        manager.report_success(1);
+        assert!(!manager.stats_pending());
+        assert_eq!(saved_count(&dir), 2);
+
+        manager.set_load_balancing_mode("balanced".into()).unwrap();
+        assert_eq!(
+            Config::load(dir.join("config.json"))
+                .unwrap()
+                .load_balancing_mode,
+            "balanced"
+        );
+        drop(manager);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

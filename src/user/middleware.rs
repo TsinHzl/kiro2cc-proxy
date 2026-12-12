@@ -69,9 +69,9 @@ pub async fn user_auth_middleware(
         } => {
             request.extensions_mut().insert(UserContext {
                 key_id: id,
-                key_name: name,
+                key_name: name.to_string(),
                 spending_limit,
-                limit_unit,
+                limit_unit: limit_unit.to_string(),
             });
             next.run(request).await
         }

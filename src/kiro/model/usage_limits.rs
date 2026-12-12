@@ -119,7 +119,7 @@ pub struct UsageBreakdown {
 
     /// 当前使用量（精确值）
     #[serde(default)]
-    pub current_usage_with_precision: f64,
+    pub current_usage_with_precision: Option<f64>,
 
     /// 奖励额度列表
     #[serde(default)]
@@ -139,7 +139,7 @@ pub struct UsageBreakdown {
 
     /// 使用限额（精确值）
     #[serde(default)]
-    pub usage_limit_with_precision: f64,
+    pub usage_limit_with_precision: Option<f64>,
 }
 
 /// 奖励额度
@@ -193,7 +193,7 @@ pub struct FreeTrialInfo {
 
     /// 当前使用量（精确值）
     #[serde(default)]
-    pub current_usage_with_precision: f64,
+    pub current_usage_with_precision: Option<f64>,
 
     /// 免费试用过期时间 (Unix 时间戳，秒)
     #[serde(default)]
@@ -209,12 +209,34 @@ pub struct FreeTrialInfo {
 
     /// 使用限额（精确值）
     #[serde(default)]
-    pub usage_limit_with_precision: f64,
+    pub usage_limit_with_precision: Option<f64>,
 }
 
 // ============ 便捷方法实现 ============
 
+impl UsageBreakdown {
+    pub fn resolved_current_usage(&self) -> f64 {
+        self.current_usage_with_precision
+            .unwrap_or(self.current_usage.max(0) as f64)
+    }
+
+    pub fn resolved_usage_limit(&self) -> f64 {
+        self.usage_limit_with_precision
+            .unwrap_or(self.usage_limit.max(0) as f64)
+    }
+}
+
 impl FreeTrialInfo {
+    pub fn resolved_current_usage(&self) -> f64 {
+        self.current_usage_with_precision
+            .unwrap_or(self.current_usage.max(0) as f64)
+    }
+
+    pub fn resolved_usage_limit(&self) -> f64 {
+        self.usage_limit_with_precision
+            .unwrap_or(self.usage_limit.max(0) as f64)
+    }
+
     /// 检查免费试用是否处于激活状态
     pub fn is_active(&self) -> bool {
         self.free_trial_status
@@ -275,7 +297,7 @@ impl UsageLimitsResponse {
             .or_else(|| self.primary_breakdown().and_then(|b| b.next_date_reset))
     }
 
-    /// 获取总使用限额（精确值）
+    /// 获取总使用限额（精确值优先，精确值缺失 时回退整数值）
     ///
     /// 累加基础额度、激活的免费试用额度和激活的奖励额度
     pub fn usage_limit(&self) -> f64 {
@@ -283,13 +305,13 @@ impl UsageLimitsResponse {
             return 0.0;
         };
 
-        let mut total = breakdown.usage_limit_with_precision;
+        let mut total = breakdown.resolved_usage_limit();
 
         // 累加激活的 free trial 额度
         if let Some(trial) = &breakdown.free_trial_info
             && trial.is_active()
         {
-            total += trial.usage_limit_with_precision;
+            total += trial.resolved_usage_limit();
         }
 
         // 累加激活的 bonus 额度
@@ -302,7 +324,7 @@ impl UsageLimitsResponse {
         total
     }
 
-    /// 获取总当前使用量（精确值）
+    /// 获取总当前使用量（精确值优先，精确值缺失 时回退整数值）
     ///
     /// 累加基础使用量、激活的免费试用使用量和激活的奖励使用量
     pub fn current_usage(&self) -> f64 {
@@ -310,13 +332,13 @@ impl UsageLimitsResponse {
             return 0.0;
         };
 
-        let mut total = breakdown.current_usage_with_precision;
+        let mut total = breakdown.resolved_current_usage();
 
         // 累加激活的 free trial 使用量
         if let Some(trial) = &breakdown.free_trial_info
             && trial.is_active()
         {
-            total += trial.current_usage_with_precision;
+            total += trial.resolved_current_usage();
         }
 
         // 累加激活的 bonus 使用量
@@ -594,5 +616,41 @@ mod tests {
 
         let empty: UsageLimitsResponse = serde_json::from_str("{}").unwrap();
         assert_eq!(empty.resolved_next_date_reset(), None);
+    }
+
+    #[test]
+    fn explicit_precision_zero_overrides_all_integer_fields() {
+        let resp: UsageLimitsResponse = serde_json::from_str(
+            r#"{"usageBreakdownList":[{
+                "usageLimit": 500, "usageLimitWithPrecision": 0.0,
+                "currentUsage": 120, "currentUsageWithPrecision": 0.0,
+                "freeTrialInfo": {
+                    "usageLimit": 50, "usageLimitWithPrecision": 0.0,
+                    "currentUsage": 10, "currentUsageWithPrecision": 0.0,
+                    "freeTrialStatus": "ACTIVE"
+                }
+            }]}"#,
+        )
+        .unwrap();
+        assert_eq!(resp.current_usage(), 0.0);
+        assert_eq!(resp.usage_limit(), 0.0);
+    }
+
+    #[test]
+    fn falls_back_to_integer_fields_when_precision_fields_missing() {
+        let resp: UsageLimitsResponse = serde_json::from_str(
+            r#"{"usageBreakdownList":[{
+                "usageLimit": 500,
+                "currentUsage": 120,
+                "freeTrialInfo": {
+                    "usageLimit": 50,
+                    "currentUsage": 10,
+                    "freeTrialStatus": "ACTIVE"
+                }
+            }]}"#,
+        )
+        .unwrap();
+        assert_eq!(resp.usage_limit(), 550.0);
+        assert_eq!(resp.current_usage(), 130.0);
     }
 }

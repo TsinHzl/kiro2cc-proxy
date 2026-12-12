@@ -173,7 +173,7 @@ pub(crate) async fn start_social_login(
             redirect_uri: KIRO_SOCIAL_REDIRECT_URI.to_string(),
             expires_at: expires_after(Duration::from_secs(SOCIAL_SESSION_TTL_SECS)),
         },
-    );
+    )?;
 
     Ok(StartKiroSocialLoginResponse {
         auth_url: url,
@@ -190,13 +190,8 @@ pub(crate) async fn finish_social_login(
 ) -> Result<KiroCredentials, KiroLoginError> {
     let callback = parse_callback_url(&req.callback_url)?;
 
-    // 会话以 state 为 key，查表命中即代表 state 来自本服务签发的登录会话
-    // （state 为 16 字节随机量，不可枚举）。
-    // 用 take 一次性取出：并发重复提交时只有一个请求能拿到 verifier，
-    // 第二个请求会因会话已被消费而直接返回 SessionExpired。
-    let pending = sessions
-        .take(&callback.state)
-        .ok_or(KiroLoginError::SessionExpired)?;
+    // 用 take_social 原子校验类型并一次性取出：不会误删设备码会话，同时防止并发重复提交
+    let pending = sessions.take_social(&callback.state)?;
     let (verifier, redirect_uri) = match pending {
         PendingLogin::Social {
             code_verifier,
@@ -204,9 +199,7 @@ pub(crate) async fn finish_social_login(
             ..
         } => (code_verifier, redirect_uri),
         PendingLogin::Device { .. } => {
-            return Err(KiroLoginError::Invalid(
-                "该会话不是 Social 登录会话".to_string(),
-            ));
+            unreachable!("take_social 保证仅返回 Social 会话")
         }
     };
 

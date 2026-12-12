@@ -120,6 +120,10 @@ impl BridgeState {
         }
     }
 
+    pub(crate) fn has_unfinished_search(&self) -> bool {
+        matches!(self.phase, BridgePhase::Collecting { .. })
+    }
+
     /// 是否还有剩余截获轮次
     pub(crate) fn has_remaining_rounds(&self) -> bool {
         self.rounds_used < self.max_rounds
@@ -168,11 +172,10 @@ pub(crate) fn bridge_handle_event(
                 input_buffer.push_str(&tu.input);
                 if tu.stop {
                     // 截获完成：解析 query → 发可见性块 → 记录待执行搜索 → 回 PassThrough
-                    ctx.output_full_text.push_str(input_buffer);
-                    ctx.visible_full_text.push_str(input_buffer);
-
                     let query = parse_bridge_query(input_buffer);
                     let events = build_web_search_visibility_events(ctx, tool_use_id, &query);
+                    ctx.output_full_text.push_str(input_buffer);
+                    ctx.visible_full_text.push_str(input_buffer);
                     state.pending.push_back(PendingSearch {
                         tool_use_id: tool_use_id.clone(),
                         query,
@@ -201,11 +204,10 @@ pub(crate) fn bridge_handle_event(
                 };
                 // 首个分片即带 stop=true（单事件完整调用）→ 立即完成截获
                 if tu.stop {
-                    ctx.output_full_text.push_str(&tu.input);
-                    ctx.visible_full_text.push_str(&tu.input);
-
                     let query = parse_bridge_query(&tu.input);
                     let events = build_web_search_visibility_events(ctx, &id, &query);
+                    ctx.output_full_text.push_str(&tu.input);
+                    ctx.visible_full_text.push_str(&tu.input);
                     state.pending.push_back(PendingSearch {
                         tool_use_id: id.clone(),
                         query,
@@ -237,7 +239,7 @@ fn build_web_search_visibility_events(
     tool_use_id: &str,
     query: &str,
 ) -> Vec<SseEvent> {
-    let mut events = ctx.finish_native_thinking();
+    let mut events = ctx.finish_text_before_tool();
 
     // server_tool_use 块：start + input_json_delta + stop
     let idx = ctx.state_manager.next_block_index();
@@ -273,7 +275,7 @@ fn build_web_search_visibility_events(
         events.push(stop);
     }
 
-    events
+    ctx.render_outbound(events)
 }
 
 /// 构造 `web_search_tool_result` 可见性块（D4，携带真实 MCP 搜索结果）
@@ -286,7 +288,7 @@ pub(crate) fn build_web_search_result_events(
     tool_use_id: &str,
     search_results: &Option<websearch::WebSearchResults>,
 ) -> Vec<SseEvent> {
-    let mut events = ctx.finish_native_thinking();
+    let mut events = ctx.finish_text_before_tool();
 
     let search_content = search_results_to_json_array(search_results);
 
@@ -308,7 +310,7 @@ pub(crate) fn build_web_search_result_events(
         events.push(stop);
     }
 
-    events
+    ctx.render_outbound(events)
 }
 
 /// 构建续请求体（D3：手工构建，绕过 validate_tool_pairing）
@@ -436,8 +438,39 @@ pub(crate) enum BridgeRoundOutcome {
 /// 分支完成（`if round_in_flight.is_some()`）：轮次执行期间该分支挂起等待，
 /// ping/deadline 分支照常就绪触发——桥接轮执行期间下游心跳不再中断，
 /// 且耗尽的 body_stream 借条件前置不再被 poll（避免 flatten 重入误收尾）。
+/// 带自动取消守卫的后台桥接任务句柄：客户端中途断开导致 SSE 流被 Drop 时自动 abort 后台任务，
+/// 防止 MCP 搜索与续流继续消耗上游配额。
+pub(crate) struct AbortOnDropJoinHandle<T>(tokio::task::JoinHandle<T>);
+
+impl<T> AbortOnDropJoinHandle<T> {
+    pub(crate) fn new(handle: tokio::task::JoinHandle<T>) -> Self {
+        Self(handle)
+    }
+
+    pub(crate) fn abort(&self) {
+        self.0.abort();
+    }
+}
+
+impl<T> std::future::Future for AbortOnDropJoinHandle<T> {
+    type Output = Result<T, tokio::task::JoinError>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        std::pin::Pin::new(&mut self.0).poll(cx)
+    }
+}
+
+impl<T> Drop for AbortOnDropJoinHandle<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 pub(crate) type InFlightRound = (
-    tokio::task::JoinHandle<(BridgeState, BridgeRoundOutcome)>,
+    AbortOnDropJoinHandle<(BridgeState, BridgeRoundOutcome)>,
     // 本轮对应的 web_search tool_use_id（轮次完成后构建配对结果块用）
     String,
 );
@@ -539,8 +572,13 @@ pub(crate) async fn bridge_execute_round_owned(
     bridge_ctx: BridgeContext,
     mut bridge: BridgeState,
     pending: PendingSearch,
+    deadline: Option<tokio::time::Instant>,
 ) -> (BridgeState, BridgeRoundOutcome) {
-    let outcome = bridge_execute_round(&provider, &bridge_ctx, &mut bridge, pending).await;
+    // 下游暂停读取 SSE 时，后台任务仍须按同一 deadline 取消上游请求。
+    let round = bridge_execute_round(&provider, &bridge_ctx, &mut bridge, pending);
+    let outcome = super::stream::before_deadline(deadline, round)
+        .await
+        .unwrap_or(BridgeRoundOutcome::Failed(None));
     (bridge, outcome)
 }
 

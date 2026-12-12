@@ -11,7 +11,7 @@
 //! ┌─────────────────┐
 //! │      Ready      │  (初始态，就绪接收数据)
 //! └────────┬────────┘
-//!          │ feed() 提供数据
+//!          │ decode_chunk() 提供数据
 //!          ↓
 //! ┌─────────────────┐
 //! │     Parsing     │  decode() 尝试解析
@@ -32,7 +32,7 @@
 //! ```
 
 use super::error::{ParseError, ParseResult};
-use super::frame::{Frame, PRELUDE_SIZE, parse_frame};
+use super::frame::{Frame, PRELUDE_SIZE, parse_frame_from_bytes_mut};
 use bytes::{Buf, BytesMut};
 
 /// 默认最大缓冲区大小 (16 MB)
@@ -74,11 +74,8 @@ pub enum DecoderState {
 ///
 /// let mut decoder = EventStreamDecoder::new();
 ///
-/// // 提供流数据
-/// decoder.feed(chunk)?;
-///
-/// // 解码所有可用帧
-/// for result in decoder.decode_iter() {
+/// // 交替接收数据并解码可用帧
+/// for result in decoder.decode_chunk(chunk) {
 ///     match result {
 ///         Ok(frame) => println!("Got frame: {:?}", frame.event_type()),
 ///         Err(e) => eprintln!("Parse error: {}", e),
@@ -141,31 +138,6 @@ impl EventStreamDecoder {
         }
     }
 
-    /// 向解码器提供数据
-    ///
-    /// # Returns
-    /// - `Ok(())` - 数据已添加到缓冲区
-    /// - `Err(BufferOverflow)` - 缓冲区已满
-    pub fn feed(&mut self, data: &[u8]) -> ParseResult<()> {
-        // 检查缓冲区大小限制
-        let new_size = self.buffer.len() + data.len();
-        if new_size > self.max_buffer_size {
-            return Err(ParseError::BufferOverflow {
-                size: new_size,
-                max: self.max_buffer_size,
-            });
-        }
-
-        self.buffer.extend_from_slice(data);
-
-        // 从 Recovering 状态恢复到 Ready
-        if self.state == DecoderState::Recovering {
-            self.state = DecoderState::Ready;
-        }
-
-        Ok(())
-    }
-
     /// 尝试解码下一个帧
     ///
     /// # Returns
@@ -190,12 +162,9 @@ impl EventStreamDecoder {
         // 转移到 Parsing 状态
         self.state = DecoderState::Parsing;
 
-        match parse_frame(&self.buffer) {
-            Ok(Some((frame, consumed))) => {
-                // 成功解析。契约：consumed == total_length >= MIN_MESSAGE_SIZE(16) > 0
-                // （见 frame.rs 的 total_length 下限校验）。consumed > 0 是迭代器
-                // 终止的前提——advance(0) 会使 decode_iter 在成功路径上无限吐帧。
-                self.buffer.advance(consumed);
+        match parse_frame_from_bytes_mut(&mut self.buffer) {
+            Ok(Some(frame)) => {
+                // 成功解析：parse_frame_from_bytes_mut 已通过 BytesMut::split_to 零拷贝推进缓冲
                 self.state = DecoderState::Ready;
                 self.frames_decoded += 1;
                 self.error_count = 0; // 重置连续错误计数
@@ -232,9 +201,35 @@ impl EventStreamDecoder {
         }
     }
 
-    /// 创建解码迭代器
-    pub fn decode_iter(&mut self) -> DecodeIter<'_> {
-        DecodeIter { decoder: self }
+    /// 按缓冲区剩余容量分批接收数据，每次填充之间先消费已到齐的帧。
+    pub fn decode_chunk<'a>(&'a mut self, data: &'a [u8]) -> DecodeIter<'a> {
+        DecodeIter {
+            decoder: self,
+            remaining: data,
+            done: false,
+        }
+    }
+
+    /// 在 HTTP EOF 时检查最后一帧是否已完整解码。
+    pub fn finish_eof(&self) -> ParseResult<()> {
+        if self.state == DecoderState::Stopped {
+            return Err(ParseError::TooManyErrors {
+                count: self.error_count,
+                last_error: "解码器已停止".to_string(),
+            });
+        }
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        let needed = if self.buffer.len() >= PRELUDE_SIZE {
+            u32::from_be_bytes(self.buffer[..4].try_into().unwrap()) as usize
+        } else {
+            PRELUDE_SIZE
+        };
+        Err(ParseError::Incomplete {
+            needed,
+            available: self.buffer.len(),
+        })
     }
 
     /// 尝试容错恢复
@@ -263,7 +258,9 @@ impl EventStreamDecoder {
             }
 
             // Data 阶段错误：帧边界正确但数据损坏，跳过整个帧
-            ParseError::MessageCrcMismatch { .. } | ParseError::HeaderParseFailed(_) => {
+            ParseError::MessageCrcMismatch { .. }
+            | ParseError::HeaderParseFailed(_)
+            | ParseError::InvalidHeaderType(_) => {
                 // 尝试读取 total_length 来跳过整帧
                 if self.buffer.len() >= PRELUDE_SIZE {
                     let total_length = u32::from_be_bytes([
@@ -380,25 +377,38 @@ impl EventStreamDecoder {
 /// 解码迭代器
 pub struct DecodeIter<'a> {
     decoder: &'a mut EventStreamDecoder,
+    remaining: &'a [u8],
+    done: bool,
 }
 
-impl<'a> Iterator for DecodeIter<'a> {
+impl Iterator for DecodeIter<'_> {
     type Item = ParseResult<Frame>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        // 仅 Stopped（错误过多终止态）停止迭代。
-        // Recovering 不再提前返回 None：try_recover 已 advance 缓冲区，
-        // 应在同一 chunk 内立即重试解析后续帧，否则坏帧之后的有效帧
-        // 会被推迟到下个 chunk；若当前是最后一个 chunk，将永久丢失。
-        if self.decoder.state == DecoderState::Stopped {
-            return None;
+        while !self.done {
+            match self.decoder.decode() {
+                Ok(Some(frame)) => return Some(Ok(frame)),
+                Err(error) => {
+                    self.done = self.decoder.state == DecoderState::Stopped;
+                    return Some(Err(error));
+                }
+                Ok(None) if self.remaining.is_empty() => self.done = true,
+                Ok(None) => {
+                    let free = self.decoder.max_buffer_size - self.decoder.buffer.len();
+                    if free == 0 {
+                        self.done = true;
+                        return Some(Err(ParseError::BufferOverflow {
+                            size: self.decoder.buffer.len().saturating_add(1),
+                            max: self.decoder.max_buffer_size,
+                        }));
+                    }
+                    let (next, remaining) = self.remaining.split_at(free.min(self.remaining.len()));
+                    self.remaining = remaining;
+                    self.decoder.buffer.extend_from_slice(next);
+                }
+            }
         }
-
-        match self.decoder.decode() {
-            Ok(Some(frame)) => Some(Ok(frame)),
-            Ok(None) => None,
-            Err(e) => Some(Err(e)),
-        }
+        None
     }
 }
 
@@ -417,31 +427,35 @@ mod tests {
     #[test]
     fn test_decoder_feed() {
         let mut decoder = EventStreamDecoder::new();
-        assert!(decoder.feed(&[1, 2, 3, 4]).is_ok());
+        assert!(decoder.decode_chunk(&[1, 2, 3, 4]).next().is_none());
         assert_eq!(decoder.buffer_len(), 4);
     }
 
     #[test]
     fn test_decoder_buffer_overflow() {
-        let mut decoder = EventStreamDecoder::with_config(1024, 5, 100);
-        let result = decoder.feed(&[0u8; 101]);
-        assert!(matches!(result, Err(ParseError::BufferOverflow { .. })));
+        let mut decoder = EventStreamDecoder::with_config(8, 5, 8);
+        let result = decoder.decode_chunk(&minimal_valid_frame()).next();
+        assert!(matches!(
+            result,
+            Some(Err(ParseError::BufferOverflow { .. }))
+        ));
     }
 
     #[test]
     fn test_decoder_insufficient_data() {
         let mut decoder = EventStreamDecoder::new();
-        decoder.feed(&[0u8; 10]).unwrap();
-
-        let result = decoder.decode();
-        assert!(matches!(result, Ok(None)));
+        assert!(decoder.decode_chunk(&[0u8; 10]).next().is_none());
+        assert!(matches!(
+            decoder.finish_eof(),
+            Err(ParseError::Incomplete { available: 10, .. })
+        ));
         assert_eq!(decoder.state(), DecoderState::Ready);
     }
 
     #[test]
     fn test_decoder_reset() {
         let mut decoder = EventStreamDecoder::new();
-        decoder.feed(&[1, 2, 3, 4]).unwrap();
+        assert!(decoder.decode_chunk(&[1, 2, 3, 4]).next().is_none());
 
         decoder.reset();
         assert_eq!(decoder.state(), DecoderState::Ready);
@@ -485,7 +499,64 @@ mod tests {
         buf
     }
 
-    /// 回归：坏字节前缀 + 合法帧在同一次 decode_iter 中都应被处理。
+    #[test]
+    fn max_frame_tail_and_next_frame_in_same_chunk() {
+        use crate::kiro::parser::crc::crc32;
+        let size = DEFAULT_MAX_BUFFER_SIZE;
+        let mut bytes = vec![0; size];
+        bytes[..4].copy_from_slice(&(size as u32).to_be_bytes());
+        let prelude_crc = crc32(&bytes[..8]);
+        bytes[8..12].copy_from_slice(&prelude_crc.to_be_bytes());
+        let crc = crc32(&bytes[..size - 4]);
+        bytes[size - 4..].copy_from_slice(&crc.to_be_bytes());
+        bytes.extend(minimal_valid_frame());
+
+        // Exercise both an oversized HTTP chunk and one that straddles the boundary.
+        for split in [0, size - 4] {
+            let mut decoder = EventStreamDecoder::new();
+            assert!(decoder.decode_chunk(&bytes[..split]).next().is_none());
+            let lengths = decoder
+                .decode_chunk(&bytes[split..])
+                .map(|frame| frame.unwrap().payload.len())
+                .collect::<Vec<_>>();
+            assert_eq!(lengths, [size - 16, 0]);
+            decoder.finish_eof().unwrap();
+        }
+    }
+
+    #[test]
+    fn stopped_decoder_fails_eof() {
+        let mut decoder = EventStreamDecoder::new();
+        assert!(
+            decoder
+                .decode_chunk(&[0xff; 32])
+                .any(|r| matches!(r, Err(ParseError::TooManyErrors { .. })))
+        );
+        assert!(matches!(
+            decoder.finish_eof(),
+            Err(ParseError::TooManyErrors { .. })
+        ));
+    }
+
+    #[test]
+    fn invalid_header_length_preserves_next_frame_for_every_split() {
+        let good = minimal_valid_frame();
+        let mut bad = good.clone();
+        bad[4..8].copy_from_slice(&1u32.to_be_bytes());
+        let crc = crate::kiro::parser::crc::crc32(&bad[..8]);
+        bad[8..12].copy_from_slice(&crc.to_be_bytes());
+        let data = [good.as_slice(), &bad, &good].concat();
+        for split in 0..=data.len() {
+            let mut decoder = EventStreamDecoder::new();
+            let mut errors = 0;
+            for chunk in [&data[..split], &data[split..]] {
+                errors += decoder.decode_chunk(chunk).filter(Result::is_err).count();
+            }
+            assert_eq!((decoder.frames_decoded(), errors), (2, 1), "split={split}");
+        }
+    }
+
+    /// 回归：坏字节前缀 + 合法帧在同一次 decode_chunk 中都应被处理。
     /// 修复前 Recovering 状态会让迭代器提前 return None，导致坏帧之后
     /// 的有效帧被丢弃（若是最后一个 chunk 则永久丢失）。
     #[test]
@@ -493,11 +564,10 @@ mod tests {
         let mut decoder = EventStreamDecoder::new();
         let mut data = vec![0xFFu8]; // 1 个坏字节，触发 Prelude 错误 + 逐字节跳过
         data.extend_from_slice(&minimal_valid_frame());
-        decoder.feed(&data).unwrap();
 
         let mut frames = 0;
         let mut errors = 0;
-        for result in decoder.decode_iter() {
+        for result in decoder.decode_chunk(&data) {
             match result {
                 Ok(_) => frames += 1,
                 Err(_) => errors += 1,

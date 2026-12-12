@@ -2,14 +2,21 @@
 //! 限流事件日志模块
 //!
 //! 记录每个 credential 收到 429 响应的事件详情，持久化到 `throttle_log.json`。
+//!
+//! 性能与可靠性优化：
+//! - 内部改用 `HashMap<u64, VecDeque<ThrottleEvent>>` 按账号分桶，写入裁剪 O(1)、
+//!   单账号查询 O(K)（上限 500）、全量批量统计 `counts_within_all` 单遍 O(E)；
+//! - 序列化与原子落盘全部在 `spawn_blocking` 中执行（`atomic_write`），消除异步阻塞与裸写损坏；
+//! - 定时保存与显式 `flush()` 共用单个写手，停机时等待写盘确认。
 
+use crate::common::fs::{StoreWriter, atomic_write};
 use chrono::{DateTime, Utc};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use tokio::sync::mpsc;
 
 /// 单条限流事件
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,8 +30,6 @@ pub struct ThrottleEvent {
     pub response_body: String,
     pub created_at: DateTime<Utc>,
     /// 多端点 LB：限流命中的端点名（kebab-case）
-    ///
-    /// `None` 表示非 LB 路径（如 MCP）或旧调用点（向后兼容：序列化时不写出）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
 }
@@ -34,25 +39,23 @@ const MAX_EVENTS_PER_CREDENTIAL: usize = 500;
 
 /// 限流日志存储
 pub struct ThrottleLogStore {
-    events: Arc<RwLock<Vec<ThrottleEvent>>>,
-
-    dirty_tx: Option<mpsc::UnboundedSender<()>>,
+    events: Arc<RwLock<HashMap<u64, VecDeque<ThrottleEvent>>>>,
+    writer: Option<StoreWriter>,
 }
 
 impl ThrottleLogStore {
     /// 创建空的 store（用于加载失败时降级）
     pub fn empty<P: AsRef<Path>>(_path: P) -> Self {
         Self {
-            events: Arc::new(RwLock::new(Vec::new())),
-
-            dirty_tx: None,
+            events: Arc::new(RwLock::new(HashMap::new())),
+            writer: None,
         }
     }
 
     /// 从文件加载，文件不存在则创建空列表
     pub fn load<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
         let path = path.as_ref().to_path_buf();
-        let events = if path.exists() {
+        let flat: Vec<ThrottleEvent> = if path.exists() {
             let content = fs::read_to_string(&path)?;
             if content.trim().is_empty() {
                 Vec::new()
@@ -62,73 +65,42 @@ impl ThrottleLogStore {
         } else {
             Vec::new()
         };
-        let events = Arc::new(RwLock::new(events));
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let events_clone = events.clone();
-        let path_clone = path.clone();
 
-        tokio::spawn(async move {
-            let mut dirty = false;
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
-            loop {
-                tokio::select! {
-                    res = rx.recv() => {
-                        match res {
-                            Some(_) => dirty = true,
-                            None => {
-                                if dirty
-                                    && let Err(e) = Self::save_internal(&events_clone, &path_clone).await {
-                                        tracing::error!("Graceful shutdown throttle log save failed: {}", e);
-                                    }
-                                break;
-                            }
-                        }
-                    }
-                    _ = interval.tick() => {
-                        if dirty {
-                            if let Err(e) = Self::save_internal(&events_clone, &path_clone).await {
-                                tracing::error!("Failed to save throttle log: {}", e);
-                            } else {
-                                dirty = false;
-                            }
-                        }
-                    }
-                }
+        let mut by_cred: HashMap<u64, VecDeque<ThrottleEvent>> = HashMap::new();
+        for ev in flat {
+            let deque = by_cred.entry(ev.credential_id).or_default();
+            deque.push_back(ev);
+            while deque.len() > MAX_EVENTS_PER_CREDENTIAL {
+                deque.pop_front();
             }
-        });
+        }
 
+        let events = Arc::new(RwLock::new(by_cred));
+        let events_to_save = Arc::clone(&events);
+        let writer = StoreWriter::start("throttle log", false, move || {
+            let content = {
+                let map = events_to_save.read();
+                let flat: Vec<&ThrottleEvent> = map.values().flatten().collect();
+                serde_json::to_vec(&flat)?
+            };
+            atomic_write(&path, &content)?;
+            Ok(())
+        });
         Ok(Self {
             events,
-
-            dirty_tx: Some(tx),
+            writer: Some(writer),
         })
     }
 
-    async fn save_internal(
-        events: &Arc<RwLock<Vec<ThrottleEvent>>>,
-        file_path: &Path,
-    ) -> anyhow::Result<()> {
-        let content = {
-            let e = events.read();
-            serde_json::to_string(&*e)?
-        };
-        let path = file_path.to_path_buf();
-        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&path, content)?;
-            Ok(())
-        })
-        .await??;
-        Ok(())
+    pub async fn flush(&self) -> anyhow::Result<()> {
+        let writer = self
+            .writer
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("throttle log persistence unavailable"))?;
+        writer.flush().await
     }
 
-    /// 记录一次限流事件
-    ///
-    /// `endpoint`：
-    /// - `Some("ide" / "runtime" / "codewhisperer" / "amazonq")`：多端点 LB 命中桶
-    /// - `None`：MCP 路径或旧调用点（向后兼容，序列化时跳过字段）
+    /// 记录一次限流事件（O(1) 分桶追加与裁剪）
     pub fn record(
         &self,
         credential_id: u64,
@@ -159,30 +131,16 @@ impl ThrottleLogStore {
         };
 
         {
-            let mut events = self.events.write();
-            events.push(event);
-
-            // 按 credential_id 裁剪
-            let count = events
-                .iter()
-                .filter(|e| e.credential_id == credential_id)
-                .count();
-            if count > MAX_EVENTS_PER_CREDENTIAL {
-                let excess = count - MAX_EVENTS_PER_CREDENTIAL;
-                let mut removed = 0;
-                events.retain(|e| {
-                    if removed < excess && e.credential_id == credential_id {
-                        removed += 1;
-                        false
-                    } else {
-                        true
-                    }
-                });
+            let mut map = self.events.write();
+            let deque = map.entry(credential_id).or_default();
+            deque.push_back(event);
+            while deque.len() > MAX_EVENTS_PER_CREDENTIAL {
+                deque.pop_front();
             }
         }
 
-        if let Some(tx) = &self.dirty_tx {
-            let _ = tx.send(());
+        if let Some(writer) = &self.writer {
+            writer.mark_dirty();
         }
     }
 
@@ -199,12 +157,10 @@ impl ThrottleLogStore {
         }
 
         let owned: Vec<ThrottleEvent> = {
-            let events = self.events.read();
-            events
-                .iter()
-                .filter(|e| e.credential_id == credential_id)
-                .cloned()
-                .collect()
+            let map = self.events.read();
+            map.get(&credential_id)
+                .map(|d| d.iter().cloned().collect())
+                .unwrap_or_default()
         };
 
         let total = owned.len();
@@ -248,36 +204,44 @@ impl ThrottleLogStore {
         }
     }
 
-    /// 统计指定 credential 在 `since` 时间点（含）之后的限流事件数
+    /// 统计指定 credential 在 `since` 时间点（含）之后的限流事件数（O(K)，K ≤ 500）
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn count_within(&self, credential_id: u64, since: DateTime<Utc>) -> usize {
-        let events = self.events.read();
-        events
-            .iter()
-            .filter(|e| e.credential_id == credential_id && e.created_at >= since)
-            .count()
+        let map = self.events.read();
+        map.get(&credential_id)
+            .map(|d| d.iter().filter(|e| e.created_at >= since).count())
+            .unwrap_or(0)
+    }
+
+    /// 一次性统计全部账号在 `since` 之后的限流事件数（单次加锁 O(E)，消除管理页 O(M×E) 轮询）
+    pub fn counts_within_all(&self, since: DateTime<Utc>) -> HashMap<u64, usize> {
+        let map = self.events.read();
+        let mut out = HashMap::with_capacity(map.len());
+        for (&cid, deque) in map.iter() {
+            let count = deque.iter().filter(|e| e.created_at >= since).count();
+            if count > 0 {
+                out.insert(cid, count);
+            }
+        }
+        out
     }
 
     /// 测试辅助：按 credential_id 取出对应事件集合交给闭包修改，再写回。
-    /// 仅用于单元测试中调整 `created_at` 等字段模拟历史数据。
     #[cfg(test)]
     pub(crate) fn with_events_for_test(
         &self,
         credential_id: u64,
         mut f: impl FnMut(&mut Vec<ThrottleEvent>),
     ) {
-        let mut events = self.events.write();
-        let mut mine: Vec<ThrottleEvent> = Vec::new();
-        let mut others: Vec<ThrottleEvent> = Vec::new();
-        for e in events.drain(..) {
-            if e.credential_id == credential_id {
-                mine.push(e);
-            } else {
-                others.push(e);
-            }
-        }
+        let mut map = self.events.write();
+        let mut mine: Vec<ThrottleEvent> = map
+            .remove(&credential_id)
+            .map(|d| d.into_iter().collect())
+            .unwrap_or_default();
         f(&mut mine);
-        events.extend(mine);
-        events.extend(others);
+        if !mine.is_empty() {
+            map.insert(credential_id, mine.into_iter().collect());
+        }
     }
 }
 
@@ -301,7 +265,6 @@ pub struct ThrottleLogItem {
     pub status_code: u16,
     pub response_body: String,
     pub created_at: DateTime<Utc>,
-    /// 多端点 LB：限流命中的端点名（None 时不序列化，向后兼容）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
 }
@@ -318,14 +281,12 @@ mod tests {
         assert_eq!(page.records.len(), 1);
         assert_eq!(page.records[0].endpoint.as_deref(), Some("codewhisperer"));
 
-        // JSON 序列化必须含 "endpoint" 字段
         let json = serde_json::to_string(&page.records[0]).unwrap();
         assert!(json.contains("\"endpoint\":\"codewhisperer\""));
     }
 
     #[test]
     fn test_record_without_endpoint_omits_field_in_json() {
-        // 向后兼容：MCP / 旧调用点 endpoint=None → JSON 不写出 endpoint 字段
         let store = ThrottleLogStore::empty("unused");
         store.record(1, "mcp", 429, "rate limited", None);
         let page = store.get_paged(1, 0, 10);
@@ -338,7 +299,6 @@ mod tests {
 
     #[test]
     fn test_throttle_event_backward_compatible_deserialization() {
-        // 旧版本 JSON（无 endpoint 字段）应能成功反序列化
         let legacy = r#"{
             "credentialId": 1,
             "requestType": "api",
@@ -383,6 +343,8 @@ mod tests {
             store.record(1, "api", 429, "{}", None);
         }
         assert_eq!(store.count_within(1, now - Duration::days(7)), 3);
+        let all = store.counts_within_all(now - Duration::days(7));
+        assert_eq!(all.get(&1).copied(), Some(3));
     }
 
     #[test]

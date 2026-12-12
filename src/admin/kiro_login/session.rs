@@ -45,11 +45,18 @@ pub(crate) enum PendingLogin {
     },
 }
 
+/// 登录会话容量上限，防止被恶意发起大量未完成登录耗尽内存
+pub(super) const MAX_LOGIN_SESSIONS: usize = 1000;
+
 impl PendingLogin {
     /// 会话是否已过期
     fn is_expired(&self, now: Instant) -> bool {
+        now >= self.expires_at()
+    }
+
+    fn expires_at(&self) -> Instant {
         match self {
-            Self::Social { expires_at, .. } | Self::Device { expires_at, .. } => now >= *expires_at,
+            Self::Social { expires_at, .. } | Self::Device { expires_at, .. } => *expires_at,
         }
     }
 }
@@ -95,15 +102,34 @@ impl KiroLoginSessions {
         Self::default()
     }
 
-    /// 写入会话，顺带清理已过期项
-    pub(crate) fn put(&self, key: String, pending: PendingLogin) {
+    /// 写入会话，顺带清理已过期项并强制容量上限
+    pub(crate) fn put(&self, key: String, pending: PendingLogin) -> Result<(), KiroLoginError> {
         let now = Instant::now();
         let mut map = self.inner.lock();
         map.retain(|_, v| !v.is_expired(now));
+        if map.len() >= MAX_LOGIN_SESSIONS && !map.contains_key(&key) {
+            let oldest_key = map
+                .iter()
+                .filter(|(_, v)| {
+                    !matches!(
+                        v,
+                        PendingLogin::Device {
+                            in_flight: true,
+                            ..
+                        }
+                    )
+                })
+                .min_by_key(|(_, v)| v.expires_at())
+                .map(|(k, _)| k.clone())
+                .ok_or(KiroLoginError::CapacityReached)?;
+            map.remove(&oldest_key);
+        }
         map.insert(key, pending);
+        Ok(())
     }
 
     /// 取出并删除会话（一次性消费）；过期视为不存在
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn take(&self, key: &str) -> Option<PendingLogin> {
         let now = Instant::now();
         let mut map = self.inner.lock();
@@ -114,6 +140,24 @@ impl KiroLoginSessions {
                 None
             }
             None => None,
+        }
+    }
+
+    /// 原子校验并一次性取出 Social 会话：若命中 Device 会话则**不删除**并报错，
+    /// 防止误传设备码 session id 到 Social 接口破坏进行中的设备码会话。
+    pub(crate) fn take_social(&self, key: &str) -> Result<PendingLogin, KiroLoginError> {
+        let now = Instant::now();
+        let mut map = self.inner.lock();
+        match map.get(key) {
+            Some(pending) if pending.is_expired(now) => {
+                map.remove(key);
+                Err(KiroLoginError::SessionExpired)
+            }
+            Some(PendingLogin::Social { .. }) => Ok(map.remove(key).expect("key checked present")),
+            Some(PendingLogin::Device { .. }) => Err(KiroLoginError::Invalid(
+                "该会话不是 Social 登录会话".to_string(),
+            )),
+            None => Err(KiroLoginError::SessionExpired),
         }
     }
 
@@ -240,7 +284,42 @@ impl Drop for DevicePollLease {
     }
 }
 
-/// 构造一个指定 TTL 的过期时刻（便于测试）
+/// 构造一个指定 TTL 的过期时刻（带溢出防御，避免异常超大 TTL 触发 Instant 加法 panic）
 pub(crate) fn expires_after(ttl: Duration) -> Instant {
-    Instant::now() + ttl
+    let now = Instant::now();
+    now.checked_add(ttl)
+        .unwrap_or_else(|| now + Duration::from_secs(3600))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn take_social_does_not_delete_device_session() {
+        let sessions = KiroLoginSessions::new();
+        sessions
+            .put(
+                "dev-1".to_string(),
+                PendingLogin::Device {
+                    region: "us-east-1".to_string(),
+                    client_id: "cid".to_string(),
+                    client_secret: "csec".to_string(),
+                    device_code: "dcode".to_string(),
+                    interval: 5,
+                    enterprise: false,
+                    expires_at: expires_after(Duration::from_secs(300)),
+                    in_flight: false,
+                },
+            )
+            .unwrap();
+        let err = sessions
+            .take_social("dev-1")
+            .expect_err("设备码会话不应被 Social 端点消费");
+        assert!(matches!(err, KiroLoginError::Invalid(_)));
+        assert!(
+            sessions.peek("dev-1").is_some(),
+            "误传设备码 session id 到 Social 接口不得删除设备码会话"
+        );
+    }
 }

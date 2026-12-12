@@ -151,10 +151,20 @@ pub(crate) fn override_thinking_from_model_name(payload: &mut MessagesRequest) {
     });
 
     if is_opus_adaptive {
-        payload.output_config = Some(OutputConfig {
-            effort: "high".to_string(),
-            format: None,
-        });
+        match payload.output_config.as_mut() {
+            Some(existing) => {
+                // 保留客户端已传入的 json_schema 等 format 配置，仅补齐默认 effort
+                if existing.effort.trim().is_empty() {
+                    existing.effort = "high".to_string();
+                }
+            }
+            None => {
+                payload.output_config = Some(OutputConfig {
+                    effort: "high".to_string(),
+                    format: None,
+                });
+            }
+        }
     }
 }
 

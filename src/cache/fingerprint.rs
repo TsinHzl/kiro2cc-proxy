@@ -22,7 +22,7 @@ use crate::model::config::CacheSimulationConfig;
 use crate::token::count_tokens;
 use parking_lot::{Mutex, RwLock};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -229,20 +229,15 @@ impl FingerprintTracker {
         let max_bp = self.config.fingerprint_max_breakpoints_per_account.max(1);
         let now = Instant::now();
 
-        {
-            let need_create = !self.tables.read().contains_key(account_id);
-            if need_create {
-                let mut w = self.tables.write();
-                w.entry(account_id.to_string())
-                    .or_insert_with(|| Mutex::new(FingerprintTable::default()));
-            }
+        let mut tables = self.tables.read();
+        if !tables.contains_key(account_id) {
+            drop(tables);
+            let mut writer = self.tables.write();
+            writer.entry(account_id.to_owned()).or_default();
+            // Keep the new entry pinned until its first update is complete.
+            tables = parking_lot::RwLockWriteGuard::downgrade(writer);
         }
-
-        let tables = self.tables.read();
-        let Some(mtx) = tables.get(account_id) else {
-            return;
-        };
-        let mut tbl = mtx.lock();
+        let mut tbl = tables[account_id].lock();
 
         let mut matched = 0usize;
         let limit = profile.len().min(tbl.breakpoints.len());
@@ -274,6 +269,12 @@ impl FingerprintTracker {
         }
     }
 
+    /// 当前指纹追踪是否启用（供入口跳过无谓的全量哈希构建）
+    #[inline]
+    pub fn is_enabled(&self) -> bool {
+        self.config.fingerprint_enabled
+    }
+
     pub fn evict_expired(&self) {
         if !self.config.fingerprint_enabled {
             return;
@@ -282,16 +283,36 @@ impl FingerprintTracker {
         let ttl_1h = Duration::from_secs(self.config.fingerprint_ttl_1h);
         let now = Instant::now();
 
-        let tables = self.tables.read();
-        for mtx in tables.values() {
-            let mut tbl = mtx.lock();
-            tbl.breakpoints.retain(|b| {
-                let ttl = match b.tier {
-                    EphemeralTier::FiveM => ttl_5m,
-                    EphemeralTier::OneH => ttl_1h,
-                };
-                now.duration_since(b.last_hit_at) <= ttl
-            });
+        let mut empty_accounts = Vec::new();
+        {
+            let tables = self.tables.read();
+            for (account_id, mtx) in tables.iter() {
+                let mut tbl = mtx.lock();
+                // 累积 SHA-256 严格依赖前缀下标连续对齐：一旦某前缀段过期，
+                // 后续段按位置 zip 必失配，必须从首个过期位置 truncate（而非 retain 挖洞错位）。
+                if let Some(first_expired) = tbl.breakpoints.iter().position(|b| {
+                    let ttl = match b.tier {
+                        EphemeralTier::FiveM => ttl_5m,
+                        EphemeralTier::OneH => ttl_1h,
+                    };
+                    now.duration_since(b.last_hit_at) > ttl
+                }) {
+                    tbl.breakpoints.truncate(first_expired);
+                }
+                if tbl.breakpoints.is_empty() {
+                    empty_accounts.push(account_id.clone());
+                }
+            }
+        }
+        if !empty_accounts.is_empty() {
+            let mut tables = self.tables.write();
+            for account_id in empty_accounts {
+                if let Some(mtx) = tables.get(&account_id)
+                    && mtx.lock().breakpoints.is_empty()
+                {
+                    tables.remove(&account_id);
+                }
+            }
         }
     }
 }
@@ -318,25 +339,28 @@ fn canonicalize_content_block(block: &serde_json::Value, tools: Option<&[Tool]>)
             .unwrap_or_default(),
         "tool_use" => {
             let name = block.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let input = block
-                .get("input")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null);
-            format!("tool_use:{}:{}", name, canonical_json(&input))
+            let input = block.get("input").unwrap_or(&serde_json::Value::Null);
+            let mut out = String::with_capacity(16 + name.len());
+            out.push_str("tool_use:");
+            out.push_str(name);
+            out.push(':');
+            let mut buf = Vec::with_capacity(64);
+            write_canonical_json(&mut buf, input);
+            if let Ok(s) = std::str::from_utf8(&buf) {
+                out.push_str(s);
+            }
+            out
         }
         "tool_result" => {
             let id = block
                 .get("tool_use_id")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let inner = block
-                .get("content")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null);
+            let inner = block.get("content").unwrap_or(&serde_json::Value::Null);
             format!(
                 "tool_result:{}:{}",
                 id,
-                canonicalize_message_content(&inner, tools)
+                canonicalize_message_content(inner, tools)
             )
         }
         // Tool Search 协议：tool_reference 块代表"此处加载了某个 deferred 工具"。
@@ -382,28 +406,43 @@ fn canonicalize_content_block(block: &serde_json::Value, tools: Option<&[Tool]>)
     }
 }
 
-/// 对象键按 JSON 字符串编码（加引号并转义）：否则键 `a:1,b` 与两个键 `a`、`b`
-/// 会规范化成同一串，导致不同内容得到相同哈希
-pub(crate) fn json_key(k: &str) -> String {
-    serde_json::Value::String(k.to_owned()).to_string()
+/// 零中间 `String`/`BTreeMap` 分配地将规范化 JSON 写入复用缓冲区（与旧 `canonical_json` 逐字节等价）。
+pub(crate) fn write_canonical_json(buf: &mut Vec<u8>, v: &serde_json::Value) {
+    match v {
+        serde_json::Value::Object(m) => {
+            buf.push(b'{');
+            let mut keys: Vec<&str> = m.keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            for (idx, k) in keys.into_iter().enumerate() {
+                if idx > 0 {
+                    buf.push(b',');
+                }
+                let _ = serde_json::to_writer(&mut *buf, k);
+                buf.push(b':');
+                write_canonical_json(buf, &m[k]);
+            }
+            buf.push(b'}');
+        }
+        serde_json::Value::Array(arr) => {
+            buf.push(b'[');
+            for (idx, item) in arr.iter().enumerate() {
+                if idx > 0 {
+                    buf.push(b',');
+                }
+                write_canonical_json(buf, item);
+            }
+            buf.push(b']');
+        }
+        other => {
+            let _ = serde_json::to_writer(&mut *buf, other);
+        }
+    }
 }
 
 pub(crate) fn canonical_json(v: &serde_json::Value) -> String {
-    match v {
-        serde_json::Value::Object(m) => {
-            let sorted: BTreeMap<&String, &serde_json::Value> = m.iter().collect();
-            let mut parts: Vec<String> = Vec::with_capacity(sorted.len());
-            for (k, val) in sorted {
-                parts.push(format!("{}:{}", json_key(k), canonical_json(val)));
-            }
-            format!("{{{}}}", parts.join(","))
-        }
-        serde_json::Value::Array(arr) => {
-            let parts: Vec<String> = arr.iter().map(canonical_json).collect();
-            format!("[{}]", parts.join(","))
-        }
-        other => other.to_string(),
-    }
+    let mut buf = Vec::with_capacity(128);
+    write_canonical_json(&mut buf, v);
+    String::from_utf8(buf).unwrap_or_default()
 }
 
 fn hex_short(bytes: &[u8]) -> String {
@@ -507,6 +546,44 @@ mod tests {
             u.cache_read_input_tokens + u.cache_creation_input_tokens,
             total
         );
+    }
+
+    #[test]
+    fn first_updates_survive_concurrent_empty_table_cleanup() {
+        let tracker = FingerprintTracker::new_for_test(cfg(true, 300));
+        let profile = vec![ContentSegment {
+            hash: [42; 32],
+            cumulative_tokens: 10,
+        }];
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for _ in 0..128 {
+                    barrier.wait();
+                    tracker.evict_expired();
+                    barrier.wait();
+                }
+            });
+            for i in 0..128 {
+                let id = i.to_string();
+                // Alternate fresh insertions and accounts that eviction can already reclaim.
+                if i % 2 == 0 {
+                    tracker.tables.write().entry(id.clone()).or_default();
+                }
+                barrier.wait();
+                tracker.update(&id, profile.clone());
+                barrier.wait();
+            }
+            for i in 0..128 {
+                assert_eq!(
+                    tracker
+                        .compute(&i.to_string(), &profile, 100)
+                        .unwrap()
+                        .cache_read_input_tokens,
+                    10
+                );
+            }
+        });
     }
 
     #[test]

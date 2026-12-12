@@ -1,92 +1,115 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! JSON Schema 规范化：$ref 展开、Kiro 严格模式清洗
 
-/// 规范化 JSON Schema，修复 MCP/Agent SDK 工具定义中常见的类型问题。
-///
-/// Kiro 上游对工具 schema 比 Anthropic 更严格，`required: null`、`properties: null`、
-/// 嵌套属性不是 object、`items` 不是 schema，以及复杂 JSON Schema 关键字都可能触发
-/// 400 "Improperly formed request"。
-pub(super) fn normalize_json_schema(schema: serde_json::Value) -> serde_json::Value {
-    // 先就地展开 $ref（依赖 $defs/definitions），再规范化。
-    // Kiro 不认 $ref，未展开会让 MCP/pydantic/zod 工具的参数约束静默丢失，
-    // 该属性退化为无约束空对象。
-    let defs = extract_schema_defs(&schema);
-    // 总是运行 resolve：即便没有 $defs，也需把无法展开的 $ref（OpenAPI/外部形式）
-    // 显式降级为宽松 object，否则它们会被后续 retain 白名单清成空壳。
-    let resolved = resolve_schema_refs(schema, &defs, 0);
-    normalize_json_schema_inner(resolved, true)
-}
+use serde_json::{Map, Value, json};
+use std::collections::{HashMap, HashSet};
 
-/// 提取顶层 `$defs` / `definitions` 作为 $ref 解析表。
-fn extract_schema_defs(schema: &serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
-    let mut defs = serde_json::Map::new();
-    if let Some(obj) = schema.as_object() {
+/// Kiro 只支持一部分 JSON Schema。先展开可达的本地引用，再规范化。
+pub(super) fn normalize_json_schema(mut schema: Value) -> Value {
+    let mut defs = Map::new();
+    if let Some(root) = schema.as_object_mut() {
         for key in ["$defs", "definitions"] {
-            if let Some(serde_json::Value::Object(m)) = obj.get(key) {
-                for (k, v) in m {
-                    defs.insert(k.clone(), v.clone());
-                }
+            if let Some(Value::Object(values)) = root.remove(key) {
+                defs.extend(values);
             }
         }
     }
-    defs
+    let mut resolver = RefResolver {
+        defs: &defs,
+        costs: HashMap::new(),
+        visiting: HashSet::new(),
+        remaining: 4096,
+    };
+    resolver.resolve(&mut schema, 0);
+    normalize_json_schema_inner(schema, true)
 }
 
-/// 深度优先展开所有 `$ref`（仅支持 `#/$defs/<name>` 与 `#/definitions/<name>` 两种最常见形式）。
-/// `depth` 仅在 $ref 跳转时递增，超过上限视为循环引用，降级为宽松 object 兜底。
-fn resolve_schema_refs(
-    value: serde_json::Value,
-    defs: &serde_json::Map<String, serde_json::Value>,
-    depth: usize,
-) -> serde_json::Value {
-    const MAX_REF_DEPTH: usize = 16;
-    if depth > MAX_REF_DEPTH {
-        return serde_json::json!({ "type": "object", "additionalProperties": true });
-    }
-    match value {
-        serde_json::Value::Object(mut obj) => {
-            if let Some(serde_json::Value::String(ref_str)) = obj.get("$ref") {
-                let ref_str = ref_str.clone();
-                let name = ref_str
-                    .strip_prefix("#/$defs/")
-                    .or_else(|| ref_str.strip_prefix("#/definitions/"))
-                    .map(str::to_string);
-                obj.remove("$ref");
-                match name.as_ref().and_then(|n| defs.get(n)) {
-                    Some(target) => {
-                        // 展开目标后并入同级字段（不覆盖 $ref 旁已有的 description 等）。
-                        let resolved = resolve_schema_refs(target.clone(), defs, depth + 1);
-                        if let serde_json::Value::Object(robj) = resolved {
-                            for (k, v) in robj {
-                                obj.entry(k).or_insert(v);
-                            }
-                        }
-                    }
-                    None => {
-                        // 未命中：OpenAPI 风格（#/components/...）、外部 URL、或指向
-                        // 不存在的 def。无法展开，约束只能丢弃；显式标记为宽松 object
-                        // 而非留下空壳，并记日志便于排查工具参数约束丢失。
-                        tracing::debug!(
-                            "$ref 无法展开（非 #/$defs 形式或目标缺失），降级为宽松 object: {}",
-                            ref_str
-                        );
-                        obj.entry("type".to_string())
-                            .or_insert(serde_json::Value::String("object".to_string()));
+struct RefResolver<'a> {
+    defs: &'a Map<String, Value>,
+    costs: HashMap<String, (usize, usize)>,
+    visiting: HashSet<String>,
+    remaining: usize,
+}
+
+// Charge before cloning a referenced definition. Count both tree nodes and large
+// strings/keys so a shared, large definition cannot amplify memory unchecked.
+fn copy_cost(value: &Value, depth: usize, max_depth: &mut usize) -> usize {
+    *max_depth = (*max_depth).max(depth);
+    1usize
+        + match value {
+            Value::Object(map) => map
+                .iter()
+                .map(|(k, v)| k.len() / 256 + copy_cost(v, depth + 1, max_depth))
+                .sum::<usize>(),
+            Value::Array(array) => array
+                .iter()
+                .map(|v| copy_cost(v, depth + 1, max_depth))
+                .sum::<usize>(),
+            Value::String(s) => s.len() / 256,
+            _ => 0,
+        }
+}
+
+impl RefResolver<'_> {
+    fn resolve(&mut self, schema: &mut Value, depth: usize) {
+        let Some(obj) = schema.as_object_mut() else {
+            return;
+        };
+        // Descend only into schema positions retained by normalization. Map keys
+        // are property names, even when the caller names a property "$ref".
+        if let Some(Value::Object(properties)) = obj.get_mut("properties") {
+            for child in properties.values_mut() {
+                self.resolve(child, depth + 2);
+            }
+        }
+        if let Some(items) = obj.get_mut("items") {
+            match items {
+                Value::Array(array) => {
+                    if let Some(child) = array.iter_mut().find(|v| v.is_object()) {
+                        self.resolve(child, depth + 2);
                     }
                 }
+                child => self.resolve(child, depth + 1),
             }
-            let mut new_obj = serde_json::Map::new();
-            for (k, v) in obj {
-                new_obj.insert(k, resolve_schema_refs(v, defs, depth));
-            }
-            serde_json::Value::Object(new_obj)
         }
-        serde_json::Value::Array(arr) => serde_json::Value::Array(
-            arr.into_iter()
-                .map(|v| resolve_schema_refs(v, defs, depth))
-                .collect(),
-        ),
-        other => other,
+        if let Some(child) = obj.get_mut("additionalProperties") {
+            self.resolve(child, depth + 1);
+        }
+
+        let Some(reference) = obj.get("$ref").and_then(Value::as_str) else {
+            return;
+        };
+        let target = reference
+            .strip_prefix("#/$defs/")
+            .or_else(|| reference.strip_prefix("#/definitions/"))
+            .and_then(|name| self.defs.get(name).map(|target| (name.to_owned(), target)));
+        obj.remove("$ref");
+        if let Some((name, target)) = target {
+            let (cost, height) = *self.costs.entry(name.clone()).or_insert_with(|| {
+                let mut height = 0;
+                let cost = copy_cost(target, 0, &mut height);
+                (cost, height)
+            });
+            if cost <= self.remaining
+                && depth + height < 128
+                && self.visiting.len() < 16
+                && self.visiting.insert(name.clone())
+            {
+                self.remaining -= cost;
+                let mut expanded = target.clone();
+                self.resolve(&mut expanded, depth);
+                self.visiting.remove(&name);
+                if let Value::Object(fields) = expanded {
+                    for (key, value) in fields {
+                        obj.entry(key).or_insert(value);
+                    }
+                    return;
+                }
+            }
+        }
+        obj.entry("type").or_insert_with(|| json!("object"));
+        obj.entry("additionalProperties")
+            .or_insert(Value::Bool(true));
     }
 }
 

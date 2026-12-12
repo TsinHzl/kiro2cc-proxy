@@ -26,17 +26,11 @@ impl UsageTracker {
             };
         }
 
-        // 在锁内只做过滤和克隆，不做排序
-        let owned: Vec<UsageRecord> = {
-            let records = self.records.read();
-            records
-                .iter()
-                .filter(|r| r.api_key_id == api_key_id)
-                .cloned()
-                .collect()
+        let (total, page, page_records): (usize, usize, Vec<UsageRecord>) = {
+            let store = self.records.read();
+            store.paginate_by_key(api_key_id, page, page_size)
         };
 
-        let total = owned.len();
         if total == 0 {
             return UsageRecordsPage {
                 records: vec![],
@@ -47,18 +41,9 @@ impl UsageTracker {
             };
         }
 
-        // 锁已释放，在锁外排序
-        let mut sorted = owned;
-        sorted.sort_by_key(|b| std::cmp::Reverse(b.created_at));
-
         let total_pages = total.div_ceil(page_size);
-        let page = page.max(1).min(total_pages);
-        let start = (page - 1) * page_size;
-
-        let items: Vec<UsageRecordItem> = sorted
+        let items: Vec<UsageRecordItem> = page_records
             .into_iter()
-            .skip(start)
-            .take(page_size)
             .map(|r| {
                 let credential_label = r
                     .credential_id
@@ -192,16 +177,11 @@ impl UsageTracker {
             };
         }
 
-        let owned: Vec<UsageRecord> = {
-            let records = self.records.read();
-            records
-                .iter()
-                .filter(|r| r.credential_id == Some(credential_id))
-                .cloned()
-                .collect()
+        let (total, page, page_records): (usize, usize, Vec<UsageRecord>) = {
+            let store = self.records.read();
+            store.paginate_by_credential(credential_id, page, page_size)
         };
 
-        let total = owned.len();
         if total == 0 {
             return UsageRecordsPage {
                 records: vec![],
@@ -212,17 +192,9 @@ impl UsageTracker {
             };
         }
 
-        let mut sorted = owned;
-        sorted.sort_by_key(|b| std::cmp::Reverse(b.created_at));
-
         let total_pages = total.div_ceil(page_size);
-        let page = page.max(1).min(total_pages);
-        let start = (page - 1) * page_size;
-
-        let items: Vec<UsageRecordItem> = sorted
+        let items: Vec<UsageRecordItem> = page_records
             .into_iter()
-            .skip(start)
-            .take(page_size)
             .map(|r| {
                 let credential_label = r
                     .credential_id

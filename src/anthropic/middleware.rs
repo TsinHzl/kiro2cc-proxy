@@ -171,10 +171,20 @@ pub async fn auth_middleware(
                 spending_limit,
                 limit_unit,
                 bound_credential_ids,
+                needs_activation,
             } => {
-                // 懒激活：首次使用时激活 key
-                if let Err(e) = manager.activate_key(id) {
-                    tracing::warn!(api_key_id = id, error = %e, "激活 API Key 失败");
+                // 懒激活：仅在首次使用时激活 key（避免 99.999% 已激活请求进入写锁/磁盘路径）
+                if needs_activation {
+                    let mgr = manager.clone();
+                    let result = tokio::task::spawn_blocking(move || mgr.activate_key(id))
+                        .await
+                        .map_err(anyhow::Error::from)
+                        .and_then(|result| result);
+                    if let Err(e) = result {
+                        tracing::warn!(api_key_id = id, error = %e, "激活 API Key 失败");
+                        let error = ErrorResponse::new("forbidden", "API key activation failed.");
+                        return (StatusCode::FORBIDDEN, Json(error)).into_response();
+                    }
                 }
 
                 // 额度检查：limit_unit = "credits" 按真实 credits 累计计量，否则按美元估算计量
@@ -258,4 +268,80 @@ pub fn cors_layer() -> tower_http::cors::CorsLayer {
         .allow_origin(Any)
         .allow_methods(Any)
         .allow_headers(Any)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::api_key::ApiKey;
+    use axum::handler::Handler;
+
+    #[tokio::test]
+    async fn legacy_pending_keys_and_failed_activation_are_refused() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.json");
+        let keys: Vec<_> = [0.0, -1.0, 1e12, 1.0]
+            .into_iter()
+            .enumerate()
+            .map(|(i, days)| {
+                ApiKey::new(
+                    i as u32,
+                    format!("key-{i}"),
+                    None,
+                    None,
+                    "usd".into(),
+                    Some(days),
+                    None,
+                )
+            })
+            .collect();
+        std::fs::write(&path, serde_json::to_vec(&keys).unwrap()).unwrap();
+        for restart in 0..2 {
+            let manager = Arc::new(ApiKeyManager::load(path.clone()).unwrap());
+            let route = axum::routing::get(|| async { StatusCode::OK })
+                .layer::<_, std::convert::Infallible>(axum::middleware::from_fn_with_state(
+                    AppState::new().with_api_key_manager(manager.clone()),
+                    auth_middleware,
+                ));
+            let request = |i: usize| {
+                Request::builder()
+                    .header("x-api-key", &keys[i].key)
+                    .body(Body::empty())
+                    .unwrap()
+            };
+            for i in 0..3 {
+                assert!(manager.activate_key(i as u32).is_err());
+                for _ in 0..2 {
+                    assert_eq!(
+                        route.clone().call(request(i), ()).await.status(),
+                        StatusCode::FORBIDDEN
+                    );
+                }
+            }
+            if restart == 0 {
+                std::fs::remove_file(&path).unwrap();
+                std::fs::create_dir(&path).unwrap();
+                for _ in 0..2 {
+                    assert_eq!(
+                        route.clone().call(request(3), ()).await.status(),
+                        StatusCode::FORBIDDEN
+                    );
+                }
+                assert!(manager.get_by_id(3).unwrap().activated_at.is_none());
+                std::fs::remove_dir(&path).unwrap();
+            }
+            assert_eq!(
+                route.clone().call(request(3), ()).await.status(),
+                StatusCode::OK
+            );
+            let activated_at = manager.get_by_id(3).unwrap().activated_at.unwrap();
+            assert_eq!(route.call(request(3), ()).await.status(), StatusCode::OK);
+            assert_eq!(
+                manager.get_by_id(3).unwrap().activated_at,
+                Some(activated_at)
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

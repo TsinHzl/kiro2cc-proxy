@@ -3,7 +3,7 @@
 //! 流式部分：Anthropic SSE → OpenAI Responses SSE 转换状态机（item 生命周期、输出块聚合）。
 use std::collections::{HashMap, HashSet};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::openai::responses_request::NamespaceMap;
 
@@ -30,7 +30,7 @@ const SINGLE_PART_INDEX: i64 = 0;
 
 /// 一个已打开、尚未收尾的 output item
 struct OpenItem {
-    output_index: i64,
+    output_index: usize,
     /// 该 item 的 id（`msg_` / `rs_` / `fc_` 前缀）
     item_id: String,
     kind: OpenKind,
@@ -68,12 +68,12 @@ pub(crate) struct ResponsesStreamConverter {
     created_sent: bool,
     finished: bool,
     truncated: bool,
+    raw_usage: Option<Map<String, Value>>,
     usage: Option<Value>,
-    next_output_index: i64,
     /// Anthropic block index → 打开中的 output item
     open: HashMap<i64, OpenItem>,
-    /// 已收尾的 output item，用于 `response.completed` 的快照
-    completed_items: Vec<Value>,
+    /// 按 output_index 预留的快照位置；关闭每个 item 时填入对应的终态。
+    output_items: Vec<Value>,
     /// 请求侧声明为 `custom` 的工具名
     custom_tools: HashSet<String>,
     /// 请求侧展开过的非默认 namespace 工具：扁平名 → (namespace, 叶子名)
@@ -83,6 +83,9 @@ pub(crate) struct ResponsesStreamConverter {
     /// 为 true 时，`finish()` 将把所有文本内容拼合后包装为 `type: "compaction"` output item，
     /// 而不是普通的 message/reasoning/tool_call items。
     is_compaction: bool,
+    /// compaction 模式下按块累积的文本缓冲（避免触发 `self.event` 污染 `sequence_number` 与 `created_sent`）
+    compaction_blocks: HashMap<i64, usize>,
+    compaction_texts: Vec<String>,
 }
 
 impl ResponsesStreamConverter {
@@ -95,13 +98,15 @@ impl ResponsesStreamConverter {
             created_sent: false,
             finished: false,
             truncated: false,
+            raw_usage: None,
             usage: None,
-            next_output_index: 0,
             open: HashMap::new(),
-            completed_items: Vec::new(),
+            output_items: Vec::new(),
             custom_tools,
             namespaced: NamespaceMap::new(),
             is_compaction: false,
+            compaction_blocks: HashMap::new(),
+            compaction_texts: Vec::new(),
         }
     }
 
@@ -122,16 +127,55 @@ impl ResponsesStreamConverter {
         conv
     }
 
+    /// 合并 `message_start.message.usage` 与 `message_delta.usage`，确保 input_tokens 不丢失
+    fn merge_usage(&mut self, incoming: &Value) {
+        let Some(obj) = incoming.as_object() else {
+            return;
+        };
+        let acc = self.raw_usage.get_or_insert_with(Map::new);
+        for (k, v) in obj {
+            acc.insert(k.clone(), v.clone());
+        }
+        let merged = Value::Object(acc.clone());
+        self.usage = Some(convert_usage(Some(&merged)));
+    }
+
     /// 处理一个上游事件，返回待下发的 SSE 帧
     pub(crate) fn on_event(&mut self, name: &str, data: &Value) -> Vec<String> {
-        // 压缩模式：content_block_* 事件内部仍需执行（以累积文本），但不向客户端转发
-        let is_compaction = self.is_compaction;
-        let pass = |f: Vec<String>| if is_compaction { Vec::new() } else { f };
+        if self.finished {
+            return Vec::new();
+        }
         match name {
-            "message_start" => self.ensure_created(),
-            "content_block_start" => pass(self.on_block_start(data)),
-            "content_block_delta" => pass(self.on_block_delta(data)),
-            "content_block_stop" => pass(self.close_item(block_index(data))),
+            "message_start" => {
+                if let Some(usage) = data.get("message").and_then(|m| m.get("usage")) {
+                    self.merge_usage(usage);
+                }
+                self.ensure_created()
+            }
+            "content_block_start" => {
+                if self.is_compaction {
+                    self.on_compaction_block_start(data);
+                    Vec::new()
+                } else {
+                    self.on_block_start(data)
+                }
+            }
+            "content_block_delta" => {
+                if self.is_compaction {
+                    self.on_compaction_block_delta(data);
+                    Vec::new()
+                } else {
+                    self.on_block_delta(data)
+                }
+            }
+            "content_block_stop" => {
+                if self.is_compaction {
+                    self.compaction_blocks.remove(&block_index(data));
+                    Vec::new()
+                } else {
+                    self.close_item(block_index(data), true)
+                }
+            }
             "message_delta" => {
                 if let Some(reason) = data
                     .get("delta")
@@ -141,7 +185,7 @@ impl ResponsesStreamConverter {
                     self.truncated = is_truncated(Some(reason));
                 }
                 if let Some(usage) = data.get("usage") {
-                    self.usage = Some(convert_usage(Some(usage)));
+                    self.merge_usage(usage);
                 }
                 Vec::new()
             }
@@ -154,6 +198,34 @@ impl ResponsesStreamConverter {
         }
     }
 
+    fn on_compaction_block_start(&mut self, data: &Value) {
+        let index = block_index(data);
+        self.compaction_blocks.remove(&index);
+        let block = &data["content_block"];
+        if block["type"] == "text" {
+            self.compaction_blocks
+                .insert(index, self.compaction_texts.len());
+            self.compaction_texts
+                .push(block["text"].as_str().unwrap_or_default().to_owned());
+        }
+    }
+
+    fn on_compaction_block_delta(&mut self, data: &Value) {
+        let delta = &data["delta"];
+        if delta["type"] == TEXT_DELTA
+            && let Some(text) = delta["text"].as_str().filter(|s| !s.is_empty())
+        {
+            let slot = self
+                .compaction_blocks
+                .entry(block_index(data))
+                .or_insert_with(|| {
+                    self.compaction_texts.push(String::new());
+                    self.compaction_texts.len() - 1
+                });
+            self.compaction_texts[*slot].push_str(text);
+        }
+    }
+
     /// 上游流结束时收尾：闭合所有未完成的 item，再下发终止事件
     pub(crate) fn finish(&mut self) -> Vec<String> {
         if self.finished {
@@ -161,13 +233,14 @@ impl ResponsesStreamConverter {
         }
         // 即使上游一个内容块都没给，也要让客户端看到合法的事件序列
         let mut frames = self.ensure_created();
-        frames.extend(self.close_all_open());
-
-        self.finished = true;
 
         if self.is_compaction {
+            self.finished = true;
             return self.finish_compaction(frames);
         }
+
+        frames.extend(self.close_all_open());
+        self.finished = true;
 
         let status = if self.truncated {
             "incomplete"
@@ -184,36 +257,15 @@ impl ResponsesStreamConverter {
         frames
     }
 
-    /// 压缩模式收尾：从已累积的 completed_items 中提取文本摘要，
+    /// 压缩模式收尾：从静默累积的文本中提取摘要，
     /// 构造单个 `type: "compaction"` output item 的 added/done 事件对并下发。
+    /// `sequence_number` 全程连续递增，且不泄漏未 added 的普通 message `.done` 帧。
     fn finish_compaction(&mut self, mut frames: Vec<String>) -> Vec<String> {
-        let summary = self
-            .completed_items
-            .iter()
-            .filter_map(|item| {
-                if item.get("type").and_then(Value::as_str) == Some("message") {
-                    item.get("content")
-                        .and_then(Value::as_array)
-                        .and_then(|arr| {
-                            let texts: Vec<&str> = arr
-                                .iter()
-                                .filter_map(|c| c.get("text").and_then(Value::as_str))
-                                .collect();
-                            if texts.is_empty() {
-                                None
-                            } else {
-                                Some(texts.join(""))
-                            }
-                        })
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        // 非流式按内容块出现顺序直接拼接正文，stop 的到达顺序不影响摘要。
+        let raw_summary = self.compaction_texts.concat();
 
         // 汇总行是代理追加的，不属于模型生成的摘要；摘要会被编码后回传并注入后续上下文
-        let summary = crate::anthropic::strip_credits_footer(summary.trim());
+        let summary = crate::anthropic::strip_credits_footer(raw_summary.trim());
         let summary = summary.trim();
         if summary.is_empty() {
             tracing::warn!(
@@ -228,11 +280,10 @@ impl ResponsesStreamConverter {
         }
 
         let cmp_item = compaction_item(summary);
-        // 之前的普通 item 事件已被抑制，output_index 从 0 重新计数
         let cmp_output_index = 0i64;
 
-        self.completed_items.clear();
-        self.completed_items.push(cmp_item.clone());
+        self.output_items.clear();
+        self.output_items.push(cmp_item.clone());
 
         frames.push(self.event(
             "response.output_item.added",
@@ -243,8 +294,18 @@ impl ResponsesStreamConverter {
             json!({"output_index": cmp_output_index, "item": cmp_item}),
         ));
 
-        let snapshot = self.snapshot("completed");
-        frames.push(self.event("response.completed", json!({"response": snapshot})));
+        let status = if self.truncated {
+            "incomplete"
+        } else {
+            "completed"
+        };
+        let event_name = if self.truncated {
+            "response.incomplete"
+        } else {
+            "response.completed"
+        };
+        let snapshot = self.snapshot(status);
+        frames.push(self.event(event_name, json!({"response": snapshot})));
         frames
     }
 
@@ -256,7 +317,7 @@ impl ResponsesStreamConverter {
         pending.sort_by_key(|k| self.open[k].output_index);
         let mut frames = Vec::new();
         for index in pending {
-            frames.extend(self.close_item(index));
+            frames.extend(self.close_item(index, false));
         }
         frames
     }
@@ -274,7 +335,11 @@ impl ResponsesStreamConverter {
         tracing::warn!(error_type = %error_type, "上游流式响应报错，已下发 error 事件并终止");
 
         let mut frames = self.ensure_created();
-        frames.extend(self.close_all_open());
+        if !self.is_compaction {
+            frames.extend(self.close_all_open());
+        } else {
+            self.compaction_blocks.clear();
+        }
         self.finished = true;
         frames.push(self.event(
             "error",
@@ -302,55 +367,37 @@ impl ResponsesStreamConverter {
 
     fn on_block_start(&mut self, data: &Value) -> Vec<String> {
         let index = block_index(data);
+        let mut frames = self.close_item(index, false);
         let Some(block) = data.get("content_block") else {
-            return Vec::new();
+            return frames;
         };
-        match block
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-        {
-            // 文本与推理块不在 start 时开 item，等首个非空增量再惰性打开：上游对每轮工具
-            // 调用都会先发一个空 text 块，提前打开会给客户端多塞一个空 message item。
-            // 块自带初始文本时（协议允许非空）按首段增量处理，不丢内容。
-            "text" => {
-                let initial = block
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let mut frames = self.ensure_created();
-                frames.extend(self.push_text_delta(index, &initial, false));
-                frames
-            }
-            "thinking" => {
-                let initial = block
-                    .get("thinking")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let mut frames = self.ensure_created();
-                frames.extend(self.push_text_delta(index, &initial, true));
-                frames
+        match block["type"].as_str().unwrap_or_default() {
+            // 空文本/推理块不发 added，等首个非空增量再开 item。
+            "text" | "thinking" => {
+                let reasoning = block["type"] == "thinking";
+                let key = if reasoning { "thinking" } else { "text" };
+                frames.extend(self.ensure_created());
+                frames.extend(self.push_text_delta(
+                    index,
+                    block[key].as_str().unwrap_or_default(),
+                    reasoning,
+                ));
             }
             "tool_use" => {
-                let call_id = block
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let name = block
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                self.open_tool_call(index, call_id, name)
+                let (Some(call_id), Some(name)) = (
+                    block["id"].as_str().filter(|s| !s.is_empty()),
+                    block["name"].as_str().filter(|s| !s.is_empty()),
+                ) else {
+                    tracing::warn!("流式 Responses tool_use 块缺少 id 或 name，已跳过");
+                    return frames;
+                };
+                frames.extend(self.open_tool_call(index, call_id.to_string(), name.to_string()));
             }
             other => {
                 tracing::warn!(block_type = %other, "未识别的上游 content 块类型，已跳过");
-                Vec::new()
             }
         }
+        frames
     }
 
     fn on_block_delta(&mut self, data: &Value) -> Vec<String> {
@@ -400,30 +447,24 @@ impl ResponsesStreamConverter {
             return Vec::new();
         }
         // 上游漏发 content_block_start 时惰性补齐，保证 added/done 成对
-        let mut frames = if self.open.contains_key(&index) {
-            Vec::new()
-        } else if reasoning {
-            self.open_reasoning(index)
-        } else {
-            self.open_text(index)
-        };
-
+        let same_kind = self.open.get(&index).is_some_and(|item| {
+            matches!(
+                (&item.kind, reasoning),
+                (OpenKind::Text, false) | (OpenKind::Reasoning, true)
+            )
+        });
+        let mut frames = Vec::new();
+        if !same_kind {
+            frames.extend(self.close_item(index, false));
+            if reasoning {
+                frames.extend(self.open_reasoning(index));
+            } else {
+                frames.extend(self.open_text(index));
+            }
+        }
         let Some(item) = self.open.get_mut(&index) else {
             return frames;
         };
-        let matches_kind = match item.kind {
-            OpenKind::Text => !reasoning,
-            OpenKind::Reasoning => reasoning,
-            OpenKind::ToolCall { .. } => false,
-        };
-        if !matches_kind {
-            tracing::warn!(
-                block_index = index,
-                reasoning = reasoning,
-                "增量类型与已打开的 output item 不匹配，已跳过"
-            );
-            return frames;
-        }
         item.buffer.push_str(text);
         let item_id = item.item_id.clone();
         let output_index = item.output_index;
@@ -490,7 +531,7 @@ impl ResponsesStreamConverter {
     fn open_text(&mut self, index: i64) -> Vec<String> {
         let mut frames = self.ensure_created();
         let item_id = new_id("msg");
-        let output_index = self.take_output_index();
+        let output_index = self.reserve_output_index();
         self.open.insert(
             index,
             OpenItem {
@@ -529,7 +570,7 @@ impl ResponsesStreamConverter {
     fn open_reasoning(&mut self, index: i64) -> Vec<String> {
         let mut frames = self.ensure_created();
         let item_id = new_id("rs");
-        let output_index = self.take_output_index();
+        let output_index = self.reserve_output_index();
         self.open.insert(
             index,
             OpenItem {
@@ -567,7 +608,7 @@ impl ResponsesStreamConverter {
             None => (name, None),
         };
         let item_id = new_id(if custom { "ctc" } else { "fc" });
-        let output_index = self.take_output_index();
+        let output_index = self.reserve_output_index();
         self.open.insert(
             index,
             OpenItem {
@@ -614,7 +655,7 @@ impl ResponsesStreamConverter {
     }
 
     /// 闭合某个上游 block 对应的 output item，下发其收尾事件
-    fn close_item(&mut self, index: i64) -> Vec<String> {
+    fn close_item(&mut self, index: i64, confirmed_stop: bool) -> Vec<String> {
         let Some(item) = self.open.remove(&index) else {
             return Vec::new();
         };
@@ -634,7 +675,7 @@ impl ResponsesStreamConverter {
                     "role": "assistant",
                     "content": [{"type": "output_text", "text": buffer, "annotations": []}],
                 });
-                self.completed_items.push(done_item.clone());
+                self.output_items[output_index] = done_item.clone();
                 vec![
                     self.event(
                         "response.output_text.done",
@@ -666,7 +707,7 @@ impl ResponsesStreamConverter {
                     "id": item_id,
                     "summary": [{"type": "summary_text", "text": buffer}],
                 });
-                self.completed_items.push(done_item.clone());
+                self.output_items[output_index] = done_item.clone();
                 vec![
                     self.event(
                         "response.reasoning_summary_text.done",
@@ -705,9 +746,9 @@ impl ResponsesStreamConverter {
                     "call_id": call_id,
                     "name": name,
                     "input": input,
-                    "status": "completed",
+                    "status": if confirmed_stop { "completed" } else { "incomplete" },
                 });
-                self.completed_items.push(done_item.clone());
+                self.output_items[output_index] = done_item.clone();
                 let mut frames = Vec::new();
                 // 客户端只在 done 时用完整 input，delta 仅供界面回显；空 input 不必发
                 if !input.is_empty() {
@@ -741,7 +782,7 @@ impl ResponsesStreamConverter {
                 custom: false,
             } => {
                 // 无参工具的 arguments 必须是合法 JSON，空串会让客户端解析失败
-                let arguments = if buffer.trim().is_empty() {
+                let arguments = if confirmed_stop && buffer.trim().is_empty() {
                     "{}".to_string()
                 } else {
                     buffer
@@ -752,12 +793,12 @@ impl ResponsesStreamConverter {
                     "call_id": call_id,
                     "name": name,
                     "arguments": arguments,
-                    "status": "completed",
+                    "status": if confirmed_stop { "completed" } else { "incomplete" },
                 });
                 if let Some(ns) = namespace {
                     done_item["namespace"] = Value::String(ns);
                 }
-                self.completed_items.push(done_item.clone());
+                self.output_items[output_index] = done_item.clone();
                 vec![
                     self.event(
                         "response.function_call_arguments.done",
@@ -776,10 +817,10 @@ impl ResponsesStreamConverter {
         }
     }
 
-    fn take_output_index(&mut self) -> i64 {
-        let i = self.next_output_index;
-        self.next_output_index += 1;
-        i
+    fn reserve_output_index(&mut self) -> usize {
+        let index = self.output_items.len();
+        self.output_items.push(Value::Null);
+        index
     }
 
     /// `response` 对象快照；`in_progress` 阶段 usage 尚未知，按协议给 `null`
@@ -790,8 +831,8 @@ impl ResponsesStreamConverter {
             "created_at": self.created_at,
             "status": status,
             "model": self.model,
-            "output": self.completed_items,
-            "usage": self.usage.clone().unwrap_or(Value::Null),
+            "output": self.output_items,
+            "usage": if status == "in_progress" { None } else { self.usage.as_ref() },
         });
         if status == "incomplete" {
             response["incomplete_details"] = json!({"reason": "max_output_tokens"});

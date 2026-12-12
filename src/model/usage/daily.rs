@@ -422,32 +422,84 @@ impl UsageTracker {
         filter: UsageFilter,
     ) -> UsageRecordsPage {
         let page_size = page_size.clamp(1, 500);
+        let utc_range = super::aggregate::cst_date_range_to_utc(from, to);
         let cst = FixedOffset::east_opt(8 * 3600).unwrap();
 
-        let owned: Vec<UsageRecord> = {
-            let records = self.records.read();
-            records
-                .iter()
-                .filter(|r| {
-                    if !filter.matches_record(r) {
-                        return false;
-                    }
-                    let d = r
-                        .created_at
-                        .with_timezone(&cst)
-                        .format("%Y-%m-%d")
-                        .to_string();
-                    from <= d.as_str() && d.as_str() <= to
-                })
-                .cloned()
-                .collect()
+        let matches_date = |created_at: chrono::DateTime<chrono::Utc>| -> bool {
+            if let Some((start_utc, end_utc)) = utc_range {
+                created_at >= start_utc && created_at < end_utc
+            } else {
+                let d = created_at
+                    .with_timezone(&cst)
+                    .format("%Y-%m-%d")
+                    .to_string();
+                from <= d.as_str() && d.as_str() <= to
+            }
         };
 
-        let mut sorted = owned;
-        sorted.sort_by_key(|b| std::cmp::Reverse(b.created_at));
-        sorted.truncate(max_total);
+        let (total, page, page_records): (usize, usize, Vec<UsageRecord>) = {
+            let store = self.records.read();
+            if store.is_monotonic() {
+                // 单调有序快路径：逆序扫描天然按 created_at 降序，遇到早于 start_utc 立刻短路，
+                // 且只克隆当前页的至多 page_size 条记录（避免 10 万级全表深拷贝与排序）。
+                let mut matched_indices: Vec<usize> = Vec::new();
+                let start_bound = utc_range.map(|(s, _)| s);
+                for (idx, r) in store.iter_newest_first() {
+                    if let Some(s) = start_bound
+                        && r.created_at < s
+                    {
+                        break;
+                    }
+                    if !filter.matches_record(r) || !matches_date(r.created_at) {
+                        continue;
+                    }
+                    matched_indices.push(idx);
+                    if matched_indices.len() >= max_total {
+                        break;
+                    }
+                }
+                let total = matched_indices.len();
+                if total == 0 {
+                    (0, 1, Vec::new())
+                } else {
+                    let total_pages = total.div_ceil(page_size);
+                    let p = page.max(1).min(total_pages);
+                    let start = (p - 1) * page_size;
+                    let page_recs = matched_indices
+                        .into_iter()
+                        .skip(start)
+                        .take(page_size)
+                        .filter_map(|idx| store.get(idx).cloned())
+                        .collect();
+                    (total, p, page_recs)
+                }
+            } else {
+                // 非单调回退路径（如单测手工插入乱序时间戳）：仅收集 (idx, ts) 排序，仍只克隆当前页
+                let mut matched: Vec<(usize, chrono::DateTime<chrono::Utc>)> = store
+                    .iter_indexed()
+                    .filter(|(_, r)| filter.matches_record(r) && matches_date(r.created_at))
+                    .map(|(idx, r)| (idx, r.created_at))
+                    .collect();
+                matched.sort_unstable_by_key(|&(idx, ts)| (std::cmp::Reverse(ts), idx));
+                matched.truncate(max_total);
+                let total = matched.len();
+                if total == 0 {
+                    (0, 1, Vec::new())
+                } else {
+                    let total_pages = total.div_ceil(page_size);
+                    let p = page.max(1).min(total_pages);
+                    let start = (p - 1) * page_size;
+                    let page_recs = matched
+                        .into_iter()
+                        .skip(start)
+                        .take(page_size)
+                        .filter_map(|(idx, _)| store.get(idx).cloned())
+                        .collect();
+                    (total, p, page_recs)
+                }
+            }
+        };
 
-        let total = sorted.len();
         if total == 0 {
             return UsageRecordsPage {
                 records: vec![],
@@ -459,13 +511,8 @@ impl UsageTracker {
         }
 
         let total_pages = total.div_ceil(page_size);
-        let page = page.max(1).min(total_pages);
-        let start = (page - 1) * page_size;
-
-        let items: Vec<UsageRecordItem> = sorted
+        let items: Vec<UsageRecordItem> = page_records
             .into_iter()
-            .skip(start)
-            .take(page_size)
             .map(|r| {
                 let credential_label = r
                     .credential_id

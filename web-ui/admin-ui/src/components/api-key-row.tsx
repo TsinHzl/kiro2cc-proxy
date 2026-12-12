@@ -6,6 +6,7 @@ import {
   FileText,
   Globe,
   KeyRound,
+  KeySquare,
   Link2,
   MoreHorizontal,
   Pencil,
@@ -66,6 +67,8 @@ export interface ApiKeyRowProps {
   onImportClaude: () => void
   /** 同上，导入 Codex 供应商 */
   onImportCodex: () => void
+  /** 打开「使用密钥」弹窗，按客户端生成接入配置 */
+  onUseKey: () => void
   onViewDetail: () => void
   onEdit: () => void
   onDelete: () => void
@@ -90,6 +93,7 @@ export function ApiKeyRow({
   onCopy,
   onImportClaude,
   onImportCodex,
+  onUseKey,
   onViewDetail,
   onEdit,
   onDelete,
@@ -297,6 +301,15 @@ export function ApiKeyRow({
             {apiKey.enabled ? t('apiKeys.disableAction') : t('apiKeys.enableAction')}
           </button>
           <span aria-hidden="true" className="mx-[5px] h-4 w-[0.5px] flex-none bg-hairline" />
+          <button
+            type="button"
+            className={ICON_BTN}
+            title={t('apiKeys.useKeyAction')}
+            aria-label={t('apiKeys.useKeyAction')}
+            onClick={onUseKey}
+          >
+            <KeySquare className="size-[15px]" strokeWidth={1.7} />
+          </button>
           {/* cc-switch 一键导入：Claude Code 与 Codex 是两个独立供应商，各占一条深链接 */}
           <button
             type="button"

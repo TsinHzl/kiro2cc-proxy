@@ -642,7 +642,22 @@
     "toastBatchReset": "Reset usage for {{count}} key(s)",
     "toastBatchPartial": "Partially failed: {{done}} / {{total}} succeeded",
     "requestsUnit": "reqs",
-    "tokenIoTitle": "Input {{input}} / Output {{output}} tokens"
+    "tokenIoTitle": "Input {{input}} / Output {{output}} tokens",
+    "useKeyAction": "Use API Key",
+    "clientSetupTitle": "Use API Key",
+    "clientSetupDesc": "Configure Claude Code, Codex CLI or OpenCode with {{name}}.",
+    "clientSetupClientsLabel": "Client",
+    "platformLabel": "Platform",
+    "platformUnix": "macOS / Linux",
+    "platformWindowsCmd": "Windows CMD",
+    "platformWindows": "Windows",
+    "platformPowerShell": "PowerShell",
+    "clientSetupTerminalLabel": "Terminal",
+    "clientSetupCommandPromptLabel": "Command Prompt",
+    "clientSetupSecretWarn": "Persisted at user level. This file contains an API key — do not commit it to a project repository.",
+    "clientSetupSessionHint": "These environment variables apply to the current terminal session. For a permanent setup, add them to ~/.bashrc, ~/.zshrc or the equivalent config file.",
+    "clientSetupCodexHint": "Restart Codex after saving config.toml; the client loads the remote model catalog.",
+    "clientSetupOpencodeHint": "Config path: ~/.config/opencode/opencode.json (or opencode.jsonc) — create it manually if missing. The models list comes from currently available models; add or remove entries as needed."
   },
   "dailyStats": {
     "pageTitle": "Usage Log",

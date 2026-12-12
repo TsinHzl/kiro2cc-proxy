@@ -642,7 +642,22 @@
     "toastBatchReset": "已重置 {{count}} 个 Key 的用量",
     "toastBatchPartial": "部分操作失败：成功 {{done}} / {{total}}",
     "requestsUnit": "次",
-    "tokenIoTitle": "输入 {{input}} / 输出 {{output}} Token"
+    "tokenIoTitle": "输入 {{input}} / 输出 {{output}} Token",
+    "useKeyAction": "使用密钥",
+    "clientSetupTitle": "使用 API 密钥",
+    "clientSetupDesc": "通过当前 {{name}} 配置 Claude Code、Codex CLI 或 OpenCode。",
+    "clientSetupClientsLabel": "客户端",
+    "platformLabel": "平台",
+    "platformUnix": "macOS / Linux",
+    "platformWindowsCmd": "Windows CMD",
+    "platformWindows": "Windows",
+    "platformPowerShell": "PowerShell",
+    "clientSetupTerminalLabel": "Terminal",
+    "clientSetupCommandPromptLabel": "命令提示符",
+    "clientSetupSecretWarn": "用户级持久配置。此文件包含 API 密钥，请勿提交到项目仓库。",
+    "clientSetupSessionHint": "这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。",
+    "clientSetupCodexHint": "保存 config.toml 后重启 Codex；客户端会加载远程模型目录。",
+    "clientSetupOpencodeHint": "配置文件路径：~/.config/opencode/opencode.json（或 opencode.jsonc），不存在需手动创建；models 清单来自当前可用模型，可按需增删。"
   },
   "dailyStats": {
     "pageTitle": "使用日志",

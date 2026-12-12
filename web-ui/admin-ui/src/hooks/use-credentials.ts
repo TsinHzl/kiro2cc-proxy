@@ -573,10 +573,12 @@ export function useSetAuthKeys() {
 
 // ============ 支持的模型 Hooks ============
 
-export function useModels() {
+/** `enabled=false` 时不发请求（「使用密钥」弹窗仅在 OpenCode 标签可见时才需要模型清单） */
+export function useModels(enabled = true) {
   return useQuery({
     queryKey: ['models'],
     queryFn: getModels,
+    enabled,
   })
 }
 

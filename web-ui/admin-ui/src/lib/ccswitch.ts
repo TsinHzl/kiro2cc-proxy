@@ -1,5 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 
+import { CODEX_MODEL } from '@/lib/client-config'
+
 /**
  * cc-switch 一键导入：生成 `ccswitch://v1/import?...` 深链接
  *
@@ -12,9 +14,6 @@
  */
 
 export type CcSwitchApp = 'claude' | 'codex'
-
-/** 写进 Codex config.toml 的模型名；`gpt-5.6-` 前缀在 OpenAI 兼容层原样透传 */
-const CODEX_MODEL = 'gpt-5.6-terra'
 
 /** 余额自动查询间隔（分钟），cc-switch 上限 1440 */
 const USAGE_AUTO_INTERVAL = '30'

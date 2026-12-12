@@ -14,6 +14,7 @@ import { useApiKeys, useCreateApiKey, useUpdateApiKey, useDeleteApiKey, useAllUs
 import { CreateKeyDialog } from '@/components/api-keys/create-key-dialog'
 import { EditKeyDialog } from '@/components/api-keys/edit-key-dialog'
 import { PurgeDialog } from '@/components/api-keys/purge-dialog'
+import { ClientSetupDialog } from '@/components/api-keys/client-setup-dialog'
 import {
   deleteApiKey as deleteApiKeyApi,
   resetKeyUsage as resetKeyUsageApi,
@@ -67,6 +68,8 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
   const [currentPage, setCurrentPage] = useState(1)
   const [batching, setBatching] = useState(false)
   const [purgeDialogOpen, setPurgeDialogOpen] = useState(false)
+  /** 「使用密钥」弹窗的目标 Key；非空即打开 */
+  const [useKeyTarget, setUseKeyTarget] = useState<ApiKeyItem | null>(null)
   const [purging, setPurging] = useState(false)
   const [createCredDropdownOpen, setCreateCredDropdownOpen] = useState(false)
   const [editCredDropdownOpen, setEditCredDropdownOpen] = useState(false)
@@ -773,6 +776,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
             onCopy={() => copyToClipboard(apiKey.key, apiKey.id)}
             onImportClaude={() => handleImportToCcSwitch('claude', apiKey)}
             onImportCodex={() => handleImportToCcSwitch('codex', apiKey)}
+            onUseKey={() => setUseKeyTarget(apiKey)}
             onViewDetail={() => onViewDetail(apiKey)}
             onEdit={() => openEdit(apiKey)}
             onDelete={() => handleDelete(apiKey)}
@@ -875,6 +879,9 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
         handlePurge={handlePurge}
         purging={purging}
       />
+
+      {/* 使用密钥：按客户端生成接入配置 */}
+      <ClientSetupDialog apiKey={useKeyTarget} onClose={() => setUseKeyTarget(null)} />
     </div>
   )
 }

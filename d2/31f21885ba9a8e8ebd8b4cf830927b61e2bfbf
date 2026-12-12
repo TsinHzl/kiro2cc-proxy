@@ -1,0 +1,25 @@
+web-ui/admin-ui/src/components/usage-log-table.tsx
+  72657882be9a5279 5,193-210,267-268
+web-ui/user-ui/src/components/usage-log-page.tsx
+  72657882be9a5279 42-57,232-233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d231f21885ba9a8e8ebd8b4cf830927b61e2bfbf",
+  "prompts": {
+    "72657882be9a5279": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7e6c7e95-1022-4f05-b155-33868067489a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 39,
+      "total_deletions": 10,
+      "accepted_lines": 39,
+      "overriden_lines": 0
+    }
+  }
+}

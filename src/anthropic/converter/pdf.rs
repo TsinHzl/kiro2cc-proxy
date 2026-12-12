@@ -106,7 +106,8 @@ fn extract_pdf_text_from_bytes(bytes: &[u8]) -> Option<String> {
 
 // A direct /Length takes precedence over marker-like pixel or string data.
 // Indirect lengths need an endstream fallback: text streams are tokenized so that an
-// `endstream` inside a literal string is not taken as the terminator, while skipped
+// `endstream` inside a literal string is not taken as the terminator (no byte-search
+// fallback if tokenizing fails, to keep total work linear), while skipped
 // (binary/filtered) streams use a delimiter-bounded byte search.
 fn stream_end(data: &[u8], length: Option<usize>, skipped: bool) -> Option<usize> {
     const END: &[u8] = b"endstream";
@@ -125,10 +126,13 @@ fn stream_end(data: &[u8], length: Option<usize>, skipped: bool) -> Option<usize
             return Some(data.len() - suffix.len());
         }
     }
-    if !skipped && let Some(end) = find_text_stream_end(data) {
-        return Some(end);
+    if skipped {
+        find_delimited_end(data, END)
+    } else {
+        // 词法扫描失败（如未闭合的字面量）时不再回退字节查找：失败的扫描会读到文档末尾，
+        // 回退后游标只前进到当前流末尾，多个坏流会使累计扫描量平方增长。边界无法确认就停止提取。
+        find_text_stream_end(data)
     }
-    find_delimited_end(data, END)
 }
 
 /// 按 PDF 词法扫描未压缩文本流，跳过字面量字符串、注释与内联图像，返回 `endstream` 的偏移。

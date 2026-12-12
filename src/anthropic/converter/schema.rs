@@ -108,8 +108,14 @@ impl RefResolver<'_> {
             }
         }
         // 目标缺失、成本预算耗尽、循环或深度超限时落到这里，约束会被宽松 object 取代，留日志便于排查
+        // 外部 URI 可能携带签名等查询参数，只记录本地引用原文
+        let logged_reference = if reference.starts_with("#/") {
+            reference.as_str()
+        } else {
+            "<external>"
+        };
         tracing::debug!(
-            reference = %reference,
+            reference = %logged_reference,
             remaining_budget = self.remaining,
             "$ref 无法展开（目标缺失/预算耗尽/循环/过深），降级为宽松 object"
         );

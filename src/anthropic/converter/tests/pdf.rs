@@ -63,3 +63,13 @@ fn test_extract_pdf_text_indirect_length_multiple_streams() {
     let pdf = "%PDF-1.4\n1 0 obj\n<< /Length 5 0 R >>\nstream\nBT (one) Tj ET\nendstream\nendobj\n2 0 obj\n<< /Length 6 0 R >>\nstream\nBT (two) Tj ET\nendstream\nendobj\n%%EOF";
     assert_eq!(pdf_text(pdf), Some("one\ntwo".to_string()));
 }
+
+#[test]
+fn test_extract_pdf_text_unterminated_literal_stops_without_byte_fallback() {
+    // 间接长度的文本流含未闭合字面量：边界无法确认，停止提取并保留此前已提取的文本，
+    // 不回退字节查找（否则多个坏流会让累计扫描量平方增长）
+    let good = "1 0 obj\n<< /Length 9 0 R >>\nstream\nBT (kept) Tj ET\nendstream\nendobj\n";
+    let bad = "2 0 obj\n<< /Length 9 0 R >>\nstream\nBT (broken Tj ET\nendstream\nendobj\n";
+    let pdf = format!("%PDF-1.4\n{good}{}%%EOF", bad.repeat(2000));
+    assert_eq!(pdf_text(&pdf), Some("kept".to_string()));
+}

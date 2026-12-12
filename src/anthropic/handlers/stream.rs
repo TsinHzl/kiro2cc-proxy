@@ -625,7 +625,10 @@ pub(super) fn create_sse_stream(
                             if !out_events.is_empty() {
                                 ctx.mark_first_token();
                             }
-                            if ctx.is_empty_response() {
+                            // 仅因输出触达长度上限（max_tokens）而无内容的响应不是空响应失败，按正常收尾
+                            if ctx.is_empty_response()
+                                && ctx.state_manager.get_stop_reason() != "max_tokens"
+                            {
                                 let oversized = ctx.empty_response_is_oversized_context();
                                 tracing::warn!(
                                     oversized_context = oversized,
@@ -685,5 +688,37 @@ mod decoder_tests {
         assert!(body.contains("partial"));
         assert!(body.contains("event: error"));
         assert!(!body.contains("event: message_stop"));
+    }
+
+    #[tokio::test]
+    async fn length_limit_only_response_ends_with_max_tokens_not_error() {
+        use crate::perf_bench::build_typed_event_stream_frame;
+
+        let manager = MultiTokenManager::new(
+            Default::default(),
+            vec![Default::default()],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        let provider = Arc::new(KiroProvider::new(Arc::new(manager)));
+        let mut ctx = StreamContext::new_with_thinking("model", 1, false);
+        let events = ctx.generate_initial_events();
+        let frame = build_typed_event_stream_frame(
+            "exception",
+            ":exception-type",
+            "ContentLengthExceededException",
+            b"too long",
+        );
+        let upstream = http::Response::new(reqwest::Body::from(frame)).into();
+        let stream = create_sse_stream(upstream, ctx, events, None, None, provider);
+        let body = axum::body::to_bytes(Body::from_stream(stream), 64 * 1024)
+            .await
+            .unwrap();
+        let body = std::str::from_utf8(&body).unwrap();
+        assert!(!body.contains("event: error"), "{body}");
+        assert!(body.contains("\"stop_reason\":\"max_tokens\""), "{body}");
+        assert!(body.contains("event: message_stop"), "{body}");
     }
 }

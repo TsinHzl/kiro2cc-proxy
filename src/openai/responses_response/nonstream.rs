@@ -277,8 +277,9 @@ fn convert_non_stream_inner(
 
     if is_compaction {
         // 压缩模式：忽略 reasoning/tool_calls，只保留文本摘要，包装为 compaction item
-        // Codex 要求恰好一个 compaction output item
-        let summary = extracted.text.trim();
+        // 同时剥离代理追加的 credits 汇总行，防止污染 Codex 后续上下文
+        let summary = crate::anthropic::strip_credits_footer(extracted.text.trim());
+        let summary = summary.trim();
         if summary.is_empty() {
             tracing::warn!(
                 "compaction 模式下模型未返回文本内容（可能为纯 reasoning 或 tool call），\

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use chrono::FixedOffset;
 
-use super::aggregate::cst_date_of;
+use super::aggregate::{cst_date_of, cst_date_range_to_utc};
 use super::{UsageRecord, UsageTracker, get_k_ref};
 
 /// 导出范围
@@ -22,23 +22,6 @@ pub enum ExportScope<'a> {
         to: &'a str,
         filter: super::UsageFilter,
     },
-}
-
-impl ExportScope<'_> {
-    fn matches(&self, r: &UsageRecord) -> bool {
-        match self {
-            Self::ApiKey(id) => r.api_key_id == *id,
-            Self::Credential(id) => r.credential_id == Some(*id),
-            Self::DateRange { from, to, filter } => {
-                if !filter.matches_record(r) {
-                    return false;
-                }
-                // YYYY-MM-DD 字典序即时间序
-                let d = cst_date_of(&r.created_at);
-                *from <= d.as_str() && d.as_str() <= *to
-            }
-        }
-    }
 }
 
 /// 导出文件的读者：决定是否包含账号信息与失败原因
@@ -253,14 +236,19 @@ static COLUMNS: &[Column] = &[
 
 /// 追加一个 CSV 字段（RFC 4180 转义）。
 ///
-/// `guard_formula` 为真时，对以 `= + - @ \t \r` 开头的文本前置单引号：model / user_agent /
-/// error_message 等来自客户端或上游，直接交给 Excel / WPS 打开会被当作公式执行。
+/// `guard_formula` 为真时，对以 `= + - @ \t \r \n` 开头，或去除前导空白后以 `= + - @`
+/// 开头的文本前置单引号：防止 Excel / WPS 忽略前导空格后执行公式注入。
 fn push_field(out: &mut String, value: &str, guard_formula: bool) {
     let needs_guard = guard_formula
-        && value
+        && (value
             .chars()
             .next()
-            .is_some_and(|c| matches!(c, '=' | '+' | '-' | '@' | '\t' | '\r'));
+            .is_some_and(|c| matches!(c, '=' | '+' | '-' | '@' | '\t' | '\r' | '\n'))
+            || value
+                .trim_start()
+                .chars()
+                .next()
+                .is_some_and(|c| matches!(c, '=' | '+' | '-' | '@')));
     let needs_quote = needs_guard || value.contains([',', '"', '\r', '\n']);
     if !needs_quote {
         out.push_str(value);
@@ -288,16 +276,66 @@ impl UsageTracker {
         audience: ExportAudience,
         credential_emails: &Emails,
     ) -> String {
-        // 锁内只过滤与克隆；排序与渲染都在锁外
-        let mut matched: Vec<UsageRecord> = {
-            let records = self.records.read();
-            records
-                .iter()
-                .filter(|r| scope.matches(r))
-                .cloned()
-                .collect()
+        // 预解析 CST 日期区间为 UTC 闭开区间，避免读锁内逐条格式化日期字符串
+        let utc_range = match scope {
+            ExportScope::DateRange { from, to, .. } => cst_date_range_to_utc(from, to),
+            _ => None,
         };
-        matched.sort_by_key(|r| std::cmp::Reverse(r.created_at));
+        let matches_scope = |r: &UsageRecord| -> bool {
+            match scope {
+                ExportScope::ApiKey(id) => r.api_key_id == id,
+                ExportScope::Credential(id) => r.credential_id == Some(id),
+                ExportScope::DateRange { from, to, filter } => {
+                    if !filter.matches_record(r) {
+                        return false;
+                    }
+                    if let Some((start_utc, end_utc)) = utc_range {
+                        r.created_at >= start_utc && r.created_at < end_utc
+                    } else {
+                        let d = cst_date_of(&r.created_at);
+                        from <= d.as_str() && d.as_str() <= to
+                    }
+                }
+            }
+        };
+
+        // 锁内只过滤与克隆；单调有序时逆序收集天然降序，免去全量排序
+        let (mut matched, already_sorted): (Vec<UsageRecord>, bool) = {
+            let records = self.records.read();
+            if records.is_monotonic() {
+                let list = match scope {
+                    ExportScope::ApiKey(id) => records.collect_by_key_newest_first(id),
+                    ExportScope::Credential(id) => records.collect_by_credential_newest_first(id),
+                    ExportScope::DateRange { .. } => {
+                        let start_bound = utc_range.map(|(s, _)| s);
+                        let mut out = Vec::new();
+                        for (_, r) in records.iter_newest_first() {
+                            if let Some(s) = start_bound
+                                && r.created_at < s
+                            {
+                                break;
+                            }
+                            if matches_scope(r) {
+                                out.push(r.clone());
+                            }
+                        }
+                        out
+                    }
+                };
+                (list, true)
+            } else {
+                // Stable timestamp sort below preserves insertion order for ties.
+                let list = records
+                    .iter()
+                    .filter(|r| matches_scope(r))
+                    .cloned()
+                    .collect();
+                (list, false)
+            }
+        };
+        if !already_sorted {
+            matched.sort_by_key(|r| std::cmp::Reverse(r.created_at));
+        }
 
         let columns: Vec<&Column> = COLUMNS
             .iter()
@@ -313,8 +351,9 @@ impl UsageTracker {
         }
         out.push_str("\r\n");
 
+        use std::fmt::Write as _;
         for (n, record) in matched.iter().enumerate() {
-            out.push_str(&(n + 1).to_string());
+            let _ = write!(out, "{}", n + 1);
             for col in &columns {
                 out.push(',');
                 match (col.value)(record, credential_emails) {

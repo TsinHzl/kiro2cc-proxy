@@ -741,6 +741,20 @@ fn input_image_data_url_becomes_image_block() {
 }
 
 #[test]
+fn responses_image_url_with_multibyte_prefix_keeps_placeholder() {
+    let request = convert_ok(json!({
+        "model": "gpt-5-codex",
+        "input": [{"type": "message", "role":"user", "content":[
+            {"type":"input_image","image_url":"图像.png"}
+        ]}]
+    }));
+    assert_eq!(
+        request.anthropic_body["messages"][0]["content"][0]["text"],
+        "[image: 图像.png]"
+    );
+}
+
+#[test]
 fn stream_flag_is_propagated() {
     let r = convert_ok(json!({"model": "gpt-5-codex", "input": "hi", "stream": true}));
     assert!(r.stream);

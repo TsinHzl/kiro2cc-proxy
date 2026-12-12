@@ -36,6 +36,23 @@ struct CachedBalance {
     data: BalanceResponse,
 }
 
+struct BalanceCache {
+    entries: HashMap<u64, CachedBalance>,
+    // 删除账号也保留其版本，在途查询可能仍持有旧版本。
+    epochs: HashMap<u64, u64>,
+}
+
+impl BalanceCache {
+    fn epoch(&self, id: u64) -> u64 {
+        self.epochs.get(&id).copied().unwrap_or_default()
+    }
+
+    fn invalidate(&mut self, id: u64) {
+        *self.epochs.entry(id).or_default() += 1;
+        self.entries.remove(&id);
+    }
+}
+
 /// 将上游 `ListAvailableModels` 返回的单条模型映射为 `AdminModelItem`（成功路径）
 ///
 /// 纯函数，不涉及网络调用，可直接用 fake `AvailableModelInfo` 单测。
@@ -101,7 +118,8 @@ fn group_models_by_family(
 /// 封装所有 Admin API 的业务逻辑
 pub struct AdminService {
     token_manager: Arc<MultiTokenManager>,
-    balance_cache: Mutex<HashMap<u64, CachedBalance>>,
+    balance_cache: Arc<Mutex<BalanceCache>>,
+    balance_save_lock: Arc<Mutex<()>>,
     cache_path: Option<PathBuf>,
     throttle_log_store: Option<Arc<ThrottleLogStore>>,
     /// 模型首次出现日期自检（驱动模型页 NEW 徽章）
@@ -180,7 +198,11 @@ impl AdminService {
 
         Self {
             token_manager,
-            balance_cache: Mutex::new(balance_cache),
+            balance_cache: Arc::new(Mutex::new(BalanceCache {
+                entries: balance_cache,
+                epochs: HashMap::new(),
+            })),
+            balance_save_lock: Arc::default(),
             cache_path,
             throttle_log_store: None,
             model_release,
@@ -192,6 +214,7 @@ impl AdminService {
     ///
     /// 若判过期，账号列表会在 TTL 到期后的每次重拉里把 `model_count` 置空，
     /// 前端徽标整列消失且无法自行恢复。是否值得刷新由 `model_count_is_fresh` 判断。
+    #[cfg(test)]
     fn cached_model_count(&self, id: u64) -> Option<u32> {
         self.model_count_cache
             .lock()
@@ -234,11 +257,8 @@ impl AdminService {
     pub(crate) async fn refresh_stale_model_counts(&self) -> (usize, usize) {
         let ids: Vec<u64> = self
             .token_manager
-            .snapshot()
-            .entries
+            .credential_ids()
             .into_iter()
-            .filter(|e| !e.disabled)
-            .map(|e| e.id)
             .filter(|id| !self.model_count_is_fresh(*id))
             .collect();
 
@@ -307,47 +327,57 @@ impl AdminService {
     pub fn get_all_credentials(&self) -> CredentialsStatusResponse {
         let snapshot = self.token_manager.snapshot();
         let since = Utc::now() - chrono::Duration::days(7);
+        // 单次扫描聚合全部账号近 7 天限流计数（O(E) 替代原先每账号一次 O(M*E)）
+        let throttle_counts = self
+            .throttle_log_store
+            .as_ref()
+            .map(|s| s.counts_within_all(since));
+        let model_counts = self.model_count_cache.lock();
 
         let mut credentials: Vec<CredentialStatusItem> = snapshot
             .entries
             .into_iter()
-            .map(|entry| CredentialStatusItem {
-                id: entry.id,
-                priority: entry.priority,
-                disabled: entry.disabled,
-                failure_count: entry.failure_count,
-                is_current: entry.id == snapshot.current_id,
-                expires_at: entry.expires_at,
-                auth_method: entry.auth_method,
-                has_profile_arn: entry.has_profile_arn,
-                client_id: entry.client_id,
-                profile_arn: entry.profile_arn,
-                machine_id: entry.machine_id,
-                refresh_token_hash: entry.refresh_token_hash,
-                email: entry.email,
-                nickname: entry.nickname,
-                provider: entry.provider,
-                auth_region: entry.auth_region,
-                api_region: entry.api_region,
-                success_count: entry.success_count,
-                last_used_at: entry.last_used_at.clone(),
-                has_proxy: entry.has_proxy,
-                proxy_url: entry.proxy_url,
-                thinking_adaptive: entry.thinking_adaptive,
-                max_rpm: entry.max_rpm,
-                reserve_percent: entry.reserve_percent,
-                reserve_credits: entry.reserve_credits,
-                health_status: entry.health_status,
-                throttle_count: self
-                    .throttle_log_store
+            .map(|entry| {
+                let throttle_count = throttle_counts
                     .as_ref()
-                    .map(|s| s.count_within(entry.id, since) as u64)
-                    .unwrap_or(0),
-                disabled_reason: entry.disabled_reason,
-                created_at: entry.created_at,
-                model_count: self.cached_model_count(entry.id),
+                    .and_then(|m| m.get(&entry.id).copied())
+                    .unwrap_or(0) as u64;
+                let model_count = model_counts.get(&entry.id).map(|(_, count)| *count);
+                CredentialStatusItem {
+                    id: entry.id,
+                    priority: entry.priority,
+                    disabled: entry.disabled,
+                    failure_count: entry.failure_count,
+                    is_current: entry.id == snapshot.current_id,
+                    expires_at: entry.expires_at,
+                    auth_method: entry.auth_method,
+                    has_profile_arn: entry.has_profile_arn,
+                    client_id: entry.client_id,
+                    profile_arn: entry.profile_arn,
+                    machine_id: entry.machine_id,
+                    refresh_token_hash: entry.refresh_token_hash,
+                    email: entry.email,
+                    nickname: entry.nickname,
+                    provider: entry.provider,
+                    auth_region: entry.auth_region,
+                    api_region: entry.api_region,
+                    success_count: entry.success_count,
+                    last_used_at: entry.last_used_at,
+                    has_proxy: entry.has_proxy,
+                    proxy_url: entry.proxy_url,
+                    thinking_adaptive: entry.thinking_adaptive,
+                    max_rpm: entry.max_rpm,
+                    reserve_percent: entry.reserve_percent,
+                    reserve_credits: entry.reserve_credits,
+                    health_status: entry.health_status,
+                    throttle_count,
+                    disabled_reason: entry.disabled_reason,
+                    created_at: entry.created_at,
+                    model_count,
+                }
             })
             .collect();
+        drop(model_counts);
 
         // 按优先级排序（数字越小优先级越高）
         credentials.sort_by_key(|c| c.priority);
@@ -362,9 +392,8 @@ impl AdminService {
 
     /// 设置账号禁用状态
     pub async fn set_disabled(&self, id: u64, disabled: bool) -> Result<(), AdminServiceError> {
-        // 先获取当前账号 ID，用于判断是否需要切换
-        let snapshot = self.token_manager.snapshot();
-        let current_id = snapshot.current_id;
+        // 先获取当前账号 ID，用于判断是否需要切换（零拷贝）
+        let current_id = self.token_manager.current_id();
 
         self.token_manager
             .set_disabled(id, disabled)
@@ -401,25 +430,33 @@ impl AdminService {
 
     /// 获取账号余额（带缓存）
     pub async fn get_balance(&self, id: u64) -> Result<BalanceResponse, AdminServiceError> {
-        // 先查缓存
-        {
+        self.get_balance_with(id, self.fetch_balance(id)).await
+    }
+
+    async fn get_balance_with(
+        &self,
+        id: u64,
+        fetch: impl Future<Output = Result<BalanceResponse, AdminServiceError>>,
+    ) -> Result<BalanceResponse, AdminServiceError> {
+        let epoch = {
             let cache = self.balance_cache.lock();
-            if let Some(cached) = cache.get(&id) {
+            if let Some(cached) = cache.entries.get(&id) {
                 let now = Utc::now().timestamp() as f64;
                 if (now - cached.cached_at) < BALANCE_CACHE_TTL_SECS as f64 {
                     tracing::debug!("账号 #{} 余额命中缓存", id);
                     return Ok(cached.data.clone());
                 }
             }
-        }
+            cache.epoch(id)
+        };
 
-        // 缓存未命中或已过期，从上游获取
-        let balance = self.fetch_balance(id).await?;
-
-        // 更新缓存
+        let balance = fetch.await?;
         {
             let mut cache = self.balance_cache.lock();
-            cache.insert(
+            if cache.epoch(id) != epoch {
+                return Ok(balance);
+            }
+            cache.entries.insert(
                 id,
                 CachedBalance {
                     cached_at: Utc::now().timestamp() as f64,
@@ -427,7 +464,7 @@ impl AdminService {
                 },
             );
         }
-        self.save_balance_cache();
+        self.save_balance_cache().await;
 
         Ok(balance)
     }
@@ -643,12 +680,10 @@ impl AdminService {
             .await
             .map_err(|e| self.classify_delete_error(e, id))?;
 
-        // 清理已删除账号的余额缓存
-        {
-            let mut cache = self.balance_cache.lock();
-            cache.remove(&id);
-        }
-        self.save_balance_cache();
+        // 清理已删除账号的余额缓存与模型数缓存
+        self.balance_cache.lock().invalidate(id);
+        self.model_count_cache.lock().remove(&id);
+        self.save_balance_cache().await;
 
         Ok(())
     }
@@ -692,40 +727,20 @@ impl AdminService {
             .map_err(|e| self.classify_update_error(e, id))?;
 
         // 清理该账号的余额缓存（配置变更后需要重新获取）
-        {
-            let mut cache = self.balance_cache.lock();
-            cache.remove(&id);
-        }
-        self.save_balance_cache();
+        self.balance_cache.lock().invalidate(id);
+        self.save_balance_cache().await;
 
         Ok(())
     }
 
     /// 构建账号 ID -> 显示标签（nickname 优先，其次 email，都没有则用 #id）的映射
     pub fn credential_labels(&self) -> std::collections::HashMap<u64, String> {
-        let snapshot = self.token_manager.snapshot();
-        snapshot
-            .entries
-            .into_iter()
-            .map(|e| {
-                let label = e
-                    .nickname
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| e.email.filter(|s| !s.is_empty()))
-                    .unwrap_or_else(|| format!("#{}", e.id));
-                (e.id, label)
-            })
-            .collect()
+        self.token_manager.credential_labels()
     }
 
     /// 构建账号 ID -> 邮箱的映射（仅含已有非空邮箱的账号）
     pub fn credential_emails(&self) -> std::collections::HashMap<u64, String> {
-        self.token_manager
-            .snapshot()
-            .entries
-            .into_iter()
-            .filter_map(|e| e.email.filter(|s| !s.is_empty()).map(|m| (e.id, m)))
-            .collect()
+        self.token_manager.credential_emails()
     }
 
     /// 获取负载均衡模式
@@ -800,24 +815,31 @@ impl AdminService {
             .collect()
     }
 
-    fn save_balance_cache(&self) {
-        let path = match &self.cache_path {
-            Some(p) => p,
-            None => return,
+    async fn save_balance_cache(&self) {
+        self.save_balance_cache_with(crate::common::fs::atomic_write)
+            .await;
+    }
+
+    async fn save_balance_cache_with(
+        &self,
+        write: impl FnOnce(&std::path::Path, &[u8]) -> std::io::Result<()> + Send + 'static,
+    ) {
+        let Some(path) = self.cache_path.clone() else {
+            return;
         };
-
-        // 持有锁期间完成序列化和写入，防止并发损坏
-        let cache = self.balance_cache.lock();
-        let map: HashMap<String, &CachedBalance> =
-            cache.iter().map(|(k, v)| (k.to_string(), v)).collect();
-
-        match serde_json::to_string_pretty(&map) {
-            Ok(json) => {
-                if let Err(e) = std::fs::write(path, json) {
-                    tracing::warn!("保存余额缓存失败: {}", e);
-                }
-            }
-            Err(e) => tracing::warn!("序列化余额缓存失败: {}", e),
+        let cache = Arc::clone(&self.balance_cache);
+        let save_lock = Arc::clone(&self.balance_save_lock);
+        let saved = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            let _guard = save_lock.lock();
+            let json = serde_json::to_vec_pretty(&cache.lock().entries)?;
+            write(&path, &json)?;
+            Ok(())
+        })
+        .await;
+        match saved {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!("保存余额缓存失败: {}", error),
+            Err(error) => tracing::warn!("保存余额缓存任务失败: {}", error),
         }
     }
 
@@ -945,14 +967,14 @@ impl AdminService {
 /// `type` 键（alias subscriptionType）透传为 `subscription_type`。
 fn build_balance_detail(usage: &UsageLimitsResponse) -> BalanceDetail {
     let detail = usage.usage_breakdown_list.first();
-    let base_usage = detail.map(|b| b.current_usage_with_precision);
-    let base_limit = detail.map(|b| b.usage_limit_with_precision);
+    let base_usage = detail.map(|b| b.resolved_current_usage());
+    let base_limit = detail.map(|b| b.resolved_usage_limit());
     let free_trial = detail
         .and_then(|b| b.free_trial_info.as_ref())
         .filter(|t| t.is_active())
         .map(|t| FreeTrialBalance {
-            current_usage: t.current_usage_with_precision,
-            usage_limit: t.usage_limit_with_precision,
+            current_usage: t.resolved_current_usage(),
+            usage_limit: t.resolved_usage_limit(),
             expires_at: t.free_trial_expiry,
         });
     let bonuses = detail.map(|b| {
@@ -1139,6 +1161,104 @@ mod tests {
     const EXT_TENANT_ID: &str = "11111111-2222-4333-8444-555555555555";
     const EXT_PROFILE_ARN: &str =
         "arn:aws:codewhisperer:us-east-1:123456789012:profile/TENANTPROFILE";
+
+    fn cached(id: u64) -> CachedBalance {
+        CachedBalance {
+            cached_at: Utc::now().timestamp() as f64,
+            data: BalanceResponse {
+                id,
+                subscription_title: None,
+                current_usage: 0.0,
+                usage_limit: 5.0,
+                remaining: 5.0,
+                usage_percentage: 0.0,
+                next_reset_at: None,
+                detail: Default::default(),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn inflight_balance_does_not_repopulate_after_delete() {
+        let manager = MultiTokenManager::new(
+            Config::default(),
+            vec![make_valid_cred("old")],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        let id = manager.current_id();
+        let mut service = AdminService::new(Arc::new(manager));
+        let path = std::env::temp_dir().join(format!("balance-{}.json", uuid::Uuid::new_v4()));
+        service.cache_path = Some(path.clone());
+
+        let (send_balance, upstream) = tokio::sync::oneshot::channel();
+        let mut query =
+            std::pin::pin!(service.get_balance_with(id, async { Ok(upstream.await.unwrap()) }));
+        assert!(futures::poll!(&mut query).is_pending());
+        service.delete_credential(id).await.unwrap();
+        send_balance.send(cached(id).data).unwrap();
+        query.await.unwrap();
+
+        assert!(!service.balance_cache.lock().entries.contains_key(&id));
+        assert!(!AdminService::load_balance_cache_from(&Some(path.clone())).contains_key(&id));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    async fn check_concurrent_balance_save() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let path = std::env::temp_dir().join(format!("balance-{}.json", uuid::Uuid::new_v4()));
+        let mut service = AdminService::new(Arc::new(manager));
+        service.cache_path = Some(path.clone());
+        let service = Arc::new(service);
+        service.balance_cache.lock().entries.insert(1, cached(1));
+
+        // Pause the first writer after its snapshot while the cache is changed and saved again.
+        let (snapshot_ready, first_snapshot) = tokio::sync::oneshot::channel();
+        let (resume, paused) = std::sync::mpsc::channel();
+        let first = {
+            let service = Arc::clone(&service);
+            tokio::spawn(async move {
+                service
+                    .save_balance_cache_with(move |path, bytes| {
+                        snapshot_ready.send(()).unwrap();
+                        paused
+                            .recv_timeout(std::time::Duration::from_secs(30))
+                            .unwrap();
+                        crate::common::fs::atomic_write(path, bytes)
+                    })
+                    .await;
+            })
+        };
+        first_snapshot.await.unwrap();
+        assert!(service.balance_save_lock.try_lock().is_none());
+        {
+            let mut cache = service.balance_cache.lock();
+            cache.invalidate(1);
+            cache.entries.insert(2, cached(2));
+        }
+        let mut second = std::pin::pin!(service.save_balance_cache());
+        assert!(futures::poll!(&mut second).is_pending());
+        resume.send(()).unwrap();
+        first.await.unwrap();
+        second.await;
+
+        let reloaded = AdminService::load_balance_cache_from(&Some(path.clone()));
+        assert_eq!(reloaded.len(), 1);
+        assert_eq!(reloaded[&2].data.id, 2);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn concurrent_balance_save_current_thread() {
+        check_concurrent_balance_save().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_balance_save_multi_thread() {
+        check_concurrent_balance_save().await;
+    }
 
     fn add_req(json: serde_json::Value) -> AddCredentialRequest {
         serde_json::from_value(json).unwrap()
@@ -1815,6 +1935,26 @@ mod tests {
         );
         assert_eq!(detail.upgrade_capable, Some(true));
         assert_eq!(detail.user_id.as_deref(), Some("d-9067c98495-44e8a498"));
+    }
+
+    #[test]
+    fn balance_details_and_totals_agree_on_missing_and_zero_precision() {
+        let usage: UsageLimitsResponse = serde_json::from_str(
+            r#"{"usageBreakdownList":[{
+            "usageLimit":20, "usageLimitWithPrecision":0.0, "currentUsage":4,
+            "freeTrialInfo":{"freeTrialStatus":"ACTIVE", "usageLimit":10,
+                "currentUsage":8, "currentUsageWithPrecision":0.0}
+        }]}"#,
+        )
+        .unwrap();
+        let detail = build_balance_detail(&usage);
+        let trial = detail.free_trial.unwrap();
+        assert_eq!(detail.base_limit, Some(0.0));
+        assert_eq!(detail.base_usage, Some(4.0));
+        assert_eq!(trial.usage_limit, 10.0);
+        assert_eq!(trial.current_usage, 0.0);
+        assert_eq!(usage.current_usage(), 4.0);
+        assert_eq!(usage.usage_limit(), 10.0);
     }
 
     /// 空 breakdown / 缺失订阅信息：全字段 None/空，不 panic

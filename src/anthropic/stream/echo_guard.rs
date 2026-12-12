@@ -62,11 +62,14 @@ impl ResponseEchoGuard {
 
     /// 处理一段新到达的文本增量，返回应当真正下发给客户端的文本（可能为空字符串）。
     pub fn filter(&mut self, chunk: &str) -> String {
+        if chunk.is_empty() {
+            return String::new();
+        }
         if self.resolved {
             if self.trim_leading_whitespace_on_next {
                 let trimmed = chunk.trim_start_matches(['\n', '\r', ' ']);
-                if !trimmed.is_empty() || chunk.is_empty() {
-                    self.trim_leading_whitespace_on_next = trimmed.is_empty() && !chunk.is_empty();
+                if !trimmed.is_empty() {
+                    self.trim_leading_whitespace_on_next = false;
                 }
                 return trimmed.to_string();
             }
@@ -95,11 +98,33 @@ impl ResponseEchoGuard {
         self.resolved = true;
         std::mem::take(&mut self.pending).unwrap_or_default()
     }
+
+    /// 响应结束时刷出尚未决出结果的残留前缀（如整个回复就是 `"<"` 或未闭合的 `"<system..."`），
+    /// 避免短文本在流收尾或非流式路径被永久吞掉。
+    pub fn flush(&mut self) -> String {
+        // 非文本块可能先于第一段正文到达；此时没有待刷出的字符，
+        // 保留对随后首段正文的 reminder 检测。
+        if self.resolved || self.pending.as_ref().is_none_or(String::is_empty) {
+            return String::new();
+        }
+        self.resolved = true;
+        std::mem::take(&mut self.pending).unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flushing_before_first_text_preserves_reminder_detection() {
+        let mut guard = ResponseEchoGuard::new();
+        assert!(guard.flush().is_empty());
+        assert_eq!(
+            guard.filter("<system-reminder>reminder</system-reminder>OK"),
+            "OK"
+        );
+    }
 
     #[test]
     fn strips_full_reminder_block_delivered_in_one_chunk() {

@@ -89,6 +89,46 @@ impl MultiTokenManager {
             .collect()
     }
 
+    /// 读取当前活跃账号 ID（零拷贝，避免调用全量 snapshot）
+    pub fn current_id(&self) -> u64 {
+        *self.current_id.lock()
+    }
+
+    /// 轻量构建账号 ID -> 显示标签（nickname 优先，其次 email，都没有则用 #id）
+    /// 避免每次列表/导出页面全量克隆凭据与重算 refreshToken SHA-256。
+    pub fn credential_labels(&self) -> std::collections::HashMap<u64, String> {
+        let entries = self.entries.lock();
+        entries
+            .iter()
+            .map(|e| {
+                let label = e
+                    .credentials
+                    .nickname
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| e.credentials.email.as_deref().filter(|s| !s.is_empty()))
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("#{}", e.id));
+                (e.id, label)
+            })
+            .collect()
+    }
+
+    /// 轻量构建账号 ID -> 非空邮箱映射（零 SHA-256 开销）
+    pub fn credential_emails(&self) -> std::collections::HashMap<u64, String> {
+        let entries = self.entries.lock();
+        entries
+            .iter()
+            .filter_map(|e| {
+                e.credentials
+                    .email
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(|m| (e.id, m.to_string()))
+            })
+            .collect()
+    }
+
     /// 获取管理器状态快照（用于 Admin API）
     pub fn snapshot(&self) -> ManagerSnapshot {
         let entries = self.entries.lock();
@@ -397,7 +437,7 @@ impl MultiTokenManager {
         }
         // 持久化更改（stats 承载自动禁用原因，必须同步落盘避免重启后复活）
         self.persist_credentials()?;
-        self.save_stats();
+        self.save_changed_stats();
         Ok(())
     }
 
@@ -447,7 +487,7 @@ impl MultiTokenManager {
         }
         // 持久化更改（stats 承载自动禁用原因，必须同步落盘避免重启后复活）
         self.persist_credentials()?;
-        self.save_stats();
+        self.save_changed_stats();
         Ok(())
     }
 
@@ -469,8 +509,8 @@ impl MultiTokenManager {
         let needs_refresh = is_token_expired(&credentials) || is_token_expiring_soon(&credentials);
 
         let token = if needs_refresh {
-            let _guard = self.refresh_lock.lock().await;
-            let _identity_guard = self.credential_identity_lock.lock().await;
+            let refresh_lock = self.refresh_lock_for(id);
+            let guard = refresh_lock.lock_owned().await;
             let current_creds = {
                 let entries = self.entries.lock();
                 entries
@@ -498,16 +538,7 @@ impl MultiTokenManager {
                         .clone()
                         .ok_or_else(|| anyhow::anyhow!("冷却期内无 access_token"))?
                 } else {
-                    let refreshed_creds = self.refresh_with_cached_client(&current_creds).await?;
-                    let committed_creds = self.commit_refreshed_credentials_if_identity_matches(
-                        id,
-                        &current_creds,
-                        &refreshed_creds,
-                    )?;
-                    // 持久化失败只记录警告，不影响本次请求
-                    if let Err(e) = self.persist_credentials() {
-                        tracing::warn!("Token 刷新后持久化失败（不影响本次请求）: {}", e);
-                    }
+                    let committed_creds = self.rotate_account(id, current_creds, guard).await?;
                     committed_creds
                         .access_token
                         .ok_or_else(|| anyhow::anyhow!("刷新后无 access_token"))?
@@ -538,9 +569,15 @@ impl MultiTokenManager {
 
     /// 获取指定账号的使用额度（Admin API 与调度共享按账号粒度的 singleflight 串行锁）
     pub async fn get_usage_limits_for(&self, id: u64) -> anyhow::Result<UsageLimitsResponse> {
-        let lock = self.balance_refresh_lock_for(id);
-        let _refresh_guard = lock.lock().await;
-        self.get_usage_limits_for_locked(id).await
+        // AdminService also starts this query in the background after account creation.
+        // Drain its subscription/profile writes along with any rotation it requests.
+        let manager = self.clone();
+        self.run_refresh(async move {
+            let lock = manager.balance_refresh_lock_for(id);
+            let _refresh_guard = lock.lock().await;
+            manager.get_usage_limits_for_locked(id).await
+        })
+        .await
     }
 
     /// 已持有 `balance_refresh_lock_for(id)` 时执行的实际余额查询与快照回写
@@ -791,6 +828,12 @@ impl MultiTokenManager {
     /// - `Ok(u64)` - 新账号 ID
     /// - `Err(_)` - 验证失败或添加失败
     pub async fn add_credential(&self, new_cred: KiroCredentials) -> anyhow::Result<u64> {
+        let manager = self.clone();
+        self.run_refresh(async move { manager.validate_and_add(new_cred).await })
+            .await
+    }
+
+    async fn validate_and_add(&self, new_cred: KiroCredentials) -> anyhow::Result<u64> {
         let _operation_guard = self.credential_admin_lock.lock().await;
 
         // 1. 基本验证
@@ -1076,13 +1119,17 @@ impl MultiTokenManager {
         id: u64,
         update: crate::admin::types::UpdateCredentialRequest,
     ) -> anyhow::Result<()> {
-        let _operation_guard = self.credential_admin_lock.lock().await;
-        let _identity_guard = if Self::update_changes_subscription_identity(&update) {
-            Some(self.credential_identity_lock.lock().await)
-        } else {
-            None
-        };
+        let manager = self.clone();
+        self.run_refresh(async move { manager.apply_credential_update(id, update).await })
+            .await
+    }
 
+    async fn apply_credential_update(
+        &self,
+        id: u64,
+        update: crate::admin::types::UpdateCredentialRequest,
+    ) -> anyhow::Result<()> {
+        let _operation_guard = self.credential_admin_lock.lock().await;
         // 检查账号是否存在
         let exists = {
             let entries = self.entries.lock();
@@ -1091,6 +1138,22 @@ impl MultiTokenManager {
         if !exists {
             anyhow::bail!("账号不存在: {}", id);
         }
+        let identity_changed = Self::update_changes_subscription_identity(&update);
+        let _identity_guard = if identity_changed {
+            Some(self.credential_identity_lock.lock().await)
+        } else {
+            None
+        };
+        let cred_refresh_lock = if identity_changed {
+            Some(self.refresh_lock_for(id))
+        } else {
+            None
+        };
+        let _cred_refresh_guard = match cred_refresh_lock.as_ref() {
+            Some(lock) => Some(lock.lock().await),
+            None => None,
+        };
+
         // 应用本次更新后的账号预览：试刷新必须按「将要落库的配置」发起（认证方式、区域、
         // 代理等都以本次更新为准），否则同时换代理 / 区域时会拿旧配置得出与最终配置无关的结论
         let temp_cred = {
@@ -1105,7 +1168,6 @@ impl MultiTokenManager {
         };
         // refreshToken / clientId / IdC 的 clientSecret 变更，需要先试刷新验证，失败则不写入
         let needs_revalidation = Self::update_requires_revalidation(&update, &temp_cred);
-        let identity_changed = Self::update_changes_subscription_identity(&update);
         let mut need_save_stats_for_identity = false;
 
         if needs_revalidation {
@@ -1115,6 +1177,7 @@ impl MultiTokenManager {
             let mut entries = self.entries.lock();
             if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
                 entry.credentials.access_token = validated.access_token;
+                entry.credentials.sso_access_token = validated.sso_access_token;
                 entry.credentials.expires_at = validated.expires_at;
                 if let Some(profile_arn) = validated.profile_arn {
                     entry.credentials.profile_arn = Some(profile_arn);
@@ -1124,8 +1187,10 @@ impl MultiTokenManager {
                 }
                 // 应用用户更新的字段
                 Self::apply_update_fields(&mut entry.credentials, &update);
-                // 重置失败计数
+                // 重置失败计数并记录刷新时间
                 entry.failure_count = 0;
+                entry.refresh_failure_count = 0;
+                entry.last_refreshed_at = Some(Instant::now());
                 if identity_changed {
                     need_save_stats_for_identity = Self::bump_identity_version_in_lock(
                         entry,
@@ -1148,7 +1213,7 @@ impl MultiTokenManager {
         }
 
         if need_save_stats_for_identity {
-            self.save_stats();
+            self.save_changed_stats();
         }
 
         // 账号配置（如 profileArn、refreshToken）可能改变其模型权限，旧探测结果作废
@@ -1324,6 +1389,7 @@ impl MultiTokenManager {
         self.invalidate_model_support(id);
         self.balance_snapshots.lock().remove(&id);
         self.balance_refresh_locks.lock().remove(&id);
+        self.refresh_locks.lock().remove(&id);
 
         // 持久化更改
         self.persist_credentials()?;
@@ -1354,9 +1420,8 @@ impl MultiTokenManager {
             .with_context(|| format!("解析配置文件失败: {}", config_path.display()))?;
         json["loadBalancingMode"] = serde_json::Value::String(mode.to_string());
         let output = serde_json::to_string_pretty(&json)?;
-        std::fs::write(&config_path, output)
+        crate::common::fs::atomic_write(&config_path, output.as_bytes())
             .with_context(|| format!("持久化负载均衡模式失败: {}", config_path.display()))?;
-
         Ok(())
     }
 
@@ -1367,19 +1432,15 @@ impl MultiTokenManager {
             anyhow::bail!("无效的负载均衡模式: {}", mode);
         }
 
-        let previous_mode = self.get_load_balancing_mode();
-        if previous_mode == mode {
-            return Ok(());
-        }
-
-        *self.load_balancing_mode.lock() = mode.clone();
-
-        if let Err(err) = self.persist_load_balancing_mode(&mode) {
-            tracing::warn!("负载均衡模式持久化失败，仅当前进程生效: {}", err);
-        }
-
-        tracing::info!("负载均衡模式已设置为: {}", mode);
-        Ok(())
+        crate::common::fs::run_blocking_io(|| {
+            let _guard = self.config_lock.lock();
+            if self.get_load_balancing_mode() != mode {
+                self.persist_load_balancing_mode(&mode)?;
+                tracing::info!("负载均衡模式已设置为: {}", mode);
+                *self.load_balancing_mode.lock() = mode;
+            }
+            Ok(())
+        })
     }
 
     /// 测试辅助：向 sticky_cache 写入一条已过期的条目（模拟 TTL 已超出）
@@ -1400,10 +1461,48 @@ impl MultiTokenManager {
     }
 }
 
-impl Drop for MultiTokenManager {
+impl Drop for super::super::types::ManagerState {
     fn drop(&mut self) {
-        if self.stats_dirty.load(Ordering::Relaxed) {
-            self.save_stats();
+        if self.stats_pending() {
+            self.try_save_stats();
         }
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+    use crate::{admin::types::UpdateCredentialRequest, model::config::Config};
+
+    #[tokio::test]
+    async fn shutdown_rejects_admin_validation_queued_before_rotation() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, true).unwrap();
+        let guard = manager.credential_admin_lock.lock().await;
+        let mut add = std::pin::pin!(manager.add_credential(KiroCredentials {
+            auth_method: Some("external_idp".to_owned()),
+            refresh_token: Some("queued".to_owned()),
+            ..Default::default()
+        }));
+        assert!(futures::poll!(&mut add).is_pending());
+        let mut drain =
+            std::pin::pin!(manager.wait_inflight_refreshes(std::time::Duration::from_secs(2)));
+        assert!(futures::poll!(&mut drain).is_pending());
+
+        drop(guard);
+        assert!(add.await.unwrap_err().to_string().contains("停机"));
+        drain.await.unwrap();
+        assert!(manager.http_client_cache.lock().is_empty());
+        assert_eq!(manager.total_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn unknown_update_does_not_allocate_refresh_lock() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, true).unwrap();
+        let update = UpdateCredentialRequest {
+            refresh_token: Some("unused".into()),
+            ..Default::default()
+        };
+        assert!(manager.update_credential(77, update).await.is_err());
+        assert!(manager.refresh_locks.lock().is_empty());
     }
 }

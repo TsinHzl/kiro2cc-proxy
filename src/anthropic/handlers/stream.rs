@@ -7,10 +7,11 @@ use std::convert::Infallible;
 
 use crate::kiro::model::events::Event;
 use crate::kiro::parser::decoder::EventStreamDecoder;
+use crate::kiro::parser::error::ParseError;
 use axum::{
     body::Body,
     http::{StatusCode, header},
-    response::Response,
+    response::{IntoResponse, Json, Response},
 };
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream};
@@ -18,8 +19,9 @@ use std::time::Duration;
 use tokio::time::{Instant, interval_at};
 
 use super::bridge::{
-    BridgeContext, BridgeRoundOutcome, BridgeState, InFlightRound, bridge_execute_round_owned,
-    bridge_handle_event, build_web_search_result_events, harvest_bridge_round,
+    AbortOnDropJoinHandle, BridgeContext, BridgeRoundOutcome, BridgeState, InFlightRound,
+    bridge_execute_round_owned, bridge_handle_event, build_web_search_result_events,
+    harvest_bridge_round,
 };
 use super::error::map_provider_error_with_context;
 
@@ -38,7 +40,7 @@ pub(crate) async fn handle_stream_request(
     bound_ids: Vec<u64>,
     client_ip: Option<String>,
     // 上游流的全局超时；None 表示不限时（/v1 的现有行为）
-    stream_deadline: Option<Duration>,
+    stream_deadline: Option<Instant>,
     // 是否为 Claude Code /compact 压缩请求（决定上游超时：普通 180s / 压缩 1000s）
     is_compact_request: bool,
     // 客户端是否请求了 thinking adaptive（与账号级开关在 provider 侧共同决定注入）
@@ -83,23 +85,28 @@ pub(crate) async fn handle_stream_request(
     }
 
     // 调用 Kiro API（支持多账号故障转移），同时带回选中账号瞬间的 identity_version
-    let (response, credential_id, credential_identity_version) = match provider
-        .call_api_stream(
-            request_body,
-            is_compact_request,
-            thinking_adaptive_requested,
-            &bound_ids,
-        )
-        .await
-    {
-        Ok(resp) => resp,
-        Err(e) => {
-            if let Some(guard) = request_guard.as_mut() {
-                guard.fail(&e.to_string());
+    let headers = provider.call_api_stream(
+        request_body,
+        is_compact_request,
+        thinking_adaptive_requested,
+        &bound_ids,
+    );
+    let (response, credential_id, credential_identity_version) =
+        match before_deadline(stream_deadline, headers).await {
+            None => {
+                if let Some(guard) = request_guard.as_mut() {
+                    guard.fail(DEADLINE_MESSAGE);
+                }
+                return deadline_response();
             }
-            return map_provider_error_with_context(e, model, input_tokens);
-        }
-    };
+            Some(Ok(resp)) => resp,
+            Some(Err(e)) => {
+                if let Some(guard) = request_guard.as_mut() {
+                    guard.fail(&e.to_string());
+                }
+                return map_provider_error_with_context(e, model, input_tokens);
+            }
+        };
 
     // 账号级 thinking 开关是最终裁决（开 = 强制思考，关 = 禁止思考），必须在选中账号后
     // 才能确定；故障转移后的账号即 credential_id 对应账号
@@ -158,7 +165,7 @@ pub(crate) async fn handle_stream_request(
         response,
         ctx,
         initial_events,
-        stream_deadline.map(|d| Instant::now() + d),
+        stream_deadline,
         bridge_ctx,
         std::sync::Arc::clone(&provider),
     );
@@ -176,6 +183,34 @@ pub(crate) async fn handle_stream_request(
 /// Ping 事件间隔（25秒）
 const PING_INTERVAL_SECS: u64 = 25;
 
+const DEADLINE_MESSAGE: &str = "Upstream response timed out (streaming mode deadline)";
+
+/// 首次建连、MCP 和后台桥接续轮共用入口的绝对截止时间。
+pub(super) async fn before_deadline<F: std::future::Future>(
+    deadline: Option<Instant>,
+    work: F,
+) -> Option<F::Output> {
+    let Some(deadline) = deadline else {
+        return Some(work.await);
+    };
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let output = tokio::time::timeout_at(deadline, work).await.ok()?;
+    (Instant::now() < deadline).then_some(output)
+}
+
+pub(super) fn deadline_response() -> Response {
+    (
+        StatusCode::GATEWAY_TIMEOUT,
+        Json(crate::anthropic::types::ErrorResponse::new(
+            "overloaded_error",
+            DEADLINE_MESSAGE,
+        )),
+    )
+        .into_response()
+}
+
 /// 等待全局 deadline；`None` 时永不就绪，使调用方的 `select!` 分支等价于不存在
 ///
 /// 不用 `select!` 的 `if` precondition：分支的 future 表达式必须无论 precondition
@@ -183,6 +218,7 @@ const PING_INTERVAL_SECS: u64 = 25;
 /// 「很远的未来」哨兵值。
 pub(crate) async fn wait_deadline(deadline: Option<Instant>) {
     match deadline {
+        Some(d) if Instant::now() >= d => (),
         Some(d) => tokio::time::sleep_until(d).await,
         None => std::future::pending::<()>().await,
     }
@@ -274,14 +310,27 @@ pub(crate) fn deadline_error_event() -> SseEvent {
             "type": "error",
             "error": {
                 "type": "overloaded_error",
-                "message": "Upstream response timed out (streaming mode deadline)"
+                "message": DEADLINE_MESSAGE
             }
         }),
     )
 }
 
+/// 将同一上游 chunk 解码出的多条 SSE 事件合并写入单个 `Bytes` 帧，
+/// 消除逐事件 `Vec<Result<Bytes, _>>` 拆分导致的多次 HTTP chunked write 系统调用与堆分配。
+fn events_to_merged_bytes(events: Vec<SseEvent>) -> Vec<Result<Bytes, Infallible>> {
+    if events.is_empty() {
+        return Vec::new();
+    }
+    let mut buf = Vec::with_capacity(events.len() * 128);
+    for event in &events {
+        event.write_sse_to(&mut buf);
+    }
+    vec![Ok(Bytes::from(buf))]
+}
+
 /// 创建 SSE 事件流
-fn create_sse_stream(
+pub(super) fn create_sse_stream(
     response: reqwest::Response,
     ctx: StreamContext,
     initial_events: Vec<SseEvent>,
@@ -291,19 +340,13 @@ fn create_sse_stream(
     bridge_ctx: Option<BridgeContext>,
     provider: std::sync::Arc<crate::kiro::provider::KiroProvider>,
 ) -> impl Stream<Item = Result<Bytes, Infallible>> {
-    // 先发送初始事件
-    let initial_stream = stream::iter(
-        initial_events
-            .into_iter()
-            .map(|e| Ok(Bytes::from(e.to_sse_string()))),
-    );
+    // 先发送初始事件（合并写入减少 chunked write 次数）
+    let initial_stream = stream::iter(events_to_merged_bytes(initial_events));
 
-    // 桥接状态（None = 非桥接请求，unfold 内全部分支短路）
-    // 演进基底初始化为 BridgeContext.conversation_state 的 clone（D3）
-    let bridge = bridge_ctx.as_ref().map(|b| BridgeState {
-        evolution_base: Some(b.conversation_state.clone()),
-        ..BridgeState::new(b.max_uses)
-    });
+    // 桥接状态（None = 非桥接请求，unfold 内全部分支短路）：
+    // evolution_base 保持 None 惰性初始化（仅真正截获 web_search 时才在 build_continuation_request 中 clone），
+    // 消除 99% 未触发搜索的 Claude Code 请求预先深拷贝整包 ConversationState 的 CPU 与内存开销。
+    let bridge = bridge_ctx.as_ref().map(|b| BridgeState::new(b.max_uses));
 
     // 然后处理 Kiro 响应流，同时每25秒发送 ping 保活
     // boxed() 统一 body_stream 类型：in-flight 期间回填的占位流是
@@ -329,12 +372,32 @@ fn create_sse_stream(
             // 注意（tokio select! 语义）：precondition 为 false 时 async expression
             // 仍会被求值，但返回的 future 永不被 poll —— expect() 必须放在 async
             // block 体内延迟到 poll 才执行，此处借 round_in_flight.is_some() 守卫。
-            // 有意不加 biased：不加时 select! 对同时就绪的分支做随机选择，任一分支被
-            // 连续跳过的概率指数衰减，ping 与 deadline 都不会被密集 chunk 饿死。
-            // （已删除的 create_buffered_sse_stream 需要 biased，是因为它在单次 poll
-            //  内用显式 loop 反复 select 且 chunk 分支不返回 —— 那才是确定性饿死源。）
-            // 加 biased 会改变 /v1 现有的分支优先级。
+            // 同时就绪时优先执行截止时间，避免过期的 EOF 或续轮抢先提交成功。
             tokio::select! {
+                biased;
+                // 全局 deadline：防止上游挂起导致请求永不结束（deadline 为 None 时永不就绪）。
+                // in-flight 桥接轮存在时 deadline 触发同样会终止流——先补发本轮配对
+                // 结果块再发 error（server_tool_use / web_search_tool_result 必须成对）
+                _ = wait_deadline(deadline) => {
+                    tracing::error!("流式转发全局超时，强制终止");
+                    ctx.fail_request(DEADLINE_MESSAGE);
+                    let mut events = if let Some((handle, result_tool_use_id)) =
+                        round_in_flight.take()
+                    {
+                        // 后台任务可能仍在执行，abort 即可（配对块按 Failed(None) 空数组兜底）
+                        handle.abort();
+                        bridge = Some(bridge.take().unwrap_or_else(|| BridgeState::new(Some(0))));
+                        build_web_search_result_events(&mut ctx, &result_tool_use_id, &None)
+                    } else {
+                        Vec::new()
+                    };
+                    events.push(deadline_error_event());
+                    let bytes = events
+                        .into_iter()
+                        .map(|e| Ok(Bytes::from(e.to_sse_string())))
+                        .collect::<Vec<_>>();
+                    Some((stream::iter(bytes), (body_stream, ctx, decoder, true, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)))
+                }
                 // 桥接轮收割（修复③ v2）：后台任务完成时在此分支同步收割，先发
                 // 配对结果块（+失败收尾事件），再把续流换入状态元组。轮次执行期间
                 // 此分支的 JoinHandle.await 挂起，ping/deadline 分支照常触发——
@@ -370,11 +433,7 @@ fn create_sse_stream(
                     };
                     bridge = Some(new_bridge);
                     let harvest = harvest_bridge_round(outcome, &result_tool_use_id, &mut ctx);
-                    let bytes: Vec<Result<Bytes, Infallible>> = harvest
-                        .events
-                        .into_iter()
-                        .map(|e| Ok(Bytes::from(e.to_sse_string())))
-                        .collect();
+                    let bytes = events_to_merged_bytes(harvest.events);
                     // 显式 return：分支体内提前返回流产物，与下方各分支同构
                     #[allow(clippy::needless_return)]
                     return Some((
@@ -393,20 +452,28 @@ fn create_sse_stream(
                         ),
                     ));
                 }
+                // 发送 ping 保活
+                _ = ping_interval.tick() => {
+                    tracing::trace!("发送 ping 保活事件");
+                    let bytes: Vec<Result<Bytes, Infallible>> = vec![Ok(create_ping_sse())];
+                    Some((stream::iter(bytes), (body_stream, ctx, decoder, false, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)))
+                }
                 // 处理数据流
                 chunk_result = body_stream.next() => {
                     match chunk_result {
                         Some(Ok(chunk)) => {
                             // 解码事件
-                            if let Err(e) = decoder.feed(&chunk) {
-                                tracing::warn!("缓冲区溢出: {}", e);
-                            }
-
+                            let mut finished = false;
                             let mut events = Vec::new();
-                            for result in decoder.decode_iter() {
+                            for result in decoder.decode_chunk(&chunk) {
                                 match result {
                                     Ok(frame) => match Event::from_frame(frame) {
                                         Ok(event) => {
+                                            if matches!(event, Event::Error { .. } | Event::Exception { .. }) {
+                                                events.extend(ctx.process_kiro_event(&event));
+                                                finished = true;
+                                                break;
+                                            }
                                             // 桥接截获优先：web_search toolUse 不透传为
                                             // 普通 tool_use SSE，改为客户端可见性块（D4/D8）
                                             let (consumed, mut bridge_events) =
@@ -437,19 +504,23 @@ fn create_sse_stream(
                                             );
                                         }
                                     },
+                                    Err(e @ (ParseError::TooManyErrors { .. } | ParseError::BufferOverflow { .. })) => {
+                                        tracing::error!(%e, "上游 EventStream 解码终止");
+                                        ctx.fail_request(&format!("Upstream EventStream decoder failed: {e}"));
+                                        events.push(stream_interrupted_error_event_after(stream_started_at.elapsed()));
+                                        finished = true;
+                                        break;
+                                    }
                                     Err(e) => {
                                         tracing::warn!("解码事件失败: {}", e);
                                     }
                                 }
                             }
 
-                            // 转换为 SSE 字节流
-                            let bytes: Vec<Result<Bytes, Infallible>> = events
-                                .into_iter()
-                                .map(|e| Ok(Bytes::from(e.to_sse_string())))
-                                .collect();
+                            // 合并为单帧 SSE 字节流下发（减少小包写 syscall 与堆分配）
+                            let bytes = events_to_merged_bytes(events);
 
-                            Some((stream::iter(bytes), (body_stream, ctx, decoder, false, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)))
+                            Some((stream::iter(bytes), (body_stream, ctx, decoder, finished, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)))
                         }
                         Some(Err(e)) => {
                             let e = e.without_url();
@@ -461,40 +532,31 @@ fn create_sse_stream(
                                 stream_elapsed_secs = stream_started_at.elapsed().as_secs(),
                                 "读取响应流失败"
                             );
-                            let final_events = if ctx.is_empty_response() {
-                                let oversized = ctx.empty_response_is_oversized_context();
-                                tracing::warn!(
-                                    oversized_context = oversized,
-                                    est_input_tokens = ctx.input_tokens,
-                                    "流解码错误且无内容，补发 error 事件"
-                                );
-                                if oversized {
-                                    ctx.generate_final_events()
-                                } else {
-                                    ctx.fail_request("Upstream returned an empty response");
-                                    vec![empty_response_error_event(false)]
-                                }
-                            } else {
-                                let elapsed = stream_started_at.elapsed();
-                                ctx.fail_request(&format!(
-                                    "Upstream stream interrupted after {}s: {}",
-                                    elapsed.as_secs(),
-                                    e
-                                ));
-                                tracing::warn!(
-                                    est_input_tokens = ctx.input_tokens,
-                                    stream_elapsed_secs = elapsed.as_secs(),
-                                    "流读取错误但已产生部分内容，补发 error 事件防止伪装成正常完成"
-                                );
-                                vec![stream_interrupted_error_event_after(elapsed)]
-                            };
-                            let bytes: Vec<Result<Bytes, Infallible>> = final_events
-                                .into_iter()
-                                .map(|e| Ok(Bytes::from(e.to_sse_string())))
-                                .collect();
+                            let elapsed = stream_started_at.elapsed();
+                            ctx.fail_request(&format!(
+                                "Upstream stream interrupted after {}s: {}",
+                                elapsed.as_secs(), e
+                            ));
+                            let final_events = vec![stream_interrupted_error_event_after(elapsed)];
+                            let bytes = events_to_merged_bytes(final_events);
                             Some((stream::iter(bytes), (body_stream, ctx, decoder, true, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)))
                         }
                         None => {
+                            // 本轮完整结束后才允许派发搜索或提交成功记账。
+                            let error_event = match decoder.finish_eof() {
+                                Err(error) => {
+                                    tracing::warn!(%error, "上游 EventStream 在帧中途结束");
+                                    ctx.fail_request(&format!("Upstream EventStream ended prematurely: {error}"));
+                                    Some(stream_interrupted_error_event_after(stream_started_at.elapsed()))
+                                }
+                                Ok(()) => ctx.unfinished_tool_error(
+                                    bridge.as_ref().is_some_and(BridgeState::has_unfinished_search)
+                                ),
+                            };
+                            if let Some(error) = error_event {
+                                let bytes = events_to_merged_bytes(vec![error]);
+                                return Some((stream::iter(bytes), (body_stream, ctx, decoder, true, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)));
+                            }
                             // 桥接态（存在待执行搜索且无 in-flight 轮）→ spawn 后台
                             // 桥接轮（修复③ v2），JoinHandle 存入状态元组第 10 元，
                             // 由 select! 的条件分支收割；剩余 pending 在续流自然结束
@@ -516,43 +578,6 @@ fn create_sse_stream(
                                     .clone();
                                 let result_tool_use_id = pending.tool_use_id.clone();
 
-                                // /cc 全局 deadline 兜底：deadline 本只在 select! 分支
-                                // 中检查，桥接轮（MCP + 续流建连 + 续流本身）不感知会
-                                // 使总耗时远超 300s。每轮执行前校验剩余预算，超限放弃
-                                // 续请求——先补发结果块（与 server_tool_use 配对），
-                                // 再按 deadline 分支同款 error 收尾
-                                if deadline.is_some_and(|d| Instant::now() >= d) {
-                                    tracing::warn!(
-                                        "web_search 桥接轮撞上 /cc 全局 deadline，放弃续请求"
-                                    );
-                                    ctx.fail_request("Upstream response timed out (stream deadline)");
-                                    let mut out_events = build_web_search_result_events(
-                                        &mut ctx,
-                                        &result_tool_use_id,
-                                        &None,
-                                    );
-                                    out_events.push(deadline_error_event());
-                                    let bytes: Vec<Result<Bytes, Infallible>> = out_events
-                                        .into_iter()
-                                        .map(|e| Ok(Bytes::from(e.to_sse_string())))
-                                        .collect();
-                                    return Some((
-                                        stream::iter(bytes),
-                                        (
-                                            body_stream,
-                                            ctx,
-                                            decoder,
-                                            true,
-                                            ping_interval,
-                                            deadline,
-                                            bridge,
-                                            Some(round_bridge_ctx),
-                                            provider,
-                                            round_in_flight,
-                                        ),
-                                    ));
-                                }
-
                                 // 修复③ v2：桥接轮 spawn 后台执行，handle 连同本轮
                                 // tool_use_id 存入状态元组第 10 元，由 select! 条件
                                 // 分支收割（执行期间 ping/deadline 分支照常触发）。
@@ -565,11 +590,14 @@ fn create_sse_stream(
                                 // 避免本轮已触线的账号继续承接续轮请求
                                 ctx.flush_current_round_credits();
                                 let provider_for_round = provider.clone();
-                                let handle = tokio::spawn(bridge_execute_round_owned(
-                                    provider_for_round,
-                                    round_bridge_ctx.clone(),
-                                    state,
-                                    pending,
+                                let handle = AbortOnDropJoinHandle::new(tokio::spawn(
+                                    bridge_execute_round_owned(
+                                        provider_for_round,
+                                        round_bridge_ctx.clone(),
+                                        state,
+                                        pending,
+                                        deadline,
+                                    ),
                                 ));
                                 return Some((
                                     stream::iter(Vec::<Result<Bytes, Infallible>>::new()),
@@ -590,10 +618,13 @@ fn create_sse_stream(
                                         Some((handle, result_tool_use_id)),
                                     ),
                                 ));
-                                }
+                            }
 
-                            // 非桥接态（或桥接无待执行搜索）→ 现有收尾路径（零行为变化）
-                            let mut out_events = Vec::new();
+                            // 非桥接态（或桥接无待执行搜索）→ 现有收尾路径
+                            let mut out_events = ctx.flush_echo_before_eof();
+                            if !out_events.is_empty() {
+                                ctx.mark_first_token();
+                            }
                             if ctx.is_empty_response() {
                                 let oversized = ctx.empty_response_is_oversized_context();
                                 tracing::warn!(
@@ -602,50 +633,19 @@ fn create_sse_stream(
                                     "上游返回空响应（无任何内容事件），补发 error 事件"
                                 );
                                 if oversized {
-                                    out_events = ctx.generate_final_events();
+                                    ctx.fail_request("Upstream returned an empty response (oversized context)");
+                                    out_events.push(empty_response_error_event(true));
                                 } else {
                                     ctx.fail_request("Upstream returned an empty response");
                                     out_events.push(empty_response_error_event(false));
                                 }
                             } else {
-                                out_events = ctx.generate_final_events();
+                                out_events.extend(ctx.generate_final_events());
                             }
-                            let bytes: Vec<Result<Bytes, Infallible>> = out_events
-                                .into_iter()
-                                .map(|e| Ok(Bytes::from(e.to_sse_string())))
-                                .collect();
+                            let bytes = events_to_merged_bytes(out_events);
                             Some((stream::iter(bytes), (body_stream, ctx, decoder, true, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)))
                         }
                     }
-                }
-                // 发送 ping 保活
-                _ = ping_interval.tick() => {
-                    tracing::trace!("发送 ping 保活事件");
-                    let bytes: Vec<Result<Bytes, Infallible>> = vec![Ok(create_ping_sse())];
-                    Some((stream::iter(bytes), (body_stream, ctx, decoder, false, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)))
-                }
-                // 全局 deadline：防止上游挂起导致请求永不结束（deadline 为 None 时永不就绪）。
-                // in-flight 桥接轮存在时 deadline 触发同样会终止流——先补发本轮配对
-                // 结果块再发 error（server_tool_use / web_search_tool_result 必须成对）
-                _ = wait_deadline(deadline) => {
-                    tracing::error!("流式转发全局超时，强制终止");
-                    ctx.fail_request("Upstream response timed out (stream deadline)");
-                    let mut events = if let Some((handle, result_tool_use_id)) =
-                        round_in_flight.take()
-                    {
-                        // 后台任务可能仍在执行，abort 即可（配对块按 Failed(None) 空数组兜底）
-                        handle.abort();
-                        bridge = Some(bridge.take().unwrap_or_else(|| BridgeState::new(Some(0))));
-                        build_web_search_result_events(&mut ctx, &result_tool_use_id, &None)
-                    } else {
-                        Vec::new()
-                    };
-                    events.push(deadline_error_event());
-                    let bytes = events
-                        .into_iter()
-                        .map(|e| Ok(Bytes::from(e.to_sse_string())))
-                        .collect::<Vec<_>>();
-                    Some((stream::iter(bytes), (body_stream, ctx, decoder, true, ping_interval, deadline, bridge, bridge_ctx, provider, round_in_flight)))
                 }
             }
         },
@@ -653,4 +653,37 @@ fn create_sse_stream(
     .flatten();
 
     initial_stream.chain(processing_stream)
+}
+
+#[cfg(test)]
+mod decoder_tests {
+    use super::*;
+    use crate::kiro::provider::KiroProvider;
+    use crate::kiro::token_manager::MultiTokenManager;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn stopped_decoder_ends_partial_sse_with_error() {
+        let manager = MultiTokenManager::new(
+            Default::default(),
+            vec![Default::default()],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        let provider = Arc::new(KiroProvider::new(Arc::new(manager)));
+        let mut ctx = StreamContext::new_with_thinking("model", 1, false);
+        let mut events = ctx.generate_initial_events();
+        events.extend(ctx.process_assistant_response("partial"));
+        let upstream = http::Response::new(reqwest::Body::from(vec![0; 32])).into();
+        let stream = create_sse_stream(upstream, ctx, events, None, None, provider);
+        let body = axum::body::to_bytes(Body::from_stream(stream), 64 * 1024)
+            .await
+            .unwrap();
+        let body = std::str::from_utf8(&body).unwrap();
+        assert!(body.contains("partial"));
+        assert!(body.contains("event: error"));
+        assert!(!body.contains("event: message_stop"));
+    }
 }

@@ -14,9 +14,59 @@ mod tests {
         headers.insert(":event-type".into(), HeaderValue::String(name.into()));
         crate::kiro::model::events::Event::from_frame(Frame {
             headers,
-            payload: serde_json::to_vec(&payload).unwrap(),
+            payload: serde_json::to_vec(&payload).unwrap().into(),
         })
         .unwrap()
+    }
+
+    #[test]
+    fn thinking_boundaries_preserve_visible_bytes_at_every_split() {
+        use crate::anthropic::stream::split_thinking_and_visible;
+
+        for (raw, thinking, visible) in [
+            (
+                "请使用 **<thinking>** 标签",
+                "",
+                "请使用 **<thinking>** 标签",
+            ),
+            (
+                "请使用 (<thinking>) 标签，然后继续",
+                "",
+                "请使用 (<thinking>) 标签，然后继续",
+            ),
+            ("请使用 [<thinking>] 标签", "", "请使用 [<thinking>] 标签"),
+            ("请使用 {<thinking>} 标签", "", "请使用 {<thinking>} 标签"),
+            ("请使用 _<thinking>_ 标签", "", "请使用 _<thinking>_ 标签"),
+            ("请使用 '<thinking>' 标签", "", "请使用 '<thinking>' 标签"),
+            ("(<thinking>x</thinking>.", "x", "(."),
+            ("请使用 `<thinking>` 标签", "", "请使用 `<thinking>` 标签"),
+            (
+                "请使用 \"<thinking>\" 标签",
+                "",
+                "请使用 \"<thinking>\" 标签",
+            ),
+            ("<thinking>x</thinking>.", "x", "."),
+            ("<thinking>x</thinking>\r\n\r\nOK", "x", "OK"),
+        ] {
+            assert_eq!(
+                split_thinking_and_visible(raw),
+                (thinking.into(), visible.into())
+            );
+            for (cut, _) in raw.char_indices().chain(std::iter::once((raw.len(), ' '))) {
+                let mut ctx = StreamContext::new_with_thinking("test", 1, true);
+                let mut events = ctx.generate_initial_events();
+                events.extend(ctx.process_assistant_response(&raw[..cut]));
+                events.extend(ctx.process_assistant_response(&raw[cut..]));
+                events.extend(ctx.generate_final_events());
+                for (field, expected) in [("text", visible), ("thinking", thinking)] {
+                    let actual: String = events
+                        .iter()
+                        .filter_map(|e| e.data["delta"][field].as_str())
+                        .collect();
+                    assert_eq!(actual, expected, "{field} at {cut} in {raw:?}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -143,14 +193,14 @@ mod tests {
     #[test]
     fn test_find_real_thinking_end_tag_basic() {
         // 基本情况：正常的结束标签后面有双换行符
-        assert_eq!(find_real_thinking_end_tag("</thinking>\n\n"), Some(0));
+        assert_eq!(find_real_thinking_end_tag("</thinking>\n\n"), Some((0, 2)));
         assert_eq!(
             find_real_thinking_end_tag("content</thinking>\n\n"),
-            Some(7)
+            Some((7, 2))
         );
         assert_eq!(
             find_real_thinking_end_tag("some text</thinking>\n\nmore text"),
-            Some(9)
+            Some((9, 2))
         );
 
         // 没有双换行符的情况
@@ -194,13 +244,13 @@ mod tests {
         // 混合情况：双引号包裹后有真正的标签
         assert_eq!(
             find_real_thinking_end_tag("about \"</thinking>\" tag</thinking>\n\n"),
-            Some(23)
+            Some((23, 2))
         );
 
         // 混合情况：单引号包裹后有真正的标签
         assert_eq!(
             find_real_thinking_end_tag("about '</thinking>' tag</thinking>\n\n"),
-            Some(23)
+            Some((23, 2))
         );
     }
 
@@ -209,13 +259,13 @@ mod tests {
         // 先有被包裹的，后有真正的结束标签
         assert_eq!(
             find_real_thinking_end_tag("discussing `</thinking>` tag</thinking>\n\n"),
-            Some(28)
+            Some((28, 2))
         );
 
         // 多个被包裹的，最后一个是真正的
         assert_eq!(
             find_real_thinking_end_tag("`</thinking>` and `</thinking>` done</thinking>\n\n"),
-            Some(36)
+            Some((36, 2))
         );
 
         // 多种引用字符混合
@@ -223,7 +273,7 @@ mod tests {
             find_real_thinking_end_tag(
                 "`</thinking>` and \"</thinking>\" and '</thinking>' done</thinking>\n\n"
             ),
-            Some(54)
+            Some((54, 2))
         );
     }
 
@@ -651,11 +701,8 @@ mod tests {
         let mut ctx = StreamContext::new_with_thinking("test-model", 1, false);
         let _ = ctx.generate_initial_events();
 
-        // 先收到 ContentLengthExceededException → 设 max_tokens
-        ctx.process_kiro_event(&crate::kiro::model::events::Event::Exception {
-            exception_type: "ContentLengthExceededException".to_string(),
-            message: "too long".to_string(),
-        });
+        // 单独验证 stop_reason 的优先级。显式上游异常会立即终止事件流。
+        ctx.state_manager.set_stop_reason("max_tokens");
         // 随后模型仍发起了工具调用
         ctx.process_tool_use(&crate::kiro::model::events::ToolUseEvent {
             name: "Write".to_string(),

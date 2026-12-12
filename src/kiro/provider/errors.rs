@@ -274,6 +274,125 @@ impl KiroProvider {
         _thinking_adaptive_requested: bool,
         cli: bool,
     ) -> String {
+        if !cli
+            && !body.contains("<thinking_mode>")
+            && let Some(scan) = super::core::scan_request(body)
+        {
+            let fields = scan.fields;
+            let arn = match &credentials.profile_arn {
+                Some(arn) => Some(arn.as_str()),
+                None => Self::fallback_profile_arn(credentials),
+            };
+            let new_arn_json = arn.and_then(|a| serde_json::to_string(a).ok());
+
+            let existing_addl = fields
+                .iter()
+                .find(|(k, _)| *k == "additionalModelRequestFields")
+                .map(|(_, v)| *v);
+
+            let mut updated_addl: Option<String> = None;
+            let mut add_addl_field = false;
+
+            if !credentials.thinking_adaptive {
+                if let Some(raw_fields) = existing_addl
+                    && let Ok(mut fields_val) =
+                        serde_json::from_str::<serde_json::Value>(raw_fields)
+                    && let Some(obj) = fields_val.as_object_mut()
+                    && obj.remove("thinking").is_some()
+                    && let Ok(s) = serde_json::to_string(&fields_val)
+                {
+                    updated_addl = Some(s);
+                }
+            } else {
+                let mut fields_val =
+                    existing_addl.and_then(|r| serde_json::from_str::<serde_json::Value>(r).ok());
+                let already_has_thinking = fields_val
+                    .as_ref()
+                    .and_then(|v| v.as_object())
+                    .is_some_and(|o| o.contains_key("thinking"));
+                if !already_has_thinking
+                    && scan.model.as_deref().is_some_and(native_thinking_supported)
+                {
+                    let val = fields_val.get_or_insert_with(|| serde_json::json!({}));
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.entry("thinking".to_string())
+                            .or_insert_with(|| serde_json::json!({ "type": "adaptive" }));
+                        if let Ok(s) = serde_json::to_string(val) {
+                            updated_addl = Some(s);
+                            add_addl_field = existing_addl.is_none();
+                        }
+                    }
+                }
+            }
+
+            let mut out = String::with_capacity(body.len() + 128);
+            out.push('{');
+            let mut first = true;
+            let mut wrote_arn = false;
+
+            for (k, v) in fields {
+                if k == "profileArn" {
+                    wrote_arn = true;
+                    if let Some(ref arn_val) = new_arn_json {
+                        if !first {
+                            out.push(',');
+                        }
+                        first = false;
+                        out.push_str("\"profileArn\":");
+                        out.push_str(arn_val);
+                    }
+                    continue;
+                }
+                if k == "additionalModelRequestFields" {
+                    if !first {
+                        out.push(',');
+                    }
+                    first = false;
+                    out.push_str("\"additionalModelRequestFields\":");
+                    if let Some(ref replaced) = updated_addl {
+                        out.push_str(replaced);
+                    } else {
+                        out.push_str(v);
+                    }
+                    continue;
+                }
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push('"');
+                out.push_str(k);
+                out.push_str("\":");
+                out.push_str(v);
+            }
+
+            if !wrote_arn && let Some(ref arn_val) = new_arn_json {
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push_str("\"profileArn\":");
+                out.push_str(arn_val);
+            }
+            if add_addl_field && let Some(ref new_addl) = updated_addl {
+                if !first {
+                    out.push(',');
+                }
+                out.push_str("\"additionalModelRequestFields\":");
+                out.push_str(new_addl);
+            }
+            out.push('}');
+            return out;
+        }
+
+        Self::rewrite_request_body_dom(body, credentials, cli)
+    }
+
+    pub(super) fn rewrite_request_body_dom(
+        body: &str,
+        credentials: &KiroCredentials,
+        cli: bool,
+    ) -> String {
         let Ok(mut value) = serde_json::from_str::<serde_json::Value>(body) else {
             return body.to_string();
         };
@@ -297,11 +416,6 @@ impl KiroProvider {
             }
         }
 
-        // 账号级开关判定：converter 层（fields.rs）已按请求/模型完成注入决策，
-        // 此处按实际选中账号决定"该账号是否保留 thinking 字段"——
-        // `thinkingAdaptive == false` 时剥离（含 converter 未注入的情形，无副作用），
-        // 故障转移后按新账号重判，每次重试都以当次实际选中的账号状态为准。
-        // （旧模型类型判定 GPT 系 / "4.5" 代际已上移至 converter 注入层，不再重复。）
         let fields = obj.get_mut("additionalModelRequestFields");
         if let Some(fields) = fields.and_then(|f| f.as_object_mut())
             && fields.contains_key("thinking")
@@ -310,11 +424,6 @@ impl KiroProvider {
             fields.remove("thinking");
         }
 
-        // 账号开关是 thinking 的最终裁决，与客户端是否请求无关：
-        // - 关闭：除原生字段外，一并剥离 converter 为 `enabled` 请求注入到 history[0]
-        //   的 `<thinking_mode>` 文本标签，否则 4.5 代际等走文本标签协议的请求会无视
-        //   开关继续深度思考；响应侧同步丢弃上游推理内容（见 handlers）。
-        // - 开启：客户端未请求 thinking 时，对支持原生字段的模型强制注入 adaptive。
         if !credentials.thinking_adaptive {
             Self::strip_text_thinking_tag(&mut value);
         } else {
@@ -471,5 +580,165 @@ impl KiroProvider {
         } else if let Some(c) = history[0].pointer_mut("/userInputMessage/content") {
             *c = serde_json::Value::String(remainder);
         }
+    }
+}
+
+#[cfg(test)]
+mod fast_path_regressions {
+    use super::KiroProvider;
+    use crate::kiro::model::credentials::KiroCredentials;
+    use crate::kiro::provider::core::scan_request;
+
+    fn compare_with_dom(input: &str) {
+        assert_eq!(
+            KiroProvider::extract_request_meta(input),
+            KiroProvider::request_meta_from_dom(input)
+        );
+        for adaptive in [false, true] {
+            for cli in [false, true] {
+                let credentials = KiroCredentials {
+                    thinking_adaptive: adaptive,
+                    ..Default::default()
+                };
+                let actual = KiroProvider::rewrite_request_body(input, &credentials, false, cli);
+                let reference = KiroProvider::rewrite_request_body_dom(input, &credentials, cli);
+                if let Ok(reference) = serde_json::from_str::<serde_json::Value>(&reference) {
+                    assert_eq!(
+                        serde_json::from_str::<serde_json::Value>(&actual).unwrap(),
+                        reference
+                    );
+                } else {
+                    assert_eq!(actual, input);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exceptional_json_falls_back_across_the_entire_document() {
+        for body in [
+            r#"{"additionalModelRequestFields":{},"additionalModelRequestFields":{"thinking":{"type":"adaptive"}}}"#,
+            r#"{"conversationState":{"currentMessage":{"userInputMessage":{"modelId":"first","modelId":"claude-opus-5.5"}}}}"#,
+            r#"{"conversationState":{"currentMessage":{"userInputMessage":{"model\u0049d":"claude-opus-5.5"}}}}"#,
+            r#"{"conversationState":{"agentTaskType":"spectask","agentContinuationId":"abc","currentMessage":{}},"history":[{"x":1,"x":2}]}"#,
+            r#"{"conversationState":{"agentTaskType":"spectask","agentContinuationId":"abc","currentMessage":{}}} garbage"#,
+            r#"{"nested":[{"x":1,}]}"#,
+            r#"{"nested":[true,]}"#,
+            r#"{"nested":[false}}"#,
+            r#"{"nested":"\\u003c"}"#,
+            r#"{"nested":"bad\q"}"#,
+            r#"{"nested":"bad\uDEAD"}"#,
+            r#"{"nested":01}"#,
+            r#"{"nested":1e500}"#,
+            r#"{"nested": 1 2}"#,
+            r#"{"nested":tru}"#,
+            r#"{"x":{},"\u0078":2}"#,
+        ] {
+            assert!(scan_request(body).is_none(), "{body}");
+            compare_with_dom(body);
+        }
+    }
+
+    #[test]
+    fn escaped_thinking_prefix_matches_dom() {
+        let body = serde_json::json!({
+            "conversationState": {
+                "currentMessage": {"userInputMessage": {"modelId": "claude-opus-5.5"}},
+                "history": [
+                    {"userInputMessage": {"content": "<thinking_mode>enabled</thinking_mode><max_thinking_length>64</max_thinking_length>"}},
+                    {"assistantResponseMessage": {"content": super::HistoryAssistantMessage::SYSTEM_ACK}}
+                ]
+            }
+        }).to_string();
+        for escaped in [r"\u003c", r"\u003C"] {
+            compare_with_dom(&body.replace('<', escaped));
+        }
+        compare_with_dom(&body.replace("thinking_", r"th\u0069nking_"));
+    }
+
+    #[test]
+    fn simd_string_boundaries_match_serde() {
+        for n in 0..130 {
+            let prefix = "a".repeat(n);
+            for suffix in [
+                r#"\"quoted\""#,
+                r#"\\n"#,
+                r#"\\\/"#,
+                r#"\q"#,
+                "\u{1f}",
+                r#"\u003c"#,
+                "中文",
+            ] {
+                let input = format!(r#"{{"x":"{prefix}{suffix}","n":2}}"#);
+                compare_with_dom(&input);
+                if serde_json::from_str::<serde_json::Value>(&input).is_err() {
+                    assert!(scan_request(&input).is_none());
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn selection_stops_for_quota_manual_disables_and_model_mismatch() {
+        use crate::kiro::token_manager::{MultiTokenManager, PermanentSelectionError};
+
+        let manager = MultiTokenManager::new(
+            Default::default(),
+            vec![Default::default(), Default::default()],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        let mismatch = manager.selection_error(Some("claude-opus-4-7"), &[]);
+        assert!(mismatch.to_string().contains("没有支持该模型的账号"));
+        assert!(mismatch.is::<PermanentSelectionError>());
+
+        manager.report_quota_exhausted(1);
+        assert!(
+            manager
+                .selection_error(None, &[1])
+                .is::<PermanentSelectionError>()
+        );
+        manager.set_disabled(2, true).await.unwrap();
+        assert!(
+            manager
+                .selection_error(None, &[2])
+                .is::<PermanentSelectionError>()
+        );
+    }
+
+    #[tokio::test]
+    async fn selection_stops_for_revoked_accounts_but_retries_transient_bound_failures() {
+        use crate::kiro::token_manager::{MultiTokenManager, PermanentSelectionError};
+
+        let manager = MultiTokenManager::new(
+            Default::default(),
+            vec![Default::default(), Default::default()],
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        manager.report_refresh_token_invalid(1);
+        let revoked = manager
+            .acquire_context_sticky(None, &[1], None, &[])
+            .await
+            .err()
+            .unwrap();
+        assert!(revoked.is::<PermanentSelectionError>());
+        assert!(revoked.to_string().contains("refreshToken 已被撤销"));
+
+        let transient = manager
+            .acquire_context_sticky(None, &[1, 2], None, &[])
+            .await
+            .err()
+            .unwrap();
+        assert!(!transient.is::<PermanentSelectionError>());
+        assert!(transient.to_string().contains("1 个无有效 Token"));
+
+        manager.report_refresh_token_invalid(2);
+        let all_revoked = manager.acquire_context(None).await.err().unwrap();
+        assert!(all_revoked.is::<PermanentSelectionError>());
     }
 }

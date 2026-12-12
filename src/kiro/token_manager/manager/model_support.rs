@@ -233,10 +233,11 @@ impl MultiTokenManager {
         let this = Arc::clone(self);
         let ids = allowed_ids.to_vec();
         let model = model.map(str::to_owned);
-        let probe_task =
-            async move { this.probe_stale_models(&ids, model.as_deref(), probe).await };
-        let task = tokio::spawn(probe_task);
-        // 超时只是不再等待：丢弃 JoinHandle 不会取消任务
+        let task = self.run_refresh(async move {
+            this.probe_stale_models(&ids, model.as_deref(), probe).await;
+            Ok(())
+        });
+        // Dropping the reply waiter leaves the registered probe running until shutdown drains it.
         if tokio::time::timeout(max_wait, task).await.is_err() {
             tracing::debug!(
                 "模型探测超过 {:?} 仍未完成，本次请求按「未知」调度，探测在后台继续",

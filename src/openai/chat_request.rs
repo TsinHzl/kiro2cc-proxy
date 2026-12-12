@@ -267,7 +267,7 @@ fn convert_content_part(part: &Value) -> Option<Value> {
 /// 把 `image_url` 转成 Anthropic image block
 ///
 /// 只有 data URL 能转（Kiro 上游不会代为拉取远程图片）。远程 URL 降级为一行文本，
-/// 使模型至少知道这里本该有张图，而不是内容凭空消失。
+/// 使模型至少知道这里本该有张图；但畸形 `data:` URL 绝不把可能达数 MB 的原始载荷塞进文本。
 pub(super) fn convert_image_url(url: &str) -> Option<Value> {
     if url.is_empty() {
         return None;
@@ -278,21 +278,62 @@ pub(super) fn convert_image_url(url: &str) -> Option<Value> {
             "source": {"type": "base64", "media_type": media_type, "data": data},
         })),
         None => {
-            tracing::warn!("image_url 不是 data URL，已降级为文本占位（上游不支持远程图片拉取）");
-            Some(json!({"type": "text", "text": format!("[image: {url}]")}))
+            let trimmed = url.trim();
+            if data_url_payload(trimmed).is_some() {
+                tracing::warn!(
+                    bytes = trimmed.len(),
+                    "image_url 为无法解析的 data URL，已替换为短占位避免污染上下文"
+                );
+                Some(json!({"type": "text", "text": "[image: invalid data URL]"}))
+            } else {
+                tracing::warn!(
+                    "image_url 不是 data URL，已降级为文本占位（上游不支持远程图片拉取）"
+                );
+                Some(json!({"type": "text", "text": format!("[image: {url}]")}))
+            }
         }
     }
 }
 
-/// 解析 `data:<media_type>;base64,<data>`
+fn data_url_payload(trimmed: &str) -> Option<&str> {
+    trimmed
+        .get(..5)?
+        .eq_ignore_ascii_case("data:")
+        .then(|| &trimmed[5..])
+}
+
+/// 解析 `data:<media_type>[;param=val...];base64,<data>`（大小写不敏感、容忍参数与空白）
 fn parse_data_url(url: &str) -> Option<(String, String)> {
-    let rest = url.strip_prefix("data:")?;
-    let (meta, data) = rest.split_once(',')?;
-    let media_type = meta.strip_suffix(";base64")?;
-    if media_type.is_empty() || data.is_empty() {
+    let rest = data_url_payload(url.trim())?;
+    let (meta, raw_data) = rest.split_once(',')?;
+    let mut parts = meta.split(';');
+    let raw_media = parts.next()?.trim();
+    if raw_media.is_empty() {
         return None;
     }
-    Some((media_type.to_string(), data.to_string()))
+    let has_base64 = parts.any(|p| p.trim().eq_ignore_ascii_case("base64"));
+    if !has_base64 {
+        return None;
+    }
+    let data = if raw_data.bytes().any(|b| b.is_ascii_whitespace()) {
+        raw_data
+            .bytes()
+            .filter(|b| !b.is_ascii_whitespace())
+            .map(|b| b as char)
+            .collect::<String>()
+    } else {
+        raw_data.to_string()
+    };
+    if data.is_empty() {
+        return None;
+    }
+    let media_lower = raw_media.to_ascii_lowercase();
+    let normalized = if media_lower == "image/jpg" {
+        "image/jpeg".to_string()
+    } else {
+        media_lower
+    };
+    Some((normalized, data))
 }
 
 /// 转换 assistant 消息（文本 + tool_calls）
@@ -344,16 +385,25 @@ fn convert_tool_call(call: &Value) -> Option<Value> {
 /// `tool_result` 找不到配对的 `tool_use_id`，直接被上游拒。
 pub(super) fn parse_tool_arguments(raw: Option<&Value>, tool_name: &str) -> Value {
     match raw {
-        // 空串代表无参数
-        Some(Value::String(s)) if !s.trim().is_empty() => serde_json::from_str::<Value>(s)
-            .unwrap_or_else(|e| {
+        // 空串代表无参数；Anthropic 要求 tool_use.input 必须是 JSON Object
+        Some(Value::String(s)) if !s.trim().is_empty() => match serde_json::from_str::<Value>(s) {
+            Ok(Value::Object(map)) => Value::Object(map),
+            Ok(_) => {
+                tracing::warn!(
+                    tool_name = %tool_name,
+                    "工具调用的 arguments 不是 JSON 对象，已作为空参数处理"
+                );
+                json!({})
+            }
+            Err(e) => {
                 tracing::warn!(
                     tool_name = %tool_name,
                     error = %e,
                     "工具调用的 arguments 不是合法 JSON，已作为空参数处理"
                 );
                 json!({})
-            }),
+            }
+        },
         Some(Value::Object(map)) => Value::Object(map.clone()),
         _ => json!({}),
     }
@@ -764,6 +814,20 @@ mod tests {
     }
 
     #[test]
+    fn chat_image_url_with_multibyte_prefix_keeps_placeholder() {
+        let request = convert_ok(json!({
+            "model": "gpt-5-codex",
+            "messages": [{"role": "user", "content": [
+                {"type":"image_url","image_url":{"url":"图像.png"}}
+            ]}]
+        }));
+        assert_eq!(
+            request.anthropic_body["messages"][0]["content"][0]["text"],
+            "[image: 图像.png]"
+        );
+    }
+
+    #[test]
     fn reasoning_effort_maps_to_thinking() {
         for (effort, budget) in [("low", 4096), ("medium", 12000), ("high", 24576)] {
             let r = convert_ok(json!({
@@ -1044,6 +1108,43 @@ mod tests {
         assert_eq!(
             r.anthropic_body["messages"],
             json!([{"role": "user", "content": [{"type": "text", "text": "orphan"}]}])
+        );
+    }
+
+    #[test]
+    fn data_url_handles_params_case_jpg_and_malformed_does_not_bloat_prompt() {
+        let r = convert_ok(json!({
+            "model": "gpt-5-codex",
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": "DATA:Image/JPG;charset=utf-8;BASE64, QU JD\n"}},
+                {"type": "image_url", "image_url": {"url": format!("data:image/png;notbase64,{}", "A".repeat(4096))}},
+            ]}],
+        }));
+        let blocks = r.anthropic_body["messages"][0]["content"]
+            .as_array()
+            .unwrap();
+        assert_eq!(blocks[0]["type"], "image");
+        assert_eq!(blocks[0]["source"]["media_type"], "image/jpeg");
+        assert_eq!(blocks[0]["source"]["data"], "QUJD");
+        assert_eq!(blocks[1]["type"], "text");
+        assert_eq!(blocks[1]["text"], "[image: invalid data URL]");
+    }
+
+    #[test]
+    fn non_object_tool_arguments_fallback_to_empty_object() {
+        let r = convert_ok(json!({
+            "model": "gpt-5-codex",
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "tool_calls": [{
+                    "id": "t1", "type": "function",
+                    "function": {"name": "f", "arguments": "[1, 2, 3]"},
+                }]},
+            ],
+        }));
+        assert_eq!(
+            r.anthropic_body["messages"][1]["content"][0]["input"],
+            json!({})
         );
     }
 }

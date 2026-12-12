@@ -54,12 +54,9 @@ pub struct KiroProvider {
     pub(crate) token_manager: Arc<MultiTokenManager>,
     /// 全局代理配置（用于账号无自定义代理时的回退）
     pub(crate) global_proxy: Option<ProxyConfig>,
-    /// Client 缓存：key = (effective proxy config, use_long_timeout)，value = reqwest::Client
-    /// 不同代理配置的账号使用不同的 Client，共享相同代理的账号复用 Client。
-    /// 历史上按请求类型分两档超时（压缩/流式 1000s vs 普通 180s），现已统一为
-    /// UPSTREAM_TIMEOUT_SECS=1000s，但缓存结构保留 bool 维度以兼容既有调用点
-    /// （见 `client_for`）。
-    pub(crate) client_cache: Mutex<HashMap<(Option<ProxyConfig>, bool), Client>>,
+    /// Client 缓存：key = effective proxy config，value = reqwest::Client
+    /// 流式与非流式统一复用同一连接池（超时均为 UPSTREAM_TIMEOUT_SECS），避免连接池无故劈半。
+    pub(crate) client_cache: Mutex<HashMap<Option<ProxyConfig>, Client>>,
     /// TLS 后端配置
     pub(crate) tls_backend: TlsBackend,
     /// 并发控制信号量，限制同时发往上游的请求数
@@ -86,11 +83,10 @@ impl KiroProvider {
     /// 创建带代理配置的 KiroProvider 实例
     pub fn with_proxy(token_manager: Arc<MultiTokenManager>, proxy: Option<ProxyConfig>) -> Self {
         let tls_backend = token_manager.config().tls_backend;
-        // 预热：为全局代理配置构建普通超时 Client（长超时 Client 按需懒创建）
         let initial_client = build_client(proxy.as_ref(), UPSTREAM_TIMEOUT_SECS, tls_backend)
             .expect("创建 HTTP 客户端失败");
         let mut cache = HashMap::new();
-        cache.insert((proxy.clone(), false), initial_client);
+        cache.insert(proxy.clone(), initial_client);
 
         Self {
             token_manager,
@@ -124,30 +120,32 @@ impl KiroProvider {
         self
     }
 
-    /// 根据账号的代理配置获取（或创建并缓存）对应的 reqwest::Client
+    /// 根据账号的代理配置获取（或创建并缓存）对应的 reqwest::Client。
     ///
-    /// 历史上按请求类型分两档超时（参数 `use_long_timeout` 区分），现统一为
-    /// `UPSTREAM_TIMEOUT_SECS`。参数保留以兼容既有调用点，两档构建的 Client
-    /// 超时一致，仅缓存 key 隔离。
+    /// - 合并流式/非流式连接池（忽略已废弃的 `use_long_timeout`）；
+    /// - 绝不在持有 `client_cache` Mutex 期间调用 `build_client`（避免系统根证书扫描阻塞并发查表）；
+    /// - 设上限 64 条防止动态修改代理导致旧连接池无界驻留。
     pub(crate) fn client_for(
         &self,
         credentials: &KiroCredentials,
-        use_long_timeout: bool,
+        _use_long_timeout: bool,
     ) -> anyhow::Result<Client> {
+        const MAX_CLIENT_CACHE_ENTRIES: usize = 64;
         let effective = credentials.effective_proxy(self.global_proxy.as_ref());
-        let key = (effective.clone(), use_long_timeout);
-        let mut cache = self.client_cache.lock();
-        if let Some(client) = cache.get(&key) {
+        if let Some(client) = self.client_cache.lock().get(&effective) {
             return Ok(client.clone());
         }
-        let timeout_secs = UPSTREAM_TIMEOUT_SECS;
-        tracing::debug!(
-            "[CLIENT] 创建新 Client：use_long_timeout={} timeout_secs={}",
-            use_long_timeout,
-            timeout_secs
-        );
-        let client = build_client(effective.as_ref(), timeout_secs, self.tls_backend)?;
-        cache.insert(key, client.clone());
+        let client = build_client(effective.as_ref(), UPSTREAM_TIMEOUT_SECS, self.tls_backend)?;
+        let mut cache = self.client_cache.lock();
+        if let Some(existing) = cache.get(&effective) {
+            return Ok(existing.clone());
+        }
+        if cache.len() >= MAX_CLIENT_CACHE_ENTRIES
+            && let Some(evict) = cache.keys().find(|k| **k != self.global_proxy).cloned()
+        {
+            cache.remove(&evict);
+        }
+        cache.insert(effective, client.clone());
         Ok(client)
     }
 
@@ -222,46 +220,248 @@ impl KiroProvider {
         endpoint.host.clone()
     }
 
-    /// 从请求体中提取模型信息
-    ///
-    /// 尝试解析 JSON 请求体，提取 conversationState.currentMessage.userInputMessage.modelId
-    pub(crate) fn extract_model_from_request(request_body: &str) -> Option<String> {
-        use serde_json::Value;
-
-        let json: Value = serde_json::from_str(request_body).ok()?;
-
-        // 尝试提取 conversationState.currentMessage.userInputMessage.modelId
-        json.get("conversationState")?
-            .get("currentMessage")?
-            .get("userInputMessage")?
-            .get("modelId")?
-            .as_str()
-            .map(|s| s.to_string())
+    /// 完整校验请求后再使用已提取的元数据进行路由。
+    pub(crate) fn extract_request_meta(
+        request_body: &str,
+    ) -> (Option<String>, Option<String>, &'static str) {
+        if let Some(scan) = scan_request(request_body) {
+            return (scan.model, scan.continuation, scan.mode);
+        }
+        Self::request_meta_from_dom(request_body)
     }
 
-    /// 从请求体中提取 agentTaskType
-    ///
-    /// 提取 conversationState.agentTaskType，用于设置 x-amzn-kiro-agent-mode 请求头
-    pub(crate) fn extract_agent_task_type_from_request(request_body: &str) -> &'static str {
-        let Ok(json) = serde_json::from_str::<serde_json::Value>(request_body) else {
-            return "vibe";
+    pub(super) fn request_meta_from_dom(
+        body: &str,
+    ) -> (Option<String>, Option<String>, &'static str) {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+            return (None, None, "vibe");
         };
-        match json
-            .get("conversationState")
-            .and_then(|s| s.get("agentTaskType"))
-            .and_then(|v| v.as_str())
-        {
-            Some("spectask") => "spectask",
-            _ => "vibe",
+        let state = &value["conversationState"];
+        (
+            state
+                .pointer("/currentMessage/userInputMessage/modelId")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned),
+            state["agentContinuationId"].as_str().map(str::to_owned),
+            if state["agentTaskType"] == "spectask" {
+                "spectask"
+            } else {
+                "vibe"
+            },
+        )
+    }
+
+    /// 从请求体中提取模型信息（零 DOM 轻量反序列化）
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn extract_model_from_request(request_body: &str) -> Option<String> {
+        Self::extract_request_meta(request_body).0
+    }
+
+    /// 从请求体中提取 agentTaskType（零 DOM 轻量反序列化）
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn extract_agent_task_type_from_request(request_body: &str) -> &'static str {
+        Self::extract_request_meta(request_body).2
+    }
+
+    /// 提取 conversationState.agentContinuationId（零 DOM 轻量反序列化）
+    pub(crate) fn extract_continuation_id_from_request(request_body: &str) -> Option<String> {
+        Self::extract_request_meta(request_body).1
+    }
+}
+
+/// 同一遍扫描中借用顶层字段并提取路由元数据。整包通过校验后才能使用扫描结果。
+pub(super) struct ScannedRequest<'a> {
+    pub fields: Vec<(&'a str, &'a str)>,
+    pub model: Option<String>,
+    continuation: Option<String>,
+    mode: &'static str,
+}
+
+#[derive(Clone, Copy)]
+enum ObjectPath {
+    Root,
+    Conversation,
+    CurrentMessage,
+    UserInput,
+    Other,
+}
+
+struct Scanner<'a> {
+    input: &'a str,
+    pos: usize,
+    found: ScannedRequest<'a>,
+}
+
+pub(super) fn scan_request(input: &str) -> Option<ScannedRequest<'_>> {
+    let mut scanner = Scanner {
+        input,
+        pos: 0,
+        found: ScannedRequest {
+            fields: Vec::with_capacity(4),
+            model: None,
+            continuation: None,
+            mode: "vibe",
+        },
+    };
+    if scanner.token()? != b'{' {
+        return None;
+    }
+    scanner.object(ObjectPath::Root, 1)?;
+    scanner.skip_whitespace();
+    (scanner.pos == input.len()).then_some(scanner.found)
+}
+
+impl<'a> Scanner<'a> {
+    fn skip_whitespace(&mut self) {
+        while matches!(
+            self.input.as_bytes().get(self.pos),
+            Some(b' ' | b'\t' | b'\r' | b'\n')
+        ) {
+            self.pos += 1;
         }
     }
 
-    /// 提取 conversationState.agentContinuationId，用于 sticky cache 路由
-    pub(crate) fn extract_continuation_id_from_request(request_body: &str) -> Option<String> {
-        let json: serde_json::Value = serde_json::from_str(request_body).ok()?;
-        json.get("conversationState")?
-            .get("agentContinuationId")?
-            .as_str()
-            .map(|s| s.to_string())
+    fn token(&mut self) -> Option<u8> {
+        self.skip_whitespace();
+        self.input.as_bytes().get(self.pos).copied()
+    }
+
+    fn object(&mut self, path: ObjectPath, depth: usize) -> Option<()> {
+        self.pos += 1;
+        if self.token()? == b'}' {
+            self.pos += 1;
+            return Some(());
+        }
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            if self.token()? != b'"' {
+                return None;
+            }
+            let start = self.pos + 1;
+            self.string()?;
+            let key = &self.input[start..self.pos - 1];
+            if key.contains('\\') || !seen.insert(key) || self.token()? != b':' {
+                return None;
+            }
+            self.pos += 1;
+            self.token()?;
+            let start = self.pos;
+            let child = match (path, key) {
+                (ObjectPath::Root, "conversationState") => ObjectPath::Conversation,
+                (ObjectPath::Conversation, "currentMessage") => ObjectPath::CurrentMessage,
+                (ObjectPath::CurrentMessage, "userInputMessage") => ObjectPath::UserInput,
+                _ => ObjectPath::Other,
+            };
+            self.value(child, depth + 1)?;
+            let raw = &self.input[start..self.pos];
+            match (path, key) {
+                (ObjectPath::Root, _) => self.found.fields.push((key, raw)),
+                (ObjectPath::Conversation, "agentContinuationId") => {
+                    self.found.continuation = serde_json::from_str::<String>(raw).ok()
+                }
+                (ObjectPath::Conversation, "agentTaskType") if raw == r#""spectask""# => {
+                    self.found.mode = "spectask"
+                }
+                (ObjectPath::UserInput, "modelId") => {
+                    self.found.model = serde_json::from_str::<String>(raw).ok()
+                }
+                _ => {}
+            }
+            match self.token()? {
+                b'}' => {
+                    self.pos += 1;
+                    return Some(());
+                }
+                b',' => self.pos += 1,
+                _ => return None,
+            }
+        }
+    }
+
+    fn value(&mut self, path: ObjectPath, depth: usize) -> Option<()> {
+        // 深层嵌套由 serde 按其递归上限解释。
+        if depth > 64 {
+            return None;
+        }
+        match self.token()? {
+            b'{' => self.object(path, depth),
+            b'[' => {
+                self.pos += 1;
+                if self.token()? != b']' {
+                    loop {
+                        self.value(ObjectPath::Other, depth + 1)?;
+                        match self.token()? {
+                            b']' => break,
+                            b',' => self.pos += 1,
+                            _ => return None,
+                        }
+                    }
+                }
+                self.pos += 1;
+                Some(())
+            }
+            b'"' => self.string(),
+            _ => {
+                let start = self.pos;
+                while let Some(&c) = self.input.as_bytes().get(self.pos) {
+                    if matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b',' | b']' | b'}') {
+                        break;
+                    }
+                    self.pos += 1;
+                }
+                match &self.input[start..self.pos] {
+                    "true" | "false" | "null" => Some(()),
+                    number => serde_json::from_str::<serde_json::Number>(number)
+                        .ok()
+                        .map(|_| ()),
+                }
+            }
+        }
+    }
+
+    fn string(&mut self) -> Option<()> {
+        let bytes = self.input.as_bytes();
+        self.pos += 1;
+        loop {
+            // 并行校验 64 字节正文及常见转义。遇闭合引号、连续反斜杠或其他
+            // 特殊字节时，从当前块起点逐字节解析。
+            if let Some(block) = bytes.get(self.pos - 1..self.pos + 64) {
+                // 前一字节可能属于刚消费的反斜杠对，保守地交给标量分支。
+                // 使用按位布尔运算，便于编译器将整个块向量化。
+                let mut special = block[0] == b'\\';
+                for i in 0..64 {
+                    let prev_slash = block[i] == b'\\';
+                    let c = block[i + 1];
+                    let quote = c == b'"';
+                    let simple_escape = quote | (c == b'n') | (c == b'r') | (c == b't');
+                    special |= (c < 0x20) | (quote & !prev_slash) | (prev_slash & !simple_escape);
+                }
+                if !special {
+                    self.pos += 64 - usize::from(block[64] == b'\\');
+                    continue;
+                }
+            }
+            let end = (self.pos + 64).min(bytes.len());
+            while self.pos < end {
+                match bytes[self.pos] {
+                    b'"' => {
+                        self.pos += 1;
+                        return Some(());
+                    }
+                    b'\\' => match bytes.get(self.pos + 1)? {
+                        // 保守处理双重编码的 Unicode 前缀（如工具返回的内层 JSON）。
+                        b'\\' if bytes.get(self.pos + 2) == Some(&b'u') => return None,
+                        b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => self.pos += 2,
+                        // Unicode 转义也能表达键名和 thinking 标签，统一回退 DOM。
+                        _ => return None,
+                    },
+                    0..=0x1f => return None,
+                    _ => self.pos += 1,
+                }
+            }
+            if self.pos == bytes.len() {
+                return None;
+            }
+        }
     }
 }

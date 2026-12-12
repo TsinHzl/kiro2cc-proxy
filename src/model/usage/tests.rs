@@ -396,6 +396,7 @@ fn inject_key_record_at(
         protocol: None,
     };
     tracker.daily.write().add(&record);
+    tracker.writer.mark_dirty();
 }
 
 /// 解析 RFC3339 UTC 时间戳（比手拼 NaiveDateTime+TimeZone 可读）
@@ -2252,5 +2253,195 @@ async fn test_protocol_recorded_on_failed_outcome() {
         page.records[0].outcome.as_deref(),
         Some(OUTCOME_CLIENT_ABORTED)
     );
+    cleanup_usage_path(&path);
+}
+
+#[test]
+fn cst_range_checks_date_arithmetic_limits() {
+    use super::aggregate::cst_date_range_to_utc;
+    let min = chrono::NaiveDate::MIN.to_string();
+    let max = chrono::NaiveDate::MAX.to_string();
+    assert!(cst_date_range_to_utc(&min, &min).is_none());
+    assert!(cst_date_range_to_utc(&max, &max).is_none());
+}
+
+#[tokio::test]
+async fn interleaved_buckets_have_identical_quota_before_and_after_restart() {
+    let path = temp_usage_path("quota_restart");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let at = utc_at("2026-10-01T02:00:00Z");
+    for (cid, charge) in [(1, 0.04), (2, 0.05), (1, 0.01)] {
+        inject_key_record_at(&tracker, 7, Some(cid), at, charge, Some(charge));
+    }
+    assert_eq!(tracker.get_total_cost(7), 0.1);
+    assert_eq!(tracker.get_total_credits(7), 0.1);
+    tracker.flush().await.unwrap();
+    let reloaded = UsageTracker::load(&path).unwrap();
+    assert_eq!(reloaded.get_total_cost(7), tracker.get_total_cost(7));
+    assert_eq!(reloaded.get_total_credits(7), tracker.get_total_credits(7));
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn equal_timestamp_order_survives_out_of_order_insert_in_other_key() {
+    use super::{ExportAudience, ExportScope};
+    let path = temp_usage_path("tie_order");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let at = utc_at("2026-10-01T02:00:00Z");
+    inject_credential_record_at(&tracker, 10, at, 0.01, None);
+    inject_credential_record_at(&tracker, 10, at, 0.02, None);
+    let labels = HashMap::new();
+    inject_credential_record_at(&tracker, 10, at, 0.03, None);
+    let assert_csv = || {
+        for scope in [
+            ExportScope::ApiKey(1),
+            ExportScope::Credential(10),
+            ExportScope::DateRange {
+                from: "2026-10-01",
+                to: "2026-10-01",
+                filter: Default::default(),
+            },
+        ] {
+            let csv = tracker.export_records_csv(scope, ExportAudience::Admin, &labels);
+            let mut rows = csv.lines();
+            let col = rows
+                .next()
+                .unwrap()
+                .split(',')
+                .position(|v| v == "cost_usd")
+                .unwrap();
+            let costs: Vec<_> = rows.map(|row| row.split(',').nth(col).unwrap()).collect();
+            assert_eq!(costs, ["0.010000", "0.020000", "0.030000"]);
+        }
+    };
+    let assert_page = |page, cost| {
+        assert_eq!(
+            tracker.get_records_paged(1, page, 1, &labels).records[0].estimated_cost,
+            cost
+        );
+        assert_eq!(
+            tracker
+                .get_records_paged_by_credential(10, page, 1, &labels)
+                .records[0]
+                .estimated_cost,
+            cost
+        );
+        assert_eq!(
+            tracker
+                .get_records_paged_by_date("2026-10-01", page, 1, &labels)
+                .records[0]
+                .estimated_cost,
+            cost
+        );
+    };
+    assert_page(1, 0.01);
+    assert_csv();
+    let mut old = tracker.records.read().iter().next().unwrap().clone();
+    old.created_at -= chrono::Duration::days(1);
+    old.api_key_id = 2;
+    old.credential_id = Some(20);
+    tracker.records.write().push(old);
+    assert_page(2, 0.02);
+    assert_page(3, 0.03);
+    assert_page(1, 0.01);
+    assert_csv();
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn equal_timestamp_date_limits_keep_earliest_insertions() {
+    let path = temp_usage_path("tie_cutoff");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let day = "2026-10-01";
+    let at = utc_at("2026-10-01T02:00:00Z");
+    for sequence in 0..10_003 {
+        inject_credential_record_at(&tracker, 10, at, f64::from(sequence), None);
+    }
+    let labels = HashMap::new();
+    let assert_cutoffs = || {
+        for (limit, page) in [
+            (
+                2_000,
+                tracker.get_records_paged_by_date(day, 4, 500, &labels),
+            ),
+            (
+                10_000,
+                tracker.get_records_paged_by_date_range(day, day, 20, 500, &labels),
+            ),
+        ] {
+            assert_eq!(page.total, limit);
+            let members: Vec<_> = page
+                .records
+                .iter()
+                .map(|r| r.estimated_cost as usize)
+                .collect();
+            assert_eq!(members, (limit - 500..limit).collect::<Vec<_>>());
+        }
+    };
+    assert_cutoffs();
+    inject_credential_record_at(&tracker, 10, at - chrono::Duration::days(1), 0.0, None);
+    assert_cutoffs();
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn stores_report_write_errors_and_retry_latest_data() {
+    use crate::model::{failure_log::FailureLogStore, throttle_log::ThrottleLogStore};
+    assert!(ThrottleLogStore::empty("unused").flush().await.is_err());
+    assert!(FailureLogStore::empty("unused").flush().await.is_err());
+    let path = temp_usage_path("flush_error");
+    let throttle_path = path.with_file_name("throttle.json");
+    let failure_path = path.with_file_name("failure.json");
+    let usage = UsageTracker::load(&path).unwrap();
+    let throttles = ThrottleLogStore::load(&throttle_path).unwrap();
+    let failures = FailureLogStore::load(&failure_path).unwrap();
+    for p in [&path, &throttle_path, &failure_path] {
+        std::fs::create_dir(p).unwrap();
+    }
+    usage.record(1, "model".into(), 1, 1, Default::default());
+    throttles.record(1, "api", 429, "first", None);
+    failures.record(1, "api", 500, "first");
+    assert!(usage.flush().await.is_err());
+    assert!(throttles.flush().await.is_err());
+    assert!(failures.flush().await.is_err());
+    for p in [&path, &throttle_path, &failure_path] {
+        std::fs::remove_dir(p).unwrap();
+    }
+    usage.record(1, "model".into(), 1, 1, Default::default());
+    throttles.record(1, "api", 429, "second", None);
+    failures.record(1, "api", 500, "second");
+    usage.flush().await.unwrap();
+    throttles.flush().await.unwrap();
+    failures.flush().await.unwrap();
+    for p in [&path, &throttle_path, &failure_path] {
+        let json: Vec<serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+        assert_eq!(json.len(), 2);
+    }
+    let reloaded = UsageTracker::load(&path).unwrap();
+    assert_eq!(reloaded.get_summary(1).total_requests, 2);
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn concurrent_successes_and_failures_keep_record_order_monotonic() {
+    let path = temp_usage_path("concurrent_record");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let barrier = std::sync::Barrier::new(4);
+    std::thread::scope(|scope| {
+        for key in 1..=4 {
+            let tracker = &tracker;
+            let barrier = &barrier;
+            scope.spawn(move || {
+                barrier.wait();
+                for _ in 0..200 {
+                    tracker.record(key, "model".into(), 1, 1, Default::default());
+                    tracker.record_outcome(key, "model".into(), OUTCOME_FAILED, Default::default());
+                }
+            });
+        }
+    });
+    assert!(tracker.records.read().is_monotonic());
+    tracker.flush().await.unwrap();
     cleanup_usage_path(&path);
 }

@@ -103,6 +103,25 @@ pub enum Event {
 }
 
 impl Event {
+    /// Explicit AWS error and exception frames terminate the current response.
+    pub(crate) fn failure_message(&self) -> Option<String> {
+        match self {
+            Self::Error {
+                error_code,
+                error_message,
+            } => Some(format!(
+                "Upstream EventStream error {error_code}: {error_message}"
+            )),
+            Self::Exception {
+                exception_type,
+                message,
+            } => Some(format!(
+                "Upstream EventStream exception {exception_type}: {message}"
+            )),
+            _ => None,
+        }
+    }
+
     /// 从帧解析事件
     pub fn from_frame(frame: Frame) -> ParseResult<Self> {
         let message_type = frame.message_type().unwrap_or("event");

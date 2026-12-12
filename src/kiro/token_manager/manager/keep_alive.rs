@@ -17,10 +17,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration as StdDuration, Instant};
 
 use chrono::{DateTime, Duration, Utc};
+use tokio::{sync::watch, task::JoinHandle};
 
 use super::super::entry::DisabledReason;
 use super::super::refresh::RefreshTokenInvalidError;
-use super::super::types::MultiTokenManager;
+use super::super::types::{MultiTokenManager, STATS_SAVE_DEBOUNCE};
 use crate::kiro::model::credentials::KiroCredentials;
 
 /// 保活间隔下限（小时），防止误配成高频刷新
@@ -102,10 +103,11 @@ impl MultiTokenManager {
     ///
     /// 与请求路径的刷新共用 refresh_lock / credential_identity_lock，避免并发刷新同一账号
     /// 时旧 refreshToken 被重复使用。
-    pub(crate) async fn keep_alive_refresh(&self, id: u64) -> anyhow::Result<()> {
-        let _guard = self.refresh_lock.lock().await;
-        let _identity_guard = self.credential_identity_lock.lock().await;
-
+    async fn keep_alive_refresh(
+        &self,
+        id: u64,
+        guard: tokio::sync::OwnedMutexGuard<()>,
+    ) -> anyhow::Result<()> {
         let current = {
             let entries = self.entries.lock();
             entries
@@ -115,27 +117,43 @@ impl MultiTokenManager {
                 .ok_or_else(|| anyhow::anyhow!("账号 #{} 不存在", id))?
         };
 
-        let refreshed = self.refresh_with_cached_client(&current).await?;
-        self.commit_refreshed_credentials_if_identity_matches(id, &current, &refreshed)?;
-        self.persist_credentials()?;
+        self.rotate_account(id, current, guard).await?;
         Ok(())
     }
 
     /// 启动保活后台任务。任务常驻，每小时检查一轮
-    pub fn spawn_keep_alive(self: &Arc<Self>) {
+    pub fn spawn_keep_alive(
+        self: &Arc<Self>,
+        mut shutdown: watch::Receiver<bool>,
+    ) -> JoinHandle<()> {
         let manager = Arc::clone(self);
         tokio::spawn(async move {
-            // 失败的账号在满一个间隔之前不再尝试（仅内存记录，重启后清空）
-            let mut failed_at: HashMap<u64, Instant> = HashMap::new();
-            tokio::time::sleep(StdDuration::from_secs(fastrand::u64(STARTUP_DELAY_SECS))).await;
-            loop {
-                manager.keep_alive_round(&mut failed_at).await;
-                tokio::time::sleep(CHECK_INTERVAL).await;
-            }
-        });
+            // Both maintenance loops share the service lifetime and the shutdown join handle.
+            let stats = manager.run_stats_timer(shutdown.clone(), STATS_SAVE_DEBOUNCE);
+            let refresh = async {
+                let mut failed_at = HashMap::new();
+                let mut delay = StdDuration::from_secs(fastrand::u64(STARTUP_DELAY_SECS));
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait_for(|stop| *stop) => break,
+                        _ = tokio::time::sleep(delay) => {}
+                    }
+                    manager
+                        .keep_alive_round(&mut failed_at, &mut shutdown)
+                        .await;
+                    delay = CHECK_INTERVAL;
+                }
+            };
+            tokio::join!(stats, refresh);
+        })
     }
 
-    async fn keep_alive_round(&self, failed_at: &mut HashMap<u64, Instant>) {
+    async fn keep_alive_round(
+        &self,
+        failed_at: &mut HashMap<u64, Instant>,
+        shutdown: &mut watch::Receiver<bool>,
+    ) {
         let hours = keep_alive_hours();
         let interval = Duration::hours(i64::from(hours));
         let retry_after = StdDuration::from_secs(u64::from(hours) * 3600);
@@ -154,9 +172,21 @@ impl MultiTokenManager {
 
         for (i, id) in candidates.into_iter().enumerate() {
             if i > 0 {
-                tokio::time::sleep(StdDuration::from_secs(fastrand::u64(GAP_SECS))).await;
+                tokio::select! {
+                    biased;
+                    _ = shutdown.wait_for(|stop| *stop) => return,
+                    _ = tokio::time::sleep(StdDuration::from_secs(fastrand::u64(GAP_SECS))) => {}
+                }
             }
-            match self.keep_alive_refresh(id).await {
+            let lock = self.refresh_lock_for(id);
+            let guard = tokio::select! {
+                biased;
+                _ = shutdown.wait_for(|stop| *stop) => return,
+                guard = lock.lock_owned() => guard,
+            };
+            // After sending a refresh the server may rotate the token. Finish and persist it
+            // even if shutdown arrives while the HTTP call is in flight.
+            match self.keep_alive_refresh(id, guard).await {
                 Ok(()) => tracing::info!("账号 #{} 保活刷新成功", id),
                 Err(e) => {
                     failed_at.insert(id, Instant::now());
@@ -178,6 +208,7 @@ impl MultiTokenManager {
 
 #[cfg(test)]
 mod tests {
+    use super::super::core::REFRESH_RESPONSE;
     use super::*;
 
     fn creds(refresh: Option<&str>, expires_at: Option<DateTime<Utc>>) -> KiroCredentials {
@@ -284,6 +315,135 @@ mod tests {
         manager.report_refresh_token_invalid(3);
         let ids = manager.keep_alive_candidates(now, Duration::hours(72));
         assert_eq!(ids, vec![2]);
+    }
+
+    #[tokio::test]
+    async fn shutdown_interrupts_startup_and_queued_refresh() {
+        use crate::model::config::Config;
+
+        let manager = Arc::new(
+            MultiTokenManager::new(
+                Config::default(),
+                vec![creds(Some("idle"), None)],
+                None,
+                None,
+                false,
+            )
+            .unwrap(),
+        );
+        let (tx, rx) = watch::channel(false);
+        let startup = manager.spawn_keep_alive(rx.clone());
+        let lock = manager.refresh_lock_for(1);
+        let guard = lock.lock().await;
+        let queued = tokio::spawn({
+            let manager = manager.clone();
+            let mut shutdown = rx;
+            async move {
+                manager
+                    .keep_alive_round(&mut HashMap::new(), &mut shutdown)
+                    .await;
+            }
+        });
+        tokio::task::yield_now().await;
+        tx.send(true).unwrap();
+        tokio::time::timeout(StdDuration::from_secs(1), async {
+            startup.await.unwrap();
+            queued.await.unwrap();
+        })
+        .await
+        .unwrap();
+        drop(guard);
+    }
+
+    #[tokio::test]
+    async fn shutdown_drains_and_persists_inflight_rotation() {
+        use crate::model::config::Config;
+        let dir = std::env::temp_dir().join(format!("kiro-rotation-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("credentials.json");
+        let manager = MultiTokenManager::new(
+            Config::default(),
+            vec![creds(Some("before"), None), creds(Some("second"), None)],
+            None,
+            Some(path.clone()),
+            true,
+        )
+        .unwrap();
+        let (stop, mut shutdown) = watch::channel(false);
+        let sent = Arc::new(tokio::sync::Notify::new());
+        let respond = Arc::new(tokio::sync::Notify::new());
+        let mut round = tokio::spawn(REFRESH_RESPONSE.scope(
+            (sent.clone(), respond.clone()),
+            async move {
+                manager
+                    .keep_alive_round(&mut HashMap::new(), &mut shutdown)
+                    .await;
+            },
+        ));
+        tokio::time::timeout(StdDuration::from_secs(2), sent.notified())
+            .await
+            .unwrap();
+        stop.send(true).unwrap();
+        tokio::task::yield_now().await;
+        assert!(!round.is_finished());
+        respond.notify_one();
+        tokio::time::timeout(StdDuration::from_secs(2), &mut round)
+            .await
+            .unwrap()
+            .unwrap();
+        let saved: Vec<KiroCredentials> =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(saved[0].refresh_token.as_deref(), Some("rotated"));
+        assert_eq!(saved[1].refresh_token.as_deref(), Some("second"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn disconnected_rotation_is_drained_and_failed_save_retried_locally() {
+        use crate::model::config::Config;
+        let dir = std::env::temp_dir().join(format!("kiro-pending-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("credentials.json");
+        let manager = MultiTokenManager::new(
+            Config::default(),
+            vec![creds(Some("before"), None)],
+            None,
+            Some(path.clone()),
+            true,
+        )
+        .unwrap();
+        // A directory at the file path deterministically fails atomic replacement.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let sent = Arc::new(tokio::sync::Notify::new());
+        let respond = Arc::new(tokio::sync::Notify::new());
+        let caller = tokio::spawn(REFRESH_RESPONSE.scope((sent.clone(), respond.clone()), {
+            let manager = manager.clone();
+            async move {
+                let guard = manager.refresh_lock_for(1).lock_owned().await;
+                manager.keep_alive_refresh(1, guard).await
+            }
+        }));
+        sent.notified().await;
+        caller.abort();
+        assert!(caller.await.unwrap_err().is_cancelled());
+
+        let mut drain = std::pin::pin!(manager.wait_inflight_refreshes(StdDuration::from_secs(3)));
+        assert!(futures::poll!(&mut drain).is_pending());
+        // Closing admission prevents a later detached probe from starting a new rotation.
+        assert!(manager.run_refresh(async { Ok(()) }).await.is_err());
+        respond.notify_one();
+        drain.await.unwrap();
+        assert_eq!(
+            manager.export_credentials(None)[0].refresh_token.as_deref(),
+            Some("rotated")
+        );
+        assert!(manager.flush_pending_credentials().is_err());
+        std::fs::remove_dir(&path).unwrap();
+        assert!(manager.flush_pending_credentials().unwrap());
+        let saved: Vec<KiroCredentials> =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved[0].refresh_token.as_deref(), Some("rotated"));
+        assert!(!manager.flush_pending_credentials().unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -228,7 +228,7 @@ pub(crate) async fn start_device_login(
     } else {
         auth.interval
     };
-    let expires_secs = auth.expires_in.max(DEVICE_MIN_EXPIRES_SECS);
+    let expires_secs = auth.expires_in.clamp(DEVICE_MIN_EXPIRES_SECS, 3600);
     let expires_at = expires_after(Duration::from_secs(expires_secs as u64));
     let remaining = expires_at
         .checked_duration_since(std::time::Instant::now())
@@ -248,7 +248,7 @@ pub(crate) async fn start_device_login(
             expires_at,
             in_flight: false,
         },
-    );
+    )?;
 
     Ok(StartKiroDeviceLoginResponse {
         session: session_id,

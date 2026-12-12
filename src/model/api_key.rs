@@ -1,13 +1,79 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 
 //! API Key 数据模型：子密钥结构、额度限制（次数/Token）与持久化读写。
+//!
+//! 性能与并发安全优化：
+//! - 内存维护 `SHA-256(key) -> idx` 与 `id -> idx` 双哈希索引 + `constant_time_eq` 二次核验，
+//!   鉴权从 O(N) 线性扫描升级为 O(1) 恒定时间查找；
+//! - `ApiKeyAuthResult::Valid` 携带 `needs_activation`，`activate_key` 读锁快路径短路，
+//!   彻底消除每个代理请求抢占全局排他写锁的并发瓶颈；
+//! - `save_lock` 串行化 + `atomic_write`（含 `ensure_parent_dir`）根治并发裸写覆盖与默认相对路径写盘失败；
+//! - `duration_days` 边界校验 + `checked_add_signed` 根治 `DateTime + Duration` 溢出 Panic。
+
+use crate::common::auth::constant_time_eq;
 use crate::common::fs::atomic_write;
 use chrono::{DateTime, Utc};
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, RwLock, RwLockUpgradableReadGuard};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, hash_map::RandomState};
 use std::fs;
+use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+
+/// 最大允许的 `duration_days`（100 年），避免浮点/时间溢出导致 `chrono::DateTime` panic
+pub const MAX_DURATION_DAYS: f64 = 36_500.0;
+
+/// 将 `duration_days` 转换为安全的 `chrono::Duration`（无效/越界返回 `None`）
+pub fn duration_from_days(days: f64) -> Option<chrono::Duration> {
+    if !days.is_finite() || days <= 0.0 || days > MAX_DURATION_DAYS {
+        return None;
+    }
+    let ms = (days * 86_400_000.0).round() as i64;
+    (ms > 0).then(|| chrono::Duration::milliseconds(ms))
+}
+
+#[derive(Debug)]
+pub(crate) struct InvalidKeyParameters(String);
+
+impl std::fmt::Display for InvalidKeyParameters {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for InvalidKeyParameters {}
+
+/// 校验 API Key 的 `duration_days` / `spending_limit` / `limit_unit` 合法性
+fn validate_api_key_params(
+    duration_days: Option<f64>,
+    spending_limit: Option<f64>,
+    limit_unit: Option<&str>,
+) -> Result<(), InvalidKeyParameters> {
+    if let Some(days) = duration_days
+        && duration_from_days(days).is_none()
+    {
+        return Err(InvalidKeyParameters(format!(
+            "durationDays 必须是有限正数且不超过 {MAX_DURATION_DAYS} 天"
+        )));
+    }
+    if let Some(limit) = spending_limit
+        && (!limit.is_finite() || limit < 0.0)
+    {
+        return Err(InvalidKeyParameters(
+            "spendingLimit 必须是非负有限数字".to_string(),
+        ));
+    }
+    if let Some(unit) = limit_unit
+        && !unit.eq_ignore_ascii_case("usd")
+        && !unit.eq_ignore_ascii_case("credits")
+    {
+        return Err(InvalidKeyParameters(
+            "limitUnit 仅支持 \"usd\" 或 \"credits\"".to_string(),
+        ));
+    }
+    Ok(())
+}
 
 /// 单个 API Key
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,11 +145,22 @@ impl ApiKey {
         }
     }
 
+    /// 是否处于待激活状态（配置了 `duration_days` 但尚未首次使用）
+    #[inline]
+    pub fn needs_activation(&self) -> bool {
+        self.duration_days.is_some() && self.activated_at.is_none()
+    }
+
     /// 检查是否已过期
-    /// 待激活状态（duration_days 有值但 activated_at 为 None）返回 false
+    /// 非法存量有效期始终视为过期，合法待激活 Key 在首次使用时开始计时。
     pub fn is_expired(&self) -> bool {
-        if self.duration_days.is_some() && self.activated_at.is_none() {
-            return false;
+        if let Some(days) = self.duration_days {
+            if duration_from_days(days).is_none() {
+                return true;
+            }
+            if self.activated_at.is_none() {
+                return false;
+            }
         }
         self.expires_at
             .map(|exp| Utc::now() >= exp)
@@ -94,21 +171,8 @@ impl ApiKey {
     pub fn is_active(&self) -> bool {
         self.activated_at.is_some() && !self.is_expired()
     }
-
-    /// 激活 key：设置 activated_at 并计算 expires_at
-    /// 幂等操作，已激活的 key 直接跳过
-    pub fn activate(&mut self) -> bool {
-        if self.activated_at.is_some() || self.duration_days.is_none() {
-            return false;
-        }
-        let now = Utc::now();
-        let days = self.duration_days.unwrap();
-        let duration = chrono::Duration::milliseconds((days * 86_400_000.0) as i64);
-        self.activated_at = Some(now);
-        self.expires_at = Some(now + duration);
-        true
-    }
 }
+
 /// 生成 sk- 前缀的随机 API Key
 fn generate_api_key() -> String {
     let id = uuid::Uuid::new_v4();
@@ -117,13 +181,15 @@ fn generate_api_key() -> String {
 
 /// API Key 认证结果
 pub enum ApiKeyAuthResult {
-    /// 认证通过，携带 key ID 和名称
+    /// 认证通过，携带 key ID 和名称（`Arc<str>` 零堆分配克隆）
     Valid {
         id: u32,
-        name: String,
+        name: Arc<str>,
         spending_limit: Option<f64>,
-        limit_unit: String,
+        limit_unit: Arc<str>,
         bound_credential_ids: Option<Vec<u64>>,
+        /// 是否需要执行首次使用懒激活（绝大多数请求为 false，可完全跳过写锁）
+        needs_activation: bool,
     },
     /// Key 已被禁用
     Disabled,
@@ -133,19 +199,141 @@ pub enum ApiKeyAuthResult {
     NotFound,
 }
 
+/// 热路径认证元数据缓存（零堆分配返回 `Arc<str>`）
+struct CachedAuthMeta {
+    name: Arc<str>,
+    limit_unit: Arc<str>,
+}
+
+/// 带 O(1) 索引的内存 Key 集合（进程级随机 SipHash-1-3 抗碰撞 + 恒定时间二次核验）
+struct KeyStore {
+    keys: Vec<ApiKey>,
+    meta: Vec<CachedAuthMeta>,
+    hasher: RandomState,
+    by_key_hash: HashMap<u64, usize>,
+    hash_collisions: Vec<(u64, usize)>,
+    by_id: HashMap<u32, usize>,
+}
+
+impl KeyStore {
+    fn from_vec(keys: Vec<ApiKey>) -> Self {
+        let mut store = Self {
+            meta: Vec::with_capacity(keys.len()),
+            hasher: RandomState::new(),
+            by_key_hash: HashMap::with_capacity(keys.len()),
+            hash_collisions: Vec::new(),
+            by_id: HashMap::with_capacity(keys.len()),
+            keys,
+        };
+        store.rebuild_indices();
+        store
+    }
+
+    #[inline]
+    fn hash_key(&self, key: &str) -> u64 {
+        self.hasher.hash_one(key)
+    }
+
+    fn insert_key_hash(&mut self, h: u64, idx: usize) {
+        if let std::collections::hash_map::Entry::Vacant(e) = self.by_key_hash.entry(h) {
+            e.insert(idx);
+        } else {
+            self.hash_collisions.push((h, idx));
+        }
+    }
+
+    fn rebuild_indices(&mut self) {
+        self.by_key_hash.clear();
+        self.hash_collisions.clear();
+        self.by_id.clear();
+        self.meta.clear();
+        self.meta.reserve(self.keys.len());
+        let hasher = &self.hasher;
+        let by_key_hash = &mut self.by_key_hash;
+        let hash_collisions = &mut self.hash_collisions;
+        let by_id = &mut self.by_id;
+        let meta = &mut self.meta;
+        for (idx, k) in self.keys.iter().enumerate() {
+            meta.push(CachedAuthMeta {
+                name: Arc::from(k.name.as_str()),
+                limit_unit: Arc::from(k.limit_unit.as_str()),
+            });
+            let h = hasher.hash_one(&k.key);
+            if let std::collections::hash_map::Entry::Vacant(e) = by_key_hash.entry(h) {
+                e.insert(idx);
+            } else {
+                hash_collisions.push((h, idx));
+            }
+            by_id.insert(k.id, idx);
+        }
+    }
+
+    #[inline]
+    fn find_by_key_with_meta(&self, key: &str) -> Option<(&ApiKey, &CachedAuthMeta)> {
+        let h = self.hash_key(key);
+        let &idx = self.by_key_hash.get(&h)?;
+        let candidate = self.keys.get(idx)?;
+        if constant_time_eq(&candidate.key, key) {
+            return Some((candidate, &self.meta[idx]));
+        }
+        for &(ch, cidx) in &self.hash_collisions {
+            if ch == h
+                && let Some(other) = self.keys.get(cidx)
+                && constant_time_eq(&other.key, key)
+            {
+                return Some((other, &self.meta[cidx]));
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn find_by_id(&self, id: u32) -> Option<&ApiKey> {
+        let &idx = self.by_id.get(&id)?;
+        self.keys.get(idx)
+    }
+
+    #[inline]
+    fn refresh_meta_for_id(&mut self, id: u32) {
+        if let Some(&idx) = self.by_id.get(&id) {
+            let k = &self.keys[idx];
+            self.meta[idx] = CachedAuthMeta {
+                name: Arc::from(k.name.as_str()),
+                limit_unit: Arc::from(k.limit_unit.as_str()),
+            };
+        }
+    }
+
+    fn push(&mut self, key: ApiKey) {
+        let idx = self.keys.len();
+        let h = self.hash_key(&key.key);
+        self.meta.push(CachedAuthMeta {
+            name: Arc::from(key.name.as_str()),
+            limit_unit: Arc::from(key.limit_unit.as_str()),
+        });
+        self.insert_key_hash(h, idx);
+        self.by_id.insert(key.id, idx);
+        self.keys.push(key);
+    }
+
+    fn remove_by_id(&mut self, id: u32) -> bool {
+        let len_before = self.keys.len();
+        self.keys.retain(|k| k.id != id);
+        if self.keys.len() < len_before {
+            self.rebuild_indices();
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// API Key 管理器（线程安全）
 pub struct ApiKeyManager {
-    keys: RwLock<Vec<ApiKey>>,
+    store: RwLock<KeyStore>,
     file_path: PathBuf,
-    /// 历史最大 API Key ID（单调递增，跨删除/重启持久化）
-    ///
-    /// key 删除后其 id 会从 `api_keys.json` 中消失，但 `api_key_usage.json` 中按
-    /// `api_key_id` 存储的用量记录并不清理。若新 key 仍按"当前列表最大值 + 1"分配，
-    /// 会复用已删除 key 的 id，从而继承其历史用量与累计消费额——后者是消费上限的
-    /// 判定依据，新 key 可能一次请求都没发就被判超额。
-    next_id_counter: AtomicU32,
-    /// 计数器落盘串行锁：串行化"重读磁盘 → 取 max → 写盘"
-    counter_lock: Mutex<()>,
+    /// 所有 key 变更和 ID 预留共用此锁，锁内记录已提交或从历史中恢复的最大 ID。
+    save_lock: Mutex<u32>,
 }
 
 impl ApiKeyManager {
@@ -163,30 +351,23 @@ impl ApiKeyManager {
             Vec::new()
         };
 
-        // ID 计数器种子 = 当前列表最大 id 与 持久化计数器 的较大值。
-        // 二者缺一不可：列表为空时靠计数器兜底；列表非空但 id 均小于计数器时
-        // （如重启后只剩 #1，而计数器已因此前存在过 #5 记为 5），仍需取计数器，
-        // 否则会丢失磁盘上的历史高位 ID，导致新 key 复用已删除 key 的 id。
         let max_existing = keys.iter().map(|k| k.id).max().unwrap_or(0);
         let persisted = Self::load_id_counter_from_path(&path);
         let seed = max_existing.max(persisted);
 
         let manager = Self {
-            keys: RwLock::new(keys),
+            store: RwLock::new(KeyStore::from_vec(keys)),
             file_path: path,
-            next_id_counter: AtomicU32::new(seed),
-            counter_lock: Mutex::new(()),
+            save_lock: Mutex::new(seed),
         };
 
         // 无条件落盘，自愈缺失/损坏的计数器文件（存量部署首次运行即走此路径）
-        manager.save_id_counter_at_least(seed);
+        manager.seed_id_counter_at_least(seed);
 
         Ok(manager)
     }
 
     /// ID 计数器文件路径（与 `api_keys.json` 同目录）
-    ///
-    /// 独立于 key 列表本身持久化，确保 key 被删除后该文件仍保留曾分配过的最大 id。
     fn id_counter_path_for(api_keys_path: &Path) -> Option<PathBuf> {
         api_keys_path
             .parent()
@@ -212,72 +393,45 @@ impl ApiKeyManager {
             .unwrap_or(0)
     }
 
-    /// 将 ID 计数器持久化到磁盘（写入不小于 `min_value` 的值）
-    ///
-    /// 锁内重新读取磁盘现有值，与 `min_value`、内存计数器三者取最大值再写入：否则
-    /// 并发调用时可能较大值先落盘、较小值后落盘将其覆盖，进程若在该窗口崩溃重启，
-    /// 会从磁盘读到被覆盖的较小值，削弱单调性保证（进而复用已分配过的 id）。
-    ///
-    /// 写失败仅告警不阻断——内存计数器仍然单调，本进程内不会分配出重复 id。
-    fn save_id_counter_at_least(&self, min_value: u32) {
+    /// 调用方持有 save_lock，预留 ID 后才可发布新 Key，保证删除后重启也不复用。
+    fn save_id_counter_at_least(&self, min_value: u32) -> std::io::Result<()> {
         let Some(path) = Self::id_counter_path_for(&self.file_path) else {
-            return;
+            return Ok(());
         };
-        let _guard = self.counter_lock.lock();
-        let in_memory = self.next_id_counter.load(Ordering::Relaxed);
-        let on_disk = Self::load_id_counter_from_path(&self.file_path);
-        let target = on_disk.max(min_value).max(in_memory);
+        let target = Self::load_id_counter_from_path(&self.file_path).max(min_value);
         let json = serde_json::json!({ "maxId": target }).to_string();
+        atomic_write(&path, json.as_bytes())
+    }
 
-        // 相对路径且无目录部分时 parent() 返回空路径，create_dir_all("") 会报错
-        let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-        if let Some(parent) = parent
-            && let Err(e) = fs::create_dir_all(parent)
-        {
-            tracing::warn!("创建 API Key ID 计数器目录失败: {}", e);
-            return;
-        }
-        if let Err(e) = atomic_write(&path, json.as_bytes()) {
+    /// 用外部已知的历史最大 id 补齐计数器种子（只增不减）
+    pub fn seed_id_counter_at_least(&self, min_id: u32) {
+        let mut counter = self.save_lock.lock();
+        *counter = (*counter).max(min_id);
+        if let Err(e) = self.save_id_counter_at_least(*counter) {
             tracing::warn!("保存 API Key ID 计数器失败: {}", e);
         }
     }
 
-    /// 分配一个从未被使用过的 API Key ID（线程安全，单调递增，持久化）
-    ///
-    /// 计数器从 0 起，首次 `fetch_add` 返回 0、分配出 1 —— id 0 是保留给主密钥的
-    /// （见 `UsageRecord::api_key_id` 注释），分配路径不能吐出 0。
-    fn allocate_new_id(&self) -> u32 {
-        let new_id = self.next_id_counter.fetch_add(1, Ordering::SeqCst) + 1;
-        self.save_id_counter_at_least(new_id);
-        new_id
-    }
-
-    /// 用外部已知的历史最大 id 补齐计数器种子（只增不减）
-    ///
-    /// 计数器文件首次不存在时（所有存量部署），`load()` 只能按当前 key 列表推算，
-    /// 会漏掉已删除 key 曾用过的高位 id。启动时由 `main` 传入 `api_key_usage.json`
-    /// 中出现过的最大 `api_key_id` 兜住这个窗口。
-    pub fn seed_id_counter_at_least(&self, min_id: u32) {
-        self.next_id_counter.fetch_max(min_id, Ordering::SeqCst);
-        self.save_id_counter_at_least(min_id);
-    }
-
-    /// 持久化到文件
-    fn save(&self) -> anyhow::Result<()> {
-        let keys = self.keys.read();
-        let content = serde_json::to_string_pretty(&*keys)?;
-        if let Some(parent) = self.file_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&self.file_path, content)?;
+    // 调用方持有 save_lock，只有整个候选快照写盘成功后才可发布到 store。
+    fn save_snapshot<'a>(&self, keys: impl Iterator<Item = &'a ApiKey>) -> anyhow::Result<()> {
+        let snapshot: Vec<_> = keys.collect();
+        atomic_write(&self.file_path, &serde_json::to_vec_pretty(&snapshot)?)?;
         Ok(())
     }
 
-    /// 验证请求中的 key
+    fn save_replacement(&self, store: &KeyStore, idx: usize, new: &ApiKey) -> anyhow::Result<()> {
+        let keys = store.keys[..idx]
+            .iter()
+            .chain(std::iter::once(new))
+            .chain(&store.keys[idx + 1..]);
+        self.save_snapshot(keys)
+    }
+
+    /// 验证请求中的 key（O(1) 进程随机 SipHash 索引 + 恒定时间二次核验 + 零堆分配元数据）
     pub fn authenticate(&self, key: &str) -> ApiKeyAuthResult {
-        let keys = self.keys.read();
-        match keys.iter().find(|k| k.key == key) {
-            Some(api_key) => {
+        let store = self.store.read();
+        match store.find_by_key_with_meta(key) {
+            Some((api_key, meta)) => {
                 if !api_key.enabled {
                     ApiKeyAuthResult::Disabled
                 } else if api_key.is_expired() {
@@ -285,10 +439,11 @@ impl ApiKeyManager {
                 } else {
                     ApiKeyAuthResult::Valid {
                         id: api_key.id,
-                        name: api_key.name.clone(),
+                        name: Arc::clone(&meta.name),
                         spending_limit: api_key.spending_limit,
-                        limit_unit: api_key.limit_unit.clone(),
+                        limit_unit: Arc::clone(&meta.limit_unit),
                         bound_credential_ids: api_key.bound_credential_ids.clone(),
+                        needs_activation: api_key.needs_activation(),
                     }
                 }
             }
@@ -299,21 +454,28 @@ impl ApiKeyManager {
     /// 只读认证：只要 key 存在就放行（不检查过期/禁用/额度）
     /// 用于用户查询用量等只读场景
     pub fn authenticate_readonly(&self, key: &str) -> ApiKeyAuthResult {
-        let keys = self.keys.read();
-        match keys.iter().find(|k| k.key == key) {
-            Some(api_key) => ApiKeyAuthResult::Valid {
+        let store = self.store.read();
+        match store.find_by_key_with_meta(key) {
+            Some((api_key, meta)) => ApiKeyAuthResult::Valid {
                 id: api_key.id,
-                name: api_key.name.clone(),
+                name: Arc::clone(&meta.name),
                 spending_limit: api_key.spending_limit,
-                limit_unit: api_key.limit_unit.clone(),
+                limit_unit: Arc::clone(&meta.limit_unit),
                 bound_credential_ids: api_key.bound_credential_ids.clone(),
+                needs_activation: api_key.needs_activation(),
             },
             None => ApiKeyAuthResult::NotFound,
         }
     }
+
+    /// 按 ID 查询单条 Key（O(1)，避免 User 端调用 `list()` 克隆全体用户明文 Key）
+    pub fn get_by_id(&self, id: u32) -> Option<ApiKey> {
+        self.store.read().find_by_id(id).cloned()
+    }
+
     /// 获取所有 key（克隆）
     pub fn list(&self) -> Vec<ApiKey> {
-        self.keys.read().clone()
+        self.store.read().keys.clone()
     }
 
     /// 创建新 key
@@ -327,8 +489,12 @@ impl ApiKeyManager {
         duration_days: Option<f64>,
         bound_credential_ids: Option<Vec<u64>>,
     ) -> anyhow::Result<ApiKey> {
-        // 先分配 id 再取写锁：allocate_new_id 内含 fsync 磁盘写，不应持写锁跨越
-        let next_id = self.allocate_new_id();
+        validate_api_key_params(duration_days, spending_limit, limit_unit.as_deref())?;
+        let mut counter = self.save_lock.lock();
+        let next_id = counter
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("API Key ID 已耗尽"))?;
+        self.save_id_counter_at_least(next_id)?;
         let api_key = ApiKey::new(
             next_id,
             name,
@@ -338,8 +504,10 @@ impl ApiKeyManager {
             duration_days,
             bound_credential_ids,
         );
-        self.keys.write().push(api_key.clone());
-        self.save()?;
+        let store = self.store.upgradable_read();
+        self.save_snapshot(store.keys.iter().chain(std::iter::once(&api_key)))?;
+        RwLockUpgradableReadGuard::upgrade(store).push(api_key.clone());
+        *counter = next_id;
         Ok(api_key)
     }
 
@@ -356,10 +524,18 @@ impl ApiKeyManager {
         duration_days: Option<Option<f64>>,
         bound_credential_ids: Option<Option<Vec<u64>>>,
     ) -> anyhow::Result<Option<ApiKey>> {
-        let mut keys = self.keys.write();
-        let Some(api_key) = keys.iter_mut().find(|k| k.id == id) else {
+        validate_api_key_params(
+            duration_days.flatten(),
+            spending_limit.flatten(),
+            limit_unit.as_deref(),
+        )?;
+        let explicit_expires = expires_at.is_some();
+        let _writer = self.save_lock.lock();
+        let store = self.store.upgradable_read();
+        let Some(&idx) = store.by_id.get(&id) else {
             return Ok(None);
         };
+        let mut api_key = store.keys[idx].clone();
         if let Some(name) = name {
             api_key.name = name;
         }
@@ -378,29 +554,37 @@ impl ApiKeyManager {
         if let Some(duration_days) = duration_days {
             match duration_days {
                 Some(new_days) => {
+                    let extension = duration_from_days(new_days)
+                        .ok_or_else(|| InvalidKeyParameters("durationDays 超出合法范围".into()))?;
                     // 待激活 = duration_days 有值但从未激活；永不过期 key 从未走 activate()，
                     // activated_at 为 None 但一直在正常使用，不能误判为待激活
-                    let currently_pending =
-                        api_key.duration_days.is_some() && api_key.activated_at.is_none();
+                    let currently_pending = api_key.needs_activation();
                     if !currently_pending && api_key.is_active() && api_key.expires_at.is_some() {
                         // 活跃 Key（有到期时间）：在当前到期时间上增量续期
-                        let extension =
-                            chrono::Duration::milliseconds((new_days * 86_400_000.0) as i64);
-                        let new_expires = api_key.expires_at.unwrap() + extension;
+                        let new_expires = api_key
+                            .expires_at
+                            .unwrap()
+                            .checked_add_signed(extension)
+                            .ok_or_else(|| {
+                                InvalidKeyParameters("续期后的到期时间超出合法范围".into())
+                            })?;
                         api_key.expires_at = Some(new_expires);
                         // 重算 duration_days 为从激活到新到期的总天数
                         let total_ms =
                             (new_expires - api_key.activated_at.unwrap()).num_milliseconds();
-                        api_key.duration_days = Some(total_ms as f64 / 86_400_000.0);
+                        let total_days = total_ms as f64 / 86_400_000.0;
+                        validate_api_key_params(Some(total_days), None, None)?;
+                        api_key.duration_days = Some(total_days);
                     } else if !currently_pending && api_key.enabled && !api_key.is_expired() {
                         // 生效中的永不过期 key（activated_at 为 None 但在使用）：立即激活。
                         // disabled 的 key 不激活，保持待激活，重新启用后首次使用再计时
                         let now = Utc::now();
+                        let new_expires = now
+                            .checked_add_signed(extension)
+                            .ok_or_else(|| InvalidKeyParameters("到期时间超出合法范围".into()))?;
                         api_key.duration_days = Some(new_days);
                         api_key.activated_at = Some(now);
-                        api_key.expires_at = Some(
-                            now + chrono::Duration::milliseconds((new_days * 86_400_000.0) as i64),
-                        );
+                        api_key.expires_at = Some(new_expires);
                     } else {
                         // 已过期或待激活：重置为待激活状态
                         api_key.duration_days = Some(new_days);
@@ -409,48 +593,79 @@ impl ApiKeyManager {
                     }
                 }
                 None => {
-                    // 切换为"永不过期"模式
+                    // 切换为"永不过期"模式：若调用方未同时指定固定 expires_at，一并清除旧到期时间
                     api_key.duration_days = None;
                     api_key.activated_at = None;
+                    if !explicit_expires {
+                        api_key.expires_at = None;
+                    }
                 }
             }
         }
         if let Some(ids) = bound_credential_ids {
             api_key.bound_credential_ids = ids;
         }
-        let updated = api_key.clone();
-        drop(keys);
-        self.save()?;
-        Ok(Some(updated))
+        self.save_replacement(&store, idx, &api_key)?;
+        let mut store = RwLockUpgradableReadGuard::upgrade(store);
+        store.keys[idx] = api_key.clone();
+        store.refresh_meta_for_id(id);
+        Ok(Some(api_key))
     }
 
     /// 删除 key
     pub fn delete(&self, id: u32) -> anyhow::Result<bool> {
-        let mut keys = self.keys.write();
-        let len_before = keys.len();
-        keys.retain(|k| k.id != id);
-        let deleted = keys.len() < len_before;
-        drop(keys);
-        if deleted {
-            self.save()?;
+        let _writer = self.save_lock.lock();
+        let store = self.store.upgradable_read();
+        if !store.by_id.contains_key(&id) {
+            return Ok(false);
         }
-        Ok(deleted)
+        self.save_snapshot(store.keys.iter().filter(|k| k.id != id))?;
+        Ok(RwLockUpgradableReadGuard::upgrade(store).remove_by_id(id))
     }
 
     /// 激活指定 key（幂等操作）
-    /// 已激活或非懒激活模式的 key 直接跳过
+    /// 先走读锁 O(1) 快路径，已激活或非懒激活模式的 key 零写锁直接返回。
     pub fn activate_key(&self, id: u32) -> anyhow::Result<()> {
-        let mut keys = self.keys.write();
-        let Some(api_key) = keys.iter_mut().find(|k| k.id == id) else {
-            return Ok(());
+        let check = |key: &ApiKey| -> anyhow::Result<bool> {
+            anyhow::ensure!(key.enabled && !key.is_expired(), "Key 已禁用或过期");
+            Ok(key.needs_activation())
         };
-        if api_key.activate() {
-            drop(keys);
-            self.save()?;
+        {
+            let store = self.store.read();
+            if !check(
+                store
+                    .find_by_id(id)
+                    .ok_or_else(|| anyhow::anyhow!("Key 不存在"))?,
+            )? {
+                return Ok(());
+            }
         }
+        let _writer = self.save_lock.lock();
+        // 等待持久化期间允许其他请求鉴权。写盘成功后才发布激活状态。
+        let store = self.store.upgradable_read();
+        let &idx = store
+            .by_id
+            .get(&id)
+            .ok_or_else(|| anyhow::anyhow!("Key 不存在"))?;
+        let key = &store.keys[idx];
+        if !check(key)? {
+            return Ok(());
+        }
+        let duration = key
+            .duration_days
+            .and_then(duration_from_days)
+            .ok_or_else(|| anyhow::anyhow!("Key 有效期非法"))?;
+        let now = Utc::now();
+        let mut activated = key.clone();
+        activated.expires_at = Some(
+            now.checked_add_signed(duration)
+                .ok_or_else(|| anyhow::anyhow!("激活时间超出合法范围"))?,
+        );
+        activated.activated_at = Some(now);
+        self.save_replacement(&store, idx, &activated)?;
+        RwLockUpgradableReadGuard::upgrade(store).keys[idx] = activated;
         Ok(())
     }
-    // APPEND_MARKER2
 }
 
 #[cfg(test)]
@@ -458,7 +673,6 @@ mod tests {
     use super::*;
 
     /// 测试专用临时目录：Drop 时清理，即使中途 assert! panic 也不残留
-    /// （标准库 unwind 会执行 Drop），避免 CI 机器上堆积垂悬目录。
     struct TempDirGuard(PathBuf);
 
     impl TempDirGuard {
@@ -488,9 +702,67 @@ mod tests {
             .unwrap()
     }
 
-    /// 回归测试：同进程内删除 key 后，新建的 key 不得复用被删除的 id。
-    /// 复用会让新 key 继承 api_key_usage.json 中该 id 的用量与累计消费额，
-    /// 后者是消费上限的判定依据。
+    #[test]
+    fn write_failure_preserves_keys_auth_indices_and_renewal_baseline() {
+        let dir = TempDirGuard::new();
+        let path = dir.keys_path();
+        let mgr = ApiKeyManager::load(&path).unwrap();
+        let key = mgr
+            .create("active".into(), None, None, None, Some(1.0), None)
+            .unwrap();
+        mgr.activate_key(key.id).unwrap();
+        let original_expiry = mgr.get_by_id(key.id).unwrap().expires_at.unwrap();
+        let renew = || {
+            mgr.update(
+                key.id,
+                Some("renewed".into()),
+                None,
+                None,
+                None,
+                None,
+                Some(Some(2.0)),
+                None,
+            )
+        };
+
+        // rename cannot replace a directory with the candidate file.
+        fs::rename(&path, dir.0.join("previous")).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(
+            mgr.create("failed".into(), None, None, None, None, None)
+                .is_err()
+        );
+        assert_eq!(*mgr.save_lock.lock(), key.id);
+        assert!(renew().is_err());
+        assert!(mgr.delete(key.id).is_err());
+        {
+            let store = mgr.store.read();
+            assert_eq!(store.keys.len(), 1);
+            assert_eq!(store.by_id.len(), 1);
+            assert_eq!(store.by_key_hash.len() + store.hash_collisions.len(), 1);
+        }
+        assert_eq!(
+            mgr.get_by_id(key.id).unwrap().expires_at,
+            Some(original_expiry)
+        );
+        assert!(
+            matches!(mgr.authenticate(&key.key), ApiKeyAuthResult::Valid { name, .. } if &*name == "active")
+        );
+
+        fs::remove_dir(&path).unwrap();
+        let renewed = renew().unwrap().unwrap();
+        assert_eq!(
+            renewed.expires_at.unwrap(),
+            original_expiry + chrono::Duration::days(2)
+        );
+        assert!(mgr.delete(key.id).unwrap());
+        assert!(matches!(
+            mgr.authenticate(&key.key),
+            ApiKeyAuthResult::NotFound
+        ));
+        assert!(ApiKeyManager::load(&path).unwrap().list().is_empty());
+    }
+
     #[test]
     fn test_create_never_reuses_deleted_id_within_same_process() {
         let dir = TempDirGuard::new();
@@ -500,11 +772,9 @@ mod tests {
         assert_eq!(create_key(&mgr, "k2").id, 2);
         assert!(mgr.delete(2).unwrap());
 
-        // 旧逻辑 max(id) + 1 会在此再次分配出 2
         assert_eq!(create_key(&mgr, "k3").id, 3);
     }
 
-    /// 回归测试：进程重启（从磁盘重新 load）后，新建的 key 仍不得复用已删除的 id
     #[test]
     fn test_create_never_reuses_deleted_id_after_restart() {
         let dir = TempDirGuard::new();
@@ -515,42 +785,35 @@ mod tests {
             assert!(mgr.delete(2).unwrap());
         }
 
-        // 模拟重启：api_keys.json 中只剩 #1，高位 id 只存在于计数器文件里
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
         assert_eq!(mgr.list().len(), 1);
         assert_eq!(create_key(&mgr, "k3").id, 3);
     }
 
-    /// 回归测试：计数器文件尚不存在的存量部署，靠 usage 历史补种子避免首次复用。
-    /// 这是仅凭 api_keys.json 无法覆盖的窗口——已删除 key 的高位 id 只在
-    /// api_key_usage.json 中留有痕迹。
     #[test]
     fn test_seed_from_usage_history_prevents_first_run_reuse() {
         let dir = TempDirGuard::new();
 
-        // 构造存量现场：api_keys.json 中只有 #1，且没有计数器文件
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
         create_key(&mgr, "k1");
         drop(mgr);
         std::fs::remove_file(dir.counter_path()).unwrap();
 
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
-        // usage 历史中出现过 #5（其用量记录仍留在 api_key_usage.json 中）
         mgr.seed_id_counter_at_least(5);
 
         assert_eq!(create_key(&mgr, "k2").id, 6);
     }
 
-    /// 回归测试：并发分配的 id 必须两两不同，且不得吐出保留给主密钥的 0
     #[test]
-    fn test_allocate_new_id_concurrent_calls_never_collide() {
+    fn test_concurrent_creates_allocate_unique_ids() {
         let dir = TempDirGuard::new();
         let mgr = std::sync::Arc::new(ApiKeyManager::load(dir.keys_path()).unwrap());
 
         let handles: Vec<_> = (0..20)
             .map(|_| {
                 let m = mgr.clone();
-                std::thread::spawn(move || m.allocate_new_id())
+                std::thread::spawn(move || create_key(&m, "new").id)
             })
             .collect();
 
@@ -562,13 +825,10 @@ mod tests {
         assert!(ids.iter().all(|&id| id > 0), "id 0 保留给主密钥");
     }
 
-    /// 回归测试：从未设置过期限的启用中 key（永不过期，activated_at 为 None），
-    /// 编辑续期为 N 天后应立即激活（expires_at = now + N），而不是误判为待激活被清空
     #[test]
     fn test_update_duration_on_never_expiring_key_activates_immediately() {
         let dir = TempDirGuard::new();
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
-        // create(name, expires_at, spending_limit, limit_unit, duration_days, bound) 全 None = 永不过期
         let key = create_key(&mgr, "k1");
         assert!(key.activated_at.is_none());
         assert!(key.duration_days.is_none());
@@ -588,13 +848,11 @@ mod tests {
         assert!(expires >= expected_lo && expires <= expected_hi);
     }
 
-    /// disabled 的永不过期 key 续期不应立即激活，避免禁用期间计时白跑
     #[test]
     fn test_update_duration_on_disabled_never_expiring_key_stays_pending() {
         let dir = TempDirGuard::new();
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
         let key = create_key(&mgr, "k1");
-        // 先禁用
         let disabled = mgr
             .update(key.id, None, Some(false), None, None, None, None, None)
             .unwrap()
@@ -612,11 +870,9 @@ mod tests {
             "disabled 的 key 不应被立即激活"
         );
         assert!(updated.expires_at.is_none());
-        // 重新启用后仍是待激活态，首次使用时才计时
         assert!(!updated.is_active());
     }
 
-    /// 待激活 key（duration_days 有值但未激活）续期仍应保持待激活语义
     #[test]
     fn test_update_duration_on_pending_key_stays_pending() {
         let dir = TempDirGuard::new();
@@ -636,5 +892,66 @@ mod tests {
         );
         assert!(updated.expires_at.is_none());
         assert_eq!(updated.duration_days, Some(7.0));
+    }
+
+    #[test]
+    fn invalid_stored_duration_is_expired_before_first_use() {
+        let mut key = ApiKey::new(1, "legacy".into(), None, None, "usd".into(), None, None);
+        for days in [
+            0.0,
+            -1.0,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MAX,
+        ] {
+            key.duration_days = Some(days);
+            assert!(key.is_expired(), "{days}");
+        }
+    }
+
+    #[test]
+    fn test_extreme_duration_days_rejected_without_panic() {
+        let dir = TempDirGuard::new();
+        let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
+        assert!(
+            mgr.create("bad1".into(), None, None, None, Some(1e12), None)
+                .is_err()
+        );
+        assert!(
+            mgr.create("bad2".into(), None, None, None, Some(f64::INFINITY), None)
+                .is_err()
+        );
+        assert!(
+            mgr.create("bad3".into(), None, None, None, Some(-1.0), None)
+                .is_err()
+        );
+        assert!(
+            mgr.create("bad4".into(), None, Some(-5.0), None, None, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn test_switch_to_never_expiring_clears_expires_at() {
+        let dir = TempDirGuard::new();
+        let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
+        let key = create_key(&mgr, "k1");
+        let active = mgr
+            .update(key.id, None, None, None, None, None, Some(Some(7.0)), None)
+            .unwrap()
+            .unwrap();
+        assert!(active.expires_at.is_some());
+
+        let never = mgr
+            .update(key.id, None, None, None, None, None, Some(None), None)
+            .unwrap()
+            .unwrap();
+        assert!(never.duration_days.is_none());
+        assert!(never.activated_at.is_none());
+        assert!(
+            never.expires_at.is_none(),
+            "切换永不过期必须同步清除旧 expires_at"
+        );
     }
 }

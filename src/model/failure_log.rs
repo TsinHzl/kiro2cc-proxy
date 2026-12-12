@@ -2,14 +2,16 @@
 //! 账号失败事件日志模块
 //!
 //! 记录每个 credential 收到 401/403 响应的事件详情，持久化到 `failure_log.json`。
+//! 采用按账号分桶 `HashMap<u64, VecDeque<FailureEvent>>`（O(1) 裁剪）与 `spawn_blocking` 原子落盘。
 
+use crate::common::fs::{StoreWriter, atomic_write};
 use chrono::{DateTime, Utc};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use tokio::sync::mpsc;
 
 /// 单条失败事件
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,25 +31,23 @@ const MAX_EVENTS_PER_CREDENTIAL: usize = 500;
 
 /// 失败日志存储
 pub struct FailureLogStore {
-    events: Arc<RwLock<Vec<FailureEvent>>>,
-
-    dirty_tx: Option<mpsc::UnboundedSender<()>>,
+    events: Arc<RwLock<HashMap<u64, VecDeque<FailureEvent>>>>,
+    writer: Option<StoreWriter>,
 }
 
 impl FailureLogStore {
     /// 创建空的 store（用于加载失败时降级）
     pub fn empty<P: AsRef<Path>>(_path: P) -> Self {
         Self {
-            events: Arc::new(RwLock::new(Vec::new())),
-
-            dirty_tx: None,
+            events: Arc::new(RwLock::new(HashMap::new())),
+            writer: None,
         }
     }
 
     /// 从文件加载，文件不存在则创建空列表
     pub fn load<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
         let path = path.as_ref().to_path_buf();
-        let events = if path.exists() {
+        let flat: Vec<FailureEvent> = if path.exists() {
             let content = fs::read_to_string(&path)?;
             if content.trim().is_empty() {
                 Vec::new()
@@ -57,69 +57,42 @@ impl FailureLogStore {
         } else {
             Vec::new()
         };
-        let events = Arc::new(RwLock::new(events));
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let events_clone = events.clone();
-        let path_clone = path.clone();
 
-        tokio::spawn(async move {
-            let mut dirty = false;
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
-            loop {
-                tokio::select! {
-                    res = rx.recv() => {
-                        match res {
-                            Some(_) => dirty = true,
-                            None => {
-                                if dirty
-                                    && let Err(e) = Self::save_internal(&events_clone, &path_clone).await {
-                                        tracing::error!("Graceful shutdown failure log save failed: {}", e);
-                                    }
-                                break;
-                            }
-                        }
-                    }
-                    _ = interval.tick() => {
-                        if dirty {
-                            if let Err(e) = Self::save_internal(&events_clone, &path_clone).await {
-                                tracing::error!("Failed to save failure log: {}", e);
-                            } else {
-                                dirty = false;
-                            }
-                        }
-                    }
-                }
+        let mut by_cred: HashMap<u64, VecDeque<FailureEvent>> = HashMap::new();
+        for ev in flat {
+            let deque = by_cred.entry(ev.credential_id).or_default();
+            deque.push_back(ev);
+            while deque.len() > MAX_EVENTS_PER_CREDENTIAL {
+                deque.pop_front();
             }
-        });
+        }
 
+        let events = Arc::new(RwLock::new(by_cred));
+        let events_to_save = Arc::clone(&events);
+        let writer = StoreWriter::start("failure log", false, move || {
+            let content = {
+                let map = events_to_save.read();
+                let flat: Vec<&FailureEvent> = map.values().flatten().collect();
+                serde_json::to_vec(&flat)?
+            };
+            atomic_write(&path, &content)?;
+            Ok(())
+        });
         Ok(Self {
             events,
-
-            dirty_tx: Some(tx),
+            writer: Some(writer),
         })
     }
 
-    async fn save_internal(
-        events: &Arc<RwLock<Vec<FailureEvent>>>,
-        file_path: &Path,
-    ) -> anyhow::Result<()> {
-        let content = {
-            let e = events.read();
-            serde_json::to_string(&*e)?
-        };
-        let path = file_path.to_path_buf();
-        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&path, content)?;
-            Ok(())
-        })
-        .await??;
-        Ok(())
+    pub async fn flush(&self) -> anyhow::Result<()> {
+        let writer = self
+            .writer
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("failure log persistence unavailable"))?;
+        writer.flush().await
     }
 
-    /// 记录一次失败事件
+    /// 记录一次失败事件（O(1) 分桶追加与裁剪）
     pub fn record(
         &self,
         credential_id: u64,
@@ -148,30 +121,16 @@ impl FailureLogStore {
         };
 
         {
-            let mut events = self.events.write();
-            events.push(event);
-
-            // 按 credential_id 裁剪
-            let count = events
-                .iter()
-                .filter(|e| e.credential_id == credential_id)
-                .count();
-            if count > MAX_EVENTS_PER_CREDENTIAL {
-                let excess = count - MAX_EVENTS_PER_CREDENTIAL;
-                let mut removed = 0;
-                events.retain(|e| {
-                    if removed < excess && e.credential_id == credential_id {
-                        removed += 1;
-                        false
-                    } else {
-                        true
-                    }
-                });
+            let mut map = self.events.write();
+            let deque = map.entry(credential_id).or_default();
+            deque.push_back(event);
+            while deque.len() > MAX_EVENTS_PER_CREDENTIAL {
+                deque.pop_front();
             }
         }
 
-        if let Some(tx) = &self.dirty_tx {
-            let _ = tx.send(());
+        if let Some(writer) = &self.writer {
+            writer.mark_dirty();
         }
     }
 
@@ -188,12 +147,10 @@ impl FailureLogStore {
         }
 
         let owned: Vec<FailureEvent> = {
-            let events = self.events.read();
-            events
-                .iter()
-                .filter(|e| e.credential_id == credential_id)
-                .cloned()
-                .collect()
+            let map = self.events.read();
+            map.get(&credential_id)
+                .map(|d| d.iter().cloned().collect())
+                .unwrap_or_default()
         };
 
         let total = owned.len();

@@ -93,11 +93,12 @@ impl ThrottleLogStore {
     }
 
     pub async fn flush(&self) -> anyhow::Result<()> {
-        let writer = self
-            .writer
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("throttle log persistence unavailable"))?;
-        writer.flush().await
+        // `empty()` 降级实例没有 writer（加载失败后仅内存运行），无可刷盘内容，视为成功，
+        // 否则每次正常停机都会被判定为持久化失败并以退出码 1 结束。
+        match self.writer.as_ref() {
+            Some(writer) => writer.flush().await,
+            None => Ok(()),
+        }
     }
 
     /// 记录一次限流事件（O(1) 分桶追加与裁剪）

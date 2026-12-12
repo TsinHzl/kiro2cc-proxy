@@ -49,12 +49,23 @@ fn extract_pdf_text_from_bytes(bytes: &[u8]) -> Option<String> {
                 depth += 1;
             }
             b">>" => depth = depth.saturating_sub(1),
-            b"/Filter" if depth == 1 => skip_stream = true,
             b"/Image" if depth == 1 && previous == b"/Subtype" => skip_stream = true,
+            // `/Filter null` 等价于未设置过滤器，流内容仍是未压缩文本
+            value if depth == 1 && previous == b"/Filter" => {
+                skip_stream |= value != b"null";
+            }
             value if depth == 1 && previous == b"/Length" => {
-                length = std::str::from_utf8(value)
-                    .ok()
-                    .and_then(|s| s.parse::<usize>().ok());
+                // `/Length 7 0 R` 的 7 是对象编号而非字节数，按间接长度处理
+                let mut peek = i;
+                let indirect = matches!(next_pdf_token(bytes, &mut peek), Some(PdfToken::Word(w)) if w.iter().all(u8::is_ascii_digit))
+                    && matches!(next_pdf_token(bytes, &mut peek), Some(PdfToken::Word(b"R")));
+                length = if indirect {
+                    None
+                } else {
+                    std::str::from_utf8(value)
+                        .ok()
+                        .and_then(|s| s.parse::<usize>().ok())
+                };
             }
             b"endobj" => {
                 length = None;
@@ -71,7 +82,7 @@ fn extract_pdf_text_from_bytes(bytes: &[u8]) -> Option<String> {
                     .or_else(|| data.strip_prefix(b"\n"))
                     .or_else(|| data.strip_prefix(b"\r"))
                     .unwrap_or(data);
-                let Some(end) = stream_end(data, length) else {
+                let Some(end) = stream_end(data, length, skip_stream) else {
                     break;
                 };
                 if !skip_stream {
@@ -94,8 +105,10 @@ fn extract_pdf_text_from_bytes(bytes: &[u8]) -> Option<String> {
 }
 
 // A direct /Length takes precedence over marker-like pixel or string data.
-// Indirect lengths need a delimiter-bounded endstream fallback.
-fn stream_end(data: &[u8], length: Option<usize>) -> Option<usize> {
+// Indirect lengths need an endstream fallback: text streams are tokenized so that an
+// `endstream` inside a literal string is not taken as the terminator, while skipped
+// (binary/filtered) streams use a delimiter-bounded byte search.
+fn stream_end(data: &[u8], length: Option<usize>, skipped: bool) -> Option<usize> {
     const END: &[u8] = b"endstream";
     if let Some(length) = length
         && let Some(tail) = data.get(length..)
@@ -112,7 +125,24 @@ fn stream_end(data: &[u8], length: Option<usize>) -> Option<usize> {
             return Some(data.len() - suffix.len());
         }
     }
+    if !skipped && let Some(end) = find_text_stream_end(data) {
+        return Some(end);
+    }
     find_delimited_end(data, END)
+}
+
+/// 按 PDF 词法扫描未压缩文本流，跳过字面量字符串、注释与内联图像，返回 `endstream` 的偏移。
+fn find_text_stream_end(data: &[u8]) -> Option<usize> {
+    const END: &[u8] = b"endstream";
+    let mut cursor = 0;
+    while let Some(token) = next_pdf_token(data, &mut cursor) {
+        match token.word() {
+            END => return Some(cursor - END.len()),
+            b"BI" => skip_inline_image(data, &mut cursor),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn find_delimited_end(data: &[u8], marker: &[u8]) -> Option<usize> {

@@ -27,3 +27,39 @@ fn test_extract_pdf_text_non_ascii_no_panic() {
     // 不校验具体返回值，只要求不 panic
     let _ = extract_pdf_text_from_base64(&data);
 }
+
+fn pdf_text(pdf: &str) -> Option<String> {
+    use base64::Engine as _;
+    extract_pdf_text_from_base64(&base64::engine::general_purpose::STANDARD.encode(pdf))
+}
+
+#[test]
+fn test_extract_pdf_text_filter_null_is_uncompressed() {
+    // `/Filter null` 等价于未设置过滤器，正文应可提取
+    let pdf = "%PDF-1.4\n1 0 obj\n<< /Length 13 /Filter null >>\nstream\nBT (OK) Tj ET\nendstream\nendobj\n%%EOF";
+    assert_eq!(pdf_text(pdf), Some("OK".to_string()));
+}
+
+#[test]
+fn test_extract_pdf_text_real_filter_is_still_skipped() {
+    let pdf = "%PDF-1.4\n1 0 obj\n<< /Length 13 /Filter /FlateDecode >>\nstream\nBT (OK) Tj ET\nendstream\nendobj\n%%EOF";
+    assert_eq!(pdf_text(pdf), None);
+    let pdf = "%PDF-1.4\n1 0 obj\n<< /Length 13 /Filter [/FlateDecode] >>\nstream\nBT (OK) Tj ET\nendstream\nendobj\n%%EOF";
+    assert_eq!(pdf_text(pdf), None);
+}
+
+#[test]
+fn test_extract_pdf_text_indirect_length_ignores_endstream_in_literal() {
+    // 间接长度的对象编号不能当作字节数，字面量内的 endstream 不是流终止符
+    let pdf = "%PDF-1.4\n1 0 obj\n<< /Length 7 0 R >>\nstream\nBT /F1 12 Tf (before endstream after) Tj ET\nendstream\nendobj\n7 0 obj\n44\nendobj\n%%EOF";
+    assert_eq!(pdf_text(pdf), Some("before endstream after".to_string()));
+
+    let pdf = "%PDF-1.4\n1 0 obj\n<< /Length 2 0 R >>\nstream\nBT (before\nendstream\nafter) Tj ET\nendstream\nendobj\n2 0 obj\n40\nendobj\n%%EOF";
+    assert_eq!(pdf_text(pdf), Some("before\nendstream\nafter".to_string()));
+}
+
+#[test]
+fn test_extract_pdf_text_indirect_length_multiple_streams() {
+    let pdf = "%PDF-1.4\n1 0 obj\n<< /Length 5 0 R >>\nstream\nBT (one) Tj ET\nendstream\nendobj\n2 0 obj\n<< /Length 6 0 R >>\nstream\nBT (two) Tj ET\nendstream\nendobj\n%%EOF";
+    assert_eq!(pdf_text(pdf), Some("one\ntwo".to_string()));
+}

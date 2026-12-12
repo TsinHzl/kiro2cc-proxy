@@ -76,7 +76,7 @@ impl RefResolver<'_> {
             self.resolve(child, depth + 1);
         }
 
-        let Some(reference) = obj.get("$ref").and_then(Value::as_str) else {
+        let Some(reference) = obj.get("$ref").and_then(Value::as_str).map(str::to_owned) else {
             return;
         };
         let target = reference
@@ -107,6 +107,12 @@ impl RefResolver<'_> {
                 }
             }
         }
+        // 目标缺失、成本预算耗尽、循环或深度超限时落到这里，约束会被宽松 object 取代，留日志便于排查
+        tracing::debug!(
+            reference = %reference,
+            remaining_budget = self.remaining,
+            "$ref 无法展开（目标缺失/预算耗尽/循环/过深），降级为宽松 object"
+        );
         obj.entry("type").or_insert_with(|| json!("object"));
         obj.entry("additionalProperties")
             .or_insert(Value::Bool(true));

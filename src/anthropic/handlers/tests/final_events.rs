@@ -99,11 +99,7 @@ mod tests {
                 ErrorFrame | ExceptionFrame => {
                     let (kind, header, code) = match tail {
                         ErrorFrame => ("error", ":error-code", "InternalFailure"),
-                        _ => (
-                            "exception",
-                            ":exception-type",
-                            "ContentLengthExceededException",
-                        ),
+                        _ => ("exception", ":exception-type", "InternalServerException"),
                     };
                     // Late frames in the same HTTP chunk cannot resume the response.
                     let mut bytes =

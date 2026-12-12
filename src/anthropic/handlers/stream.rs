@@ -469,7 +469,7 @@ pub(super) fn create_sse_stream(
                                 match result {
                                     Ok(frame) => match Event::from_frame(frame) {
                                         Ok(event) => {
-                                            if matches!(event, Event::Error { .. } | Event::Exception { .. }) {
+                                            if event.failure_message().is_some() {
                                                 events.extend(ctx.process_kiro_event(&event));
                                                 finished = true;
                                                 break;

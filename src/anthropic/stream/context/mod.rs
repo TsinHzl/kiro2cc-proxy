@@ -553,6 +553,11 @@ impl StreamContext {
                 Vec::new()
             }
 
+            // 输出触达长度上限：不是失败，按 max_tokens 正常收尾（failure_message 已放行）
+            event if event.is_length_limit() => {
+                self.state_manager.set_stop_reason("max_tokens");
+                Vec::new()
+            }
             Event::CodeReference(code_ref) => {
                 for r in &code_ref.references {
                     tracing::debug!(

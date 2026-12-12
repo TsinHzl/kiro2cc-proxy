@@ -665,6 +665,30 @@ mod tests {
     }
 
     #[test]
+    fn test_content_length_exception_sets_max_tokens_without_error() {
+        // 上游输出触达长度上限：正常收尾为 max_tokens，不下发 error 事件
+        let mut ctx = StreamContext::new_with_thinking("test-model", 1, false);
+        let _initial_events = ctx.generate_initial_events();
+
+        let mut all_events = Vec::new();
+        all_events.extend(ctx.process_assistant_response("Hello"));
+        all_events.extend(
+            ctx.process_kiro_event(&crate::kiro::model::events::Event::Exception {
+                exception_type: "ContentLengthExceededException".to_string(),
+                message: "too long".to_string(),
+            }),
+        );
+        all_events.extend(ctx.generate_final_events());
+
+        assert!(all_events.iter().all(|e| e.event != "error"));
+        let message_delta = all_events
+            .iter()
+            .find(|e| e.event == "message_delta")
+            .expect("should have message_delta event");
+        assert_eq!(message_delta.data["delta"]["stop_reason"], "max_tokens");
+    }
+
+    #[test]
     fn test_thinking_with_tool_use_keeps_tool_use_stop_reason() {
         // thinking + tool_use 的情况，stop_reason 应为 tool_use
         let mut ctx = StreamContext::new_with_thinking("test-model", 1, true);

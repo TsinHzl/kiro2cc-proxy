@@ -529,6 +529,10 @@ pub(crate) async fn handle_non_stream_request(
                         metering_cache_creation_tokens = metering.cache_creation_input_tokens;
                         round_metering_usage = Some(metering.usage);
                     }
+                    // 输出触达上游长度上限：不是失败，按 max_tokens 收尾（failure_message 已放行）
+                    event if event.is_length_limit() => {
+                        stop_reason = "max_tokens".to_string();
+                    }
                     _ => {}
                 }
             },
@@ -892,10 +896,10 @@ mod native_tests {
                 &build_typed_event_stream_frame(
                     "exception",
                     ":exception-type",
-                    "ContentLengthExceededException",
+                    "InternalServerException",
                     b"failure",
                 ),
-                "ContentLengthExceededException",
+                "InternalServerException",
             ),
         ] {
             let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
@@ -942,6 +946,30 @@ mod native_tests {
             );
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn nonstream_round_treats_content_length_exception_as_max_tokens() {
+        use crate::perf_bench::{build_event_stream_frame, build_typed_event_stream_frame};
+
+        let mut body = build_event_stream_frame("assistantResponseEvent", br#"{"content":"OK"}"#);
+        body.extend(build_typed_event_stream_frame(
+            "exception",
+            ":exception-type",
+            "ContentLengthExceededException",
+            b"too long",
+        ));
+        let mut text = String::new();
+        let mut length_limited = false;
+        collect_non_stream_round(EventStreamDecoder::new(), &body, None, |event, _| {
+            if let Event::AssistantResponse(reply) = event {
+                text.push_str(&reply.content);
+            }
+            length_limited |= event.is_length_limit();
+        })
+        .expect("输出长度上限不应作为失败返回");
+        assert_eq!(text, "OK");
+        assert!(length_limited);
     }
 
     #[test]

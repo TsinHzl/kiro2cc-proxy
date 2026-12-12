@@ -2387,8 +2387,9 @@ async fn equal_timestamp_date_limits_keep_earliest_insertions() {
 #[tokio::test]
 async fn stores_report_write_errors_and_retry_latest_data() {
     use crate::model::{failure_log::FailureLogStore, throttle_log::ThrottleLogStore};
-    assert!(ThrottleLogStore::empty("unused").flush().await.is_err());
-    assert!(FailureLogStore::empty("unused").flush().await.is_err());
+    // 加载失败后的降级实例没有 writer，无可刷盘内容，停机 flush 视为成功
+    assert!(ThrottleLogStore::empty("unused").flush().await.is_ok());
+    assert!(FailureLogStore::empty("unused").flush().await.is_ok());
     let path = temp_usage_path("flush_error");
     let throttle_path = path.with_file_name("throttle.json");
     let failure_path = path.with_file_name("failure.json");

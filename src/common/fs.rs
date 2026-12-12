@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! 文件写入工具：ensure_parent_dir、write_in_place 原地写入、atomic_write 临时文件+rename 原子替换，并识别跨设备替换受限错误。
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -103,12 +102,11 @@ pub(crate) fn ensure_parent_dir(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 构造唯一临时文件路径：保留完整原文件名（不吞扩展名），附加 `.tmp.<pid>.<seq>`
+/// 构造唯一临时文件路径：与目标同目录（保证 rename 原子），文件名固定为
+/// `.k2cc.tmp.<pid>.<seq>`，长度不依赖目标文件名，避免目标名接近 NAME_MAX 时无法创建临时文件
 fn unique_tmp_path(path: &Path) -> PathBuf {
     let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut os = OsString::from(path.as_os_str());
-    os.push(format!(".tmp.{}.{seq}", std::process::id()));
-    PathBuf::from(os)
+    path.with_file_name(format!(".k2cc.tmp.{}.{seq}", std::process::id()))
 }
 
 /// 临时文件自动清理守卫：rename 之前若写盘/fsync 失败，Drop 时自动删除残留临时文件
@@ -235,11 +233,14 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     cleanup.disarm();
 
-    // fsync 父目录，确保 rename 元数据落盘（容器持久化卷必须）
+    // fsync 父目录，确保 rename 元数据落盘（容器持久化卷必须）。
+    // rename 已生效，目标文件内容即新状态；此处失败只意味着持久性未确认。
+    // 若返回 Err，写前发布的调用方（如 ApiKeyManager）会放弃发布内存状态，造成
+    // 「磁盘已是新值、内存仍是旧值」的不一致，因此仅记录错误，仍视为写入成功。
     #[cfg(unix)]
-    sync_parent_dir(path).inspect_err(|error| {
+    if let Err(error) = sync_parent_dir(path) {
         tracing::error!(path = %path.display(), %error, "文件已替换，父目录同步失败，持久性未确认");
-    })?;
+    }
     Ok(())
 }
 
@@ -373,14 +374,33 @@ mod tests {
     }
 
     #[test]
-    fn unique_tmp_path_preserves_extension_and_never_collides() {
+    fn unique_tmp_path_stays_in_same_dir_and_never_collides() {
         let a = unique_tmp_path(Path::new("/tmp/foo.json"));
         let b = unique_tmp_path(Path::new("/tmp/foo.json"));
         let c = unique_tmp_path(Path::new("/tmp/foo.bak"));
         assert_ne!(a, b);
         assert_ne!(a, c);
-        assert!(a.to_string_lossy().starts_with("/tmp/foo.json.tmp."));
-        assert!(c.to_string_lossy().starts_with("/tmp/foo.bak.tmp."));
+        assert_eq!(a.parent(), Some(Path::new("/tmp")));
+        assert!(
+            a.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(".k2cc.tmp.")
+        );
+        // 相对路径（无父目录）同样可用
+        assert!(unique_tmp_path(Path::new("config.json")).parent() == Some(Path::new("")));
+    }
+
+    #[test]
+    fn atomic_write_supports_max_length_file_name() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        // 246 字节文件名：旧实现追加 `.tmp.<pid>.<seq>` 后超过 NAME_MAX(255)
+        let target = dir.join(format!("{}.json", "a".repeat(241)));
+        atomic_write(&target, b"one").unwrap();
+        atomic_write(&target, b"two").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"two");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]

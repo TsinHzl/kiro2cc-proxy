@@ -303,13 +303,11 @@ impl ManagerState {
             }
             self.stats_flushed_generation
                 .store(sampled_gen, Ordering::Release);
-            // A simultaneous update may have skipped its own flush after this writer reserved
-            // the debounce slot. Leave it eligible for the next report and for Drop.
-            *last = if self.stats_pending() {
-                None
-            } else {
-                Some(Instant::now())
-            };
+            // 成功落盘后无条件重置防抖起点。写盘期间并发到达的更新已被预占的槽位拦下，
+            // 其代次仍处于 pending，由 `run_stats_timer` 在防抖期满后补写（停机时由
+            // `save_stats` 兜底）。若此处清空 `last`，持续并发下每次落盘期间都会有新更新到达，
+            // 下一个请求将立即再次全量 fsync，30 秒防抖形同虚设。
+            *last = Some(Instant::now());
             Ok(true)
         })
     }
@@ -464,6 +462,11 @@ mod tests {
         manager.report_success(1);
         assert_eq!(saved_count(&dir), 1);
         assert!(manager.stats_pending());
+        // 防抖起点保留：期间的后续请求不会再次立即落盘
+        manager.report_success(1);
+        assert_eq!(saved_count(&dir), 1, "防抖期内不应重复写盘");
+        // 模拟防抖期满，由定时器补写未落盘的更新
+        *manager.last_stats_save_at.lock() = Instant::now().checked_sub(STATS_SAVE_DEBOUNCE);
         let (stop, shutdown) = tokio::sync::watch::channel(false);
         let timer = tokio::spawn({
             let manager = manager.clone();
@@ -482,7 +485,7 @@ mod tests {
         .unwrap();
         stop.send(true).unwrap();
         timer.await.unwrap();
-        assert_eq!(saved_count(&dir), 2);
+        assert_eq!(saved_count(&dir), 3);
         drop(manager);
         std::fs::remove_dir_all(dir).unwrap();
     }

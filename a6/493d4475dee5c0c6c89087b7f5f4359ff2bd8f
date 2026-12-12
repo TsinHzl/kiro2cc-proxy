@@ -1,0 +1,93 @@
+src/main.rs
+  4afda20c888929dc 375,377-384,439
+src/anthropic/converter/history.rs
+  4afda20c888929dc 133,154-158,163-167,216,221-223,236-240,261-263
+src/anthropic/converter/mod.rs
+  4afda20c888929dc 105
+src/anthropic/handlers/tests/error.rs
+  4afda20c888929dc 67-131
+src/anthropic/handlers/helpers.rs
+  4afda20c888929dc 249-286,291,293-295,312,392-394
+src/kiro/provider/retry.rs
+  4afda20c888929dc 301-308,311,345,356,389,411-412,466
+web-ui/admin-ui/src/i18n/locales/zh.json
+  4afda20c888929dc 922-944
+src/model/system_prompts/tests.rs
+  4afda20c888929dc 1-135
+src/openai/handlers.rs
+  4afda20c888929dc 60-72,86,105,137,165,451-480
+web-ui/admin-ui/src/components/system-prompts-page.tsx
+  4afda20c888929dc 1-134
+src/anthropic/handlers/post_messages_cc/mod.rs
+  4afda20c888929dc 79-81,139,221
+src/admin/router.rs
+  4afda20c888929dc 186-188,239-284
+src/model/system_prompts.rs
+  4afda20c888929dc 1-202
+web-ui/admin-ui/src/components/dashboard/use-balance-fetcher.ts
+  4afda20c888929dc 8
+src/model/mod.rs
+  4afda20c888929dc 11
+src/admin/mod.rs
+  4afda20c888929dc 35
+web-ui/admin-ui/src/components/dashboard.tsx
+  4afda20c888929dc 28,57,801,860-861,864
+src/anthropic/handlers/post_messages.rs
+  4afda20c888929dc 5,82-86,141,231-235
+web-ui/admin-ui/src/components/settings-panel.tsx
+  4afda20c888929dc 6,178,184,350-355
+web-ui/admin-ui/src/i18n/locales/en.json
+  4afda20c888929dc 924-946
+README.md
+  4afda20c888929dc 1087,1095
+docs/使用指南.md
+  4afda20c888929dc 193-202
+.dockerignore
+  4afda20c888929dc 50
+src/admin/system_prompts.rs
+  4afda20c888929dc 1-60
+src/anthropic/stream/tests/context.rs
+  4afda20c888929dc 421
+src/anthropic/middleware.rs
+  4afda20c888929dc 52,77,211-218,223-227
+src/admin/middleware.rs
+  4afda20c888929dc 40,75
+src/cache/breakpoint.rs
+  4afda20c888929dc 410,414,432,434-440,768-799
+src/anthropic/converter/convert.rs
+  4afda20c888929dc 6,33-72,84-90,125-130,132-133,248
+.gitignore
+  4afda20c888929dc 44
+src/anthropic/handlers/tests/final_events.rs
+  4afda20c888929dc 71
+openspec/specs/system-prompt-presets/spec.md
+  4afda20c888929dc 1-58
+README.en.md
+  4afda20c888929dc 1052,1060
+web-ui/admin-ui/src/api/credentials.ts
+  4afda20c888929dc 279-300
+src/anthropic/converter/tests/history_cache.rs
+  4afda20c888929dc 11-44
+src/common/fs.rs
+  4afda20c888929dc 207-214,232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a6493d4475dee5c0c6c89087b7f5f4359ff2bd8f",
+  "prompts": {
+    "4afda20c888929dc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10a9a9b3-6532-4ed7-82ee-0ab73474b2c0",
+        "model": "<synthetic>"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1386,
+      "total_deletions": 178,
+      "accepted_lines": 1258,
+      "overriden_lines": 0
+    }
+  }
+}

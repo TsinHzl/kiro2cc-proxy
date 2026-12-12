@@ -30,6 +30,7 @@ test('Claude Code 终端片段按平台使用对应语法，并归一末尾斜�
 
 test('Claude Code settings.json 可解析，且密钥特殊字符不破坏 JSON', () => {
   const settings = JSON.parse(buildClaudeCodeSettings(BASE, KEY))
+  assert.ok(!('$schema' in settings))
   assert.equal(settings.env.ANTHROPIC_BASE_URL, 'https://example.com')
   assert.equal(settings.env.ANTHROPIC_AUTH_TOKEN, KEY)
   assert.equal(settings.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1')

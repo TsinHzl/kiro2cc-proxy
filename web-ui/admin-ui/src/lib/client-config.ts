@@ -42,7 +42,6 @@ export function buildClaudeCodeShell(baseUrl: string, apiKey: string, platform: 
 export function buildClaudeCodeSettings(baseUrl: string, apiKey: string): string {
   return JSON.stringify(
     {
-      $schema: 'https://json.schemastore.org/claude-code-settings.json',
       env: {
         ANTHROPIC_BASE_URL: normalizeBaseUrl(baseUrl),
         ANTHROPIC_AUTH_TOKEN: apiKey,

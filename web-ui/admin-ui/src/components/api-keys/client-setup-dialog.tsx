@@ -3,12 +3,10 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, Info, KeySquare } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -151,12 +149,6 @@ export function ClientSetupDialog({ apiKey, onClose }: { apiKey: ApiKeyItem | nu
             </>
           )}
         </div>
-
-        <DialogFooter className="shrink-0 border-t-[0.5px] border-hairline px-5 py-3 sm:px-6">
-          <Button variant="outline" onClick={onClose}>
-            {t('common.close')}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

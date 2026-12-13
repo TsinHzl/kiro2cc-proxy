@@ -204,6 +204,15 @@ fn create_temp(
 
 /// 原子写文件，保留目标的符号链接及文件权限。挂载点无法替换时降级为原地写入。
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    atomic_write_impl(path, bytes, true)
+}
+
+/// 缓存更新不能截断旧文件；无法原子替换时保留旧版本。
+pub(crate) fn atomic_replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    atomic_write_impl(path, bytes, false)
+}
+
+fn atomic_write_impl(path: &Path, bytes: &[u8], allow_in_place: bool) -> std::io::Result<()> {
     use std::io::Write;
     let (target, _metadata) = write_target(path)?;
     let path = target.as_ref();
@@ -221,7 +230,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     // 原子替换目标文件
     if let Err(e) = std::fs::rename(&tmp, path) {
         drop(cleanup); // 立即清理残留临时文件
-        if is_replace_blocked(&e) {
+        if allow_in_place && is_replace_blocked(&e) {
             tracing::warn!(
                 "rename 覆盖 {} 失败（{}），降级为原地写入",
                 path.display(),

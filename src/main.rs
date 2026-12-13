@@ -284,7 +284,7 @@ async fn main() {
         api_url: config.count_tokens_api_url.clone(),
         api_key: config.count_tokens_api_key.clone(),
         auth_type: config.count_tokens_auth_type.clone(),
-        proxy: proxy_config,
+        proxy: proxy_config.clone(),
         tls_backend: config.tls_backend,
     });
 
@@ -386,17 +386,14 @@ async fn main() {
     );
 
     // 构建 Admin API 路由（如果配置了非空的 admin_psw）
+    let mut geo_update = None;
     let app = if let Some(admin_key) = &config.admin_psw {
         if admin_key.trim().is_empty() {
             tracing::warn!("admin_psw 配置为空，Admin API 未启用");
             anthropic_app
         } else {
-            let geo_resolver = Arc::new(
-                model::geo::GeoResolver::new(throttle_data_dir).unwrap_or_else(|e| {
-                    tracing::error!("初始化 IP 归属地解析器失败: {}", e);
-                    std::process::exit(1);
-                }),
-            );
+            let geo_resolver = Arc::new(model::geo::GeoStore::load(throttle_data_dir).await);
+            geo_update = Some(geo_resolver.clone());
 
             let admin_service = admin::AdminService::new(token_manager.clone())
                 .with_throttle_log_store(throttle_log_store.clone());
@@ -437,7 +434,7 @@ async fn main() {
             let user_state = user::UserState {
                 api_key_manager: api_key_manager.clone().unwrap(),
                 usage_tracker: usage_tracker.clone().unwrap(),
-                geo_resolver: geo_resolver.clone(),
+                geo_resolver,
             };
             let user_app = user::create_user_router(user_state);
 
@@ -491,6 +488,15 @@ async fn main() {
         );
         std::process::exit(1);
     });
+    if let Some(store) = geo_update {
+        let mut shutdown = shutdown_rx;
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = shutdown.changed() => {}
+                _ = store.refresh(proxy_config.as_ref(), config.tls_backend) => {}
+            }
+        });
+    }
     http_server::serve(listener, app, shutdown_tx, shutdown_signal()).await;
     let mut success = true;
     // An IdC add may need profile discovery after the rotation, before committing.

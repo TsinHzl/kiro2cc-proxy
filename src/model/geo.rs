@@ -1,13 +1,23 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-//! IP 归属地离线解析。优先使用本地 XDB，默认直接查询内嵌静态切片。
+//! 启动后更新 IPv4 XDB，日志 IP 始终在本地解析。
 
+use crate::http_client::{ProxyConfig, build_client};
+use crate::model::config::TlsBackend;
+use anyhow::ensure;
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
-use std::io;
+use std::collections::HashMap;
+use std::io::{self, Read};
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// 内嵌的官方 `ip2region_v4.xdb` 数据文件（Apache-2.0，来自 lionsoul2014/ip2region）
+// 官方 IPv4 数据（lionsoul2014/ip2region，Apache-2.0），仓库样本仅供离线测试。
+const XDB_URL: &str =
+    "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb";
+const XDB_FILE: &str = "ip2region_v4.xdb";
+const XDB_MAX_LEN: usize = 32 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_SECS: u64 = 120;
+#[cfg(test)]
 static XDB_BYTES: &[u8] = include_bytes!("../../assets/ip2region_v4.xdb");
 
 const XDB_HEADER_LEN: usize = 256;
@@ -27,22 +37,182 @@ pub struct GeoInfo {
     pub city: String,
 }
 
-/// 没有本地数据库时借用内嵌数据，部署方可用文件覆盖。
+struct GeoState {
+    db: Option<GeoResolver>,
+    updating: bool,
+}
+
+pub struct GeoStore {
+    path: PathBuf,
+    state: RwLock<GeoState>,
+}
+
+impl GeoStore {
+    pub async fn load(data_dir: &Path) -> Self {
+        let dir = data_dir.to_owned();
+        let db = match tokio::task::spawn_blocking(move || GeoResolver::new(&dir)).await {
+            Ok(Ok(db)) => Some(db),
+            Ok(Err(e)) if e.kind() == io::ErrorKind::NotFound => None,
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "本地 IP 归属地库不可用，等待下载");
+                None
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "读取 IP 归属地库的任务失败，等待下载");
+                None
+            }
+        };
+        Self {
+            path: data_dir.join(XDB_FILE),
+            state: RwLock::new(GeoState { db, updating: true }),
+        }
+    }
+
+    pub async fn refresh(&self, proxy: Option<&ProxyConfig>, tls: TlsBackend) {
+        let result = match build_client(proxy, DOWNLOAD_TIMEOUT_SECS, tls) {
+            Ok(client) => self.download(&client, XDB_URL).await,
+            Err(e) => Err(e),
+        };
+        self.finish(result);
+    }
+
+    async fn download(&self, client: &reqwest::Client, url: &str) -> anyhow::Result<GeoResolver> {
+        let mut response = client
+            .get(url)
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        ensure!(response.url().as_str() == url, "归属地库下载发生重定向");
+        ensure!(response.status() == 200, "下载状态 {}", response.status());
+        if let Some(len) = response.content_length() {
+            ensure!(len <= XDB_MAX_LEN as u64, "归属地库超过大小限制");
+        }
+        let mut data = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(reqwest::Error::without_url)?
+        {
+            ensure!(
+                chunk.len() <= XDB_MAX_LEN - data.len(),
+                "归属地库超过大小限制"
+            );
+            data.extend_from_slice(&chunk);
+        }
+        let path = self.path.clone();
+        tokio::task::spawn_blocking(move || {
+            let db = GeoResolver::from_bytes(data)?;
+            if let Err(e) = crate::common::fs::atomic_replace(&path, &db.data) {
+                tracing::warn!(error = %e, "IP 归属地库保存失败，新库仅在本次运行生效");
+            }
+            Ok(db)
+        })
+        .await?
+    }
+
+    fn finish(&self, result: anyhow::Result<GeoResolver>) {
+        let mut state = self.state.write();
+        state.updating = false;
+        match result {
+            Ok(db) => {
+                state.db = Some(db);
+                tracing::info!("IP 归属地库已更新");
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, has_local = state.db.is_some(), "IP 归属地库更新失败");
+            }
+        }
+    }
+
+    pub fn query(&self, ips: Vec<&str>) -> (HashMap<String, Option<GeoInfo>>, bool) {
+        // 整个批次与更新标记必须来自同一快照，否则旧结果可能被当作最终结果。
+        let state = self.state.read();
+        let result = ips
+            .into_iter()
+            .map(|ip| {
+                let geo = state.db.as_ref().and_then(|db| db.resolve(ip));
+                (ip.to_string(), geo)
+            })
+            .collect();
+        (result, state.updating)
+    }
+}
+
+fn le32(bytes: &[u8]) -> usize {
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize
+}
+
+// v3 IPv4：头部记录末段起点，桶记录右开边界，每个桶恰好覆盖一个 /16。
+fn valid_xdb(data: &[u8]) -> bool {
+    if !(XDB_MIN_LEN..=XDB_MAX_LEN).contains(&data.len())
+        || data[..4] != [3, 0, 1, 0]
+        || data[16..20] != [4, 0, 4, 0]
+        || le32(&data[12..]) != data.len() - XDB_SEGMENT_INDEX_SIZE
+    {
+        return false;
+    }
+    let first = le32(&data[8..]);
+    if !(XDB_MIN_LEN..data.len()).contains(&first) {
+        return false;
+    }
+    let mut pos = first;
+    let index = data[XDB_HEADER_LEN..XDB_MIN_LEN].chunks_exact(XDB_VECTOR_INDEX_ENTRY_SIZE);
+    for (bucket, entry) in index.enumerate() {
+        let end = le32(&entry[4..]);
+        if le32(entry) != pos
+            || end <= pos
+            || end > data.len()
+            || !(end - pos).is_multiple_of(XDB_SEGMENT_INDEX_SIZE)
+        {
+            return false;
+        }
+        let mut ip = (bucket as u64) << 16;
+        for seg in data[pos..end].chunks_exact(XDB_SEGMENT_INDEX_SIZE) {
+            let last = le32(&seg[4..]) as u64;
+            let len = u16::from_le_bytes([seg[8], seg[9]]) as usize;
+            let ptr = le32(&seg[10..]);
+            if le32(seg) as u64 != ip
+                || last < ip
+                || ptr < XDB_MIN_LEN
+                || ptr >= first
+                || len == 0
+                || len > first - ptr
+                || std::str::from_utf8(&data[ptr..ptr + len]).is_err()
+            {
+                return false;
+            }
+            ip = last + 1;
+        }
+        if ip != (bucket as u64 + 1) << 16 {
+            return false;
+        }
+        pos = end;
+    }
+    pos == data.len()
+}
+
 pub struct GeoResolver {
-    data: Cow<'static, [u8]>,
+    data: Vec<u8>,
 }
 
 impl GeoResolver {
     pub fn new(data_dir: &Path) -> io::Result<Self> {
-        let data = match std::fs::read(data_dir.join("ip2region_v4.xdb")) {
-            Ok(bytes) => Cow::Owned(bytes),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Cow::Borrowed(XDB_BYTES),
-            Err(e) => return Err(e),
-        };
-        if data.len() < XDB_MIN_LEN {
+        let path = data_dir.join(XDB_FILE);
+        if !std::fs::metadata(&path)?.is_file() {
+            return Err(io::Error::other("归属地库不是普通文件"));
+        }
+        let mut data = Vec::new();
+        std::fs::File::open(path)?
+            .take(XDB_MAX_LEN as u64 + 1)
+            .read_to_end(&mut data)?;
+        Self::from_bytes(data)
+    }
+
+    fn from_bytes(data: Vec<u8>) -> io::Result<Self> {
+        if !valid_xdb(&data) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "XDB vector index is truncated",
+                "无效或不兼容的 IPv4 XDB",
             ));
         }
         Ok(Self { data })
@@ -57,7 +227,7 @@ impl GeoResolver {
         let v_idx =
             XDB_HEADER_LEN + (il0 * XDB_VECTOR_INDEX_COLS + il1) * XDB_VECTOR_INDEX_ENTRY_SIZE;
 
-        let data = self.data.as_ref();
+        let data = self.data.as_slice();
         let s_ptr = u32::from_le_bytes(data.get(v_idx..v_idx + 4)?.try_into().ok()?) as usize;
         let e_ptr = u32::from_le_bytes(data.get(v_idx + 4..v_idx + 8)?.try_into().ok()?) as usize;
         if s_ptr < XDB_MIN_LEN
@@ -179,7 +349,7 @@ mod tests {
 
     fn resolver() -> GeoResolver {
         GeoResolver {
-            data: Cow::Borrowed(XDB_BYTES),
+            data: XDB_BYTES.to_vec(),
         }
     }
 
@@ -215,30 +385,113 @@ mod tests {
     }
 
     #[test]
-    fn missing_database_is_borrowed_and_local_database_takes_priority() {
+    fn missing_database_has_no_embedded_fallback() {
+        let dir = std::env::temp_dir().join(format!("kiro-geo-{}", uuid::Uuid::new_v4()));
+        assert!(GeoResolver::new(&dir).is_err());
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn rejects_corrupt_database_even_when_length_is_valid() {
         let dir = std::env::temp_dir().join(format!("kiro-geo-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("ip2region_v4.xdb");
-        let embedded = GeoResolver::new(&dir).unwrap();
-        assert!(matches!(embedded.data, Cow::Borrowed(_)));
-        assert!(!path.exists());
+        let mut bytes = XDB_BYTES.to_vec();
+        bytes[256..260].fill(0);
+        std::fs::write(&path, bytes).unwrap();
+        let result = GeoResolver::new(&dir);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(result.is_err());
+    }
 
+    async fn fetch(
+        store: &GeoStore,
+        status: u16,
+        bytes: &[u8],
+        length: usize,
+    ) -> anyhow::Result<GeoResolver> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/ip.xdb", listener.local_addr().unwrap());
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let serve = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut lines = BufReader::new(&mut stream).lines();
+            let request = lines.next_line().await.unwrap().unwrap();
+            assert_eq!(request, "GET /ip.xdb HTTP/1.1");
+            while !lines.next_line().await.unwrap().unwrap().is_empty() {}
+            let header = format!("HTTP/1.1 {status} Test\r\nContent-Length: {length}\r\n\r\n");
+            stream.write_all(header.as_bytes()).await.unwrap();
+            stream.write_all(bytes).await.unwrap();
+            stream.shutdown().await.unwrap();
+        };
+        let (result, ()) = tokio::join!(store.download(&client, &url), serve);
+        result
+    }
+
+    async fn update(store: &GeoStore, status: u16, bytes: &[u8]) {
+        store.finish(fetch(store, status, bytes, bytes.len()).await);
+    }
+
+    #[tokio::test]
+    async fn refresh_replaces_old_results_and_persists_after_validation() {
+        let dir = std::env::temp_dir().join(format!("kiro-geo-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join(XDB_FILE);
         let mut bytes = XDB_BYTES.to_vec();
         let last_segment = bytes.len() - XDB_SEGMENT_INDEX_SIZE;
         let ptr = u32::from_le_bytes(bytes[last_segment + 10..].try_into().unwrap()) as usize;
         bytes[ptr..ptr + 8].copy_from_slice(b"Local DB");
         std::fs::write(&path, bytes).unwrap();
-        let local = GeoResolver::new(&dir).unwrap();
-        assert_eq!(
-            local.resolve("255.255.255.255").unwrap().country,
-            "Local DB"
-        );
+        let store = GeoStore::load(&dir).await;
+        let ip = "255.255.255.255";
+        let (before, updating) = store.query(vec![ip]);
+        assert!(updating);
+        assert_eq!(before[ip].as_ref().unwrap().country, "Local DB");
+        update(&store, 200, XDB_BYTES).await;
+        let (after, updating) = store.query(vec![ip, "127.0.0.1"]);
+        assert!(!updating);
+        assert!(after["127.0.0.1"].is_none());
+        assert_eq!(after[ip].as_ref().unwrap().country, "Reserved");
+        assert_eq!(std::fs::read(path).unwrap(), XDB_BYTES);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
-        std::fs::write(&path, [0u8; 12]).unwrap();
-        assert_eq!(
-            GeoResolver::new(&dir).err().unwrap().kind(),
-            io::ErrorKind::InvalidData
-        );
+    #[tokio::test]
+    async fn failed_refresh_stops_polling_and_preserves_available_database() {
+        let dir = std::env::temp_dir().join(format!("kiro-geo-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join(XDB_FILE);
+        let ip = "8.8.8.8";
+        let empty = GeoStore::load(&dir).await;
+        assert!(empty.query(vec![ip]).0[ip].is_none());
+        update(&empty, 503, b"").await;
+        let (result, updating) = empty.query(vec![ip]);
+        assert!(!updating && result[ip].is_none() && !path.exists());
+        std::fs::write(&path, XDB_BYTES).unwrap();
+        let store = GeoStore::load(&dir).await;
+        update(&store, 200, &XDB_BYTES[..XDB_BYTES.len() - 1]).await;
+        let (result, updating) = store.query(vec![ip]);
+        assert!(!updating && result[ip].is_some());
+        assert_eq!(std::fs::read(path).unwrap(), XDB_BYTES);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn oversize_is_rejected_and_save_failure_still_allows_in_memory_queries() {
+        let dir = std::env::temp_dir().join(format!("kiro-geo-{}", uuid::Uuid::new_v4()));
+        let path = dir.join(XDB_FILE);
+        std::fs::create_dir_all(&path).unwrap();
+        let store = GeoStore::load(&dir).await;
+        let error = fetch(&store, 200, b"", XDB_MAX_LEN + 1)
+            .await
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("超过大小限制"));
+        update(&store, 200, XDB_BYTES).await;
+        let (result, updating) = store.query(vec!["8.8.8.8"]);
+        assert!(!updating && result["8.8.8.8"].is_some());
+        assert!(path.is_dir());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -250,11 +503,9 @@ mod tests {
         for (s, e) in [(0, end), (end, end), (end - 14, end + 1), (end - 13, end)] {
             bytes[offset..offset + 4].copy_from_slice(&(s as u32).to_le_bytes());
             bytes[offset + 4..offset + 8].copy_from_slice(&(e as u32).to_le_bytes());
-            let db = GeoResolver {
-                data: Cow::Owned(bytes),
-            };
+            let db = GeoResolver { data: bytes };
             assert!(db.resolve("255.255.255.255").is_none());
-            bytes = db.data.into_owned();
+            bytes = db.data;
         }
     }
 

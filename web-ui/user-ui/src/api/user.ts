@@ -74,12 +74,10 @@ export async function downloadUsageRecordsCsv(): Promise<void> {
 }
 
 // 批量查询 IP 归属地
-export async function getGeoBatch(
-  ips: string[]
-): Promise<Record<string, { country: string; regionName: string; city: string } | null>> {
-  const { data } = await api.get<Record<string, { country: string; regionName: string; city: string } | null>>(
+export async function getGeoBatch(ips: string[], signal: AbortSignal) {
+  const { data, headers } = await api.get<Record<string, { country: string; regionName: string; city: string } | null>>(
     '/geo/batch',
-    { params: { ips: ips.join(',') } }
+    { params: { ips: ips.join(',') }, signal }
   )
-  return data
+  return { data, updating: headers['x-geo-updating'] === '1' }
 }

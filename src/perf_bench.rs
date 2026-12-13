@@ -592,9 +592,7 @@ fn run_all_benchmarks() {
             elapsed_all.as_secs_f64() * 1000.0 / iterations as f64,
         );
 
-        let dir = std::env::temp_dir().join(format!("k2cc_bench_geo_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let geo = GeoResolver::new(&dir).unwrap();
+        let geo = GeoResolver::new(std::path::Path::new("assets")).unwrap();
         // 抽样测试公网 IP 命中率（复现 ip2region 0.1.0 漏查 Bug）与吞吐
         let ips: Vec<String> = (1..=200u8)
             .flat_map(|b| (0..5u8).map(move |c| format!("114.{b}.{c}.1")))
@@ -617,7 +615,6 @@ fn run_all_benchmarks() {
             hits / 100,
             ips.len(),
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     println!("======================================================================\n");

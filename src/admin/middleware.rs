@@ -20,7 +20,7 @@ use crate::log_capture::LogCapture;
 use crate::model::api_key::ApiKeyManager;
 use crate::model::chat_session::ChatSessionStore;
 use crate::model::failure_log::FailureLogStore;
-use crate::model::geo::GeoResolver;
+use crate::model::geo::GeoStore;
 use crate::model::rpm::RpmTracker;
 use crate::model::throttle_log::ThrottleLogStore;
 use crate::model::ui_preferences::UiPreferencesStore;
@@ -53,7 +53,7 @@ pub struct AdminState {
     /// 配置文件路径（用于持久化修改）
     pub config_path: Option<PathBuf>,
     /// IP 归属地解析器（可选）
-    pub geo_resolver: Option<Arc<GeoResolver>>,
+    pub geo_resolver: Option<Arc<GeoStore>>,
     /// Suggestion Mode 输入建议请求放行开关（与 anthropic AppState 共享同一 Arc 实例）
     pub suggestion_mode: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Admin UI 界面偏好存储（可选）
@@ -137,7 +137,7 @@ impl AdminState {
         self
     }
 
-    pub fn with_geo_resolver(mut self, resolver: Arc<GeoResolver>) -> Self {
+    pub fn with_geo_resolver(mut self, resolver: Arc<GeoStore>) -> Self {
         self.geo_resolver = Some(resolver);
         self
     }

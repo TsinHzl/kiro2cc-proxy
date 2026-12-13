@@ -187,11 +187,12 @@ pub async fn get_geo_batch(
         };
         return (StatusCode::BAD_REQUEST, Json(error)).into_response();
     }
-    let result: HashMap<String, Option<crate::model::geo::GeoInfo>> = ips
-        .into_iter()
-        .map(|ip| (ip.to_string(), state.geo_resolver.resolve(ip)))
-        .collect();
-    Json(result).into_response()
+    let (result, updating) = state.geo_resolver.query(ips);
+    let headers = [
+        ("cache-control", "no-store"),
+        ("x-geo-updating", if updating { "1" } else { "0" }),
+    ];
+    (headers, Json(result)).into_response()
 }
 
 #[derive(Deserialize)]

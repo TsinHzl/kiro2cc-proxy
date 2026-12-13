@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { useCredentials, useAddCredential, useSetDisabled } from '@/hooks/use-credentials'
+import { useDialogReturnFocus } from '@/hooks/use-dialog-return-focus'
 import { getCredentialBalance } from '@/api/credentials'
 import { KAM_RELEASES_URL } from '@/lib/constants'
 import { extractErrorMessage } from '@/lib/utils'
@@ -114,6 +115,7 @@ function extractAccountItems(parsed: unknown): unknown[] {
 
 export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps) {
   const { t } = useTranslation()
+  const focusProps = useDialogReturnFocus()
   const [jsonInput, setJsonInput] = useState('')
   const [importing, setImporting] = useState(false)
   const [progress, setProgress] = useState({ current: 0, total: 0 })
@@ -513,7 +515,7 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
         onOpenChange(newOpen)
       }}
     >
-      <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col">
+      <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col" {...focusProps}>
         <DialogHeader>
           {/* 窄屏徽章过长会顶到右上角绝对定位的关闭按钮：允许换行并为按钮预留宽度 */}
           <DialogTitle className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pr-7">

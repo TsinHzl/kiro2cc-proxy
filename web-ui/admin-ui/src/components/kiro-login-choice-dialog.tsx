@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useDialogReturnFocus } from '@/hooks/use-dialog-return-focus'
 
 interface KiroLoginChoiceDialogProps {
   open: boolean
@@ -24,6 +25,7 @@ export function KiroLoginChoiceDialog({
   onChooseDevice,
 }: KiroLoginChoiceDialogProps) {
   const { t } = useTranslation()
+  const focusProps = useDialogReturnFocus()
 
   const options = [
     {
@@ -44,7 +46,7 @@ export function KiroLoginChoiceDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" {...focusProps}>
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-brand-soft text-brand">

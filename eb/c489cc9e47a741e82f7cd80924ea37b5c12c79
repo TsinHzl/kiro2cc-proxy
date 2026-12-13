@@ -1,0 +1,29 @@
+web-ui/admin-ui/src/i18n/locales/en.json
+  4afda20c888929dc 929-974
+web-ui/admin-ui/src/components/system-prompts-page.tsx
+  4afda20c888929dc 18-19,22-48,85,147,149
+web-ui/admin-ui/scripts/system-prompt-templates.test.mjs
+  4afda20c888929dc 1-24
+web-ui/admin-ui/src/i18n/locales/zh.json
+  4afda20c888929dc 927-972
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "ebc489cc9e47a741e82f7cd80924ea37b5c12c79",
+  "prompts": {
+    "4afda20c888929dc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10a9a9b3-6532-4ed7-82ee-0ab73474b2c0",
+        "model": "<synthetic>"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 152,
+      "total_deletions": 6,
+      "accepted_lines": 149,
+      "overriden_lines": 0
+    }
+  }
+}

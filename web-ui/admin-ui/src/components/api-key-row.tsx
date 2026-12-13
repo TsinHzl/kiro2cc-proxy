@@ -241,26 +241,25 @@ export function ApiKeyRow({
         )}
       </td>
 
-      {/* 请求数（原「请求 / 失败」降级：后端无失败计数）；副行 ↑in / ↓out 紧凑 SI 缩写 */}
+      {/* 请求次数；输入、输出 Token 分行显示，悬停查看完整数值 */}
       <td className={`${CELL} text-right`}>
         <div className="font-mono text-[12px] font-semibold tabular-nums text-ink">
           {requests.toLocaleString(localeTag())}
           <span className="ml-0.5 text-[10px] font-normal text-ink-3">{t('apiKeys.requestsUnit')}</span>
         </div>
         <div
-          className="mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[10.5px] tabular-nums text-ink-3"
+          className="mt-0.5 whitespace-nowrap font-mono text-[10.5px] font-medium tabular-nums"
           title={t('apiKeys.tokenIoTitle', {
             input: (usage?.totalInputTokens ?? 0).toLocaleString(localeTag()),
             output: (usage?.totalOutputTokens ?? 0).toLocaleString(localeTag()),
           })}
         >
-          <span className="font-medium text-blue-700 dark:text-blue-300">
-            ↑{formatCompactToken(usage?.totalInputTokens ?? 0)}
-          </span>
-          <span className="opacity-40">/</span>
-          <span className="font-medium text-ok">
-            ↓{formatCompactToken(usage?.totalOutputTokens ?? 0)}
-          </span>
+          <div className="text-blue-700 dark:text-blue-300">
+            {t('apiKeys.tokenInput', { value: formatCompactToken(usage?.totalInputTokens ?? 0) })}
+          </div>
+          <div className="text-ok">
+            {t('apiKeys.tokenOutput', { value: formatCompactToken(usage?.totalOutputTokens ?? 0) })}
+          </div>
         </div>
       </td>
 

@@ -646,6 +646,8 @@
     "toastBatchReset": "Reset usage for {{count}} key(s)",
     "toastBatchPartial": "Partially failed: {{done}} / {{total}} succeeded",
     "requestsUnit": "reqs",
+    "tokenInput": "Input: {{value}}",
+    "tokenOutput": "Output: {{value}}",
     "tokenIoTitle": "Input {{input}} / Output {{output}} tokens",
     "useKeyAction": "Use API Key",
     "clientSetupTitle": "Use API Key",

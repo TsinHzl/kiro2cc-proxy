@@ -646,6 +646,8 @@
     "toastBatchReset": "已重置 {{count}} 个 Key 的用量",
     "toastBatchPartial": "部分操作失败：成功 {{done}} / {{total}}",
     "requestsUnit": "次",
+    "tokenInput": "输入：{{value}}",
+    "tokenOutput": "输出：{{value}}",
     "tokenIoTitle": "输入 {{input}} / 输出 {{output}} Token",
     "useKeyAction": "使用密钥",
     "clientSetupTitle": "使用 API 密钥",

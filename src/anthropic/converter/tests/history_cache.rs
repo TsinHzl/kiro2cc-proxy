@@ -8,6 +8,65 @@ use crate::anthropic::types::MessagesRequest;
 use crate::kiro::model::requests::conversation::Message;
 
 #[test]
+fn system_prompts_keep_examples_and_respect_account_thinking() {
+    use super::super::convert::{convert_effective, replace_system};
+    use crate::anthropic::types::Thinking;
+    use crate::kiro::{model::credentials::KiroCredentials, provider::KiroProvider};
+    use serde_json::{Value, json};
+
+    let example =
+        "<thinking_mode>enabled</thinking_mode><max_thinking_length>99</max_thinking_length>";
+    let prefix =
+        "<thinking_mode>enabled</thinking_mode><max_thinking_length>4096</max_thinking_length>";
+    for preset in [example, "UserPromptSubmit hook success: keep me"] {
+        for mode in ["enabled", "adaptive"] {
+            let mut req = super::fallback_req(None, &[], &[("user", "keep")]);
+            req.model = "claude-sonnet-4-6".into();
+            req.thinking = Some(Thinking {
+                thinking_type: mode.into(),
+                budget_tokens: 4096,
+            });
+            replace_system(&mut req.system, &mut req.messages, preset).unwrap();
+            let converted = convert_effective(&req, 0, true).unwrap();
+            let body = json!({
+                "conversationState": converted.conversation_state,
+                "additionalModelRequestFields": converted.additional_model_request_fields,
+            })
+            .to_string();
+            for enabled in [false, true] {
+                let account = KiroCredentials {
+                    thinking_adaptive: enabled,
+                    ..Default::default()
+                };
+                let wire =
+                    KiroProvider::rewrite_request_body(&body, &account, mode == "adaptive", true);
+                let value: Value = serde_json::from_str(&wire).unwrap();
+                let state = &value["conversationState"];
+                let first = state["history"][0]["userInputMessage"]["content"]
+                    .as_str()
+                    .unwrap();
+                let expected = if enabled && mode == "enabled" {
+                    format!("{prefix}\n{preset}")
+                } else {
+                    preset.to_string()
+                };
+                assert_eq!(first.trim_start(), expected);
+                assert_eq!(
+                    state["currentMessage"]["userInputMessage"]["content"],
+                    "keep"
+                );
+                let native = &value["additionalModelRequestFields"]["thinking"];
+                if enabled && mode == "adaptive" {
+                    assert_eq!(native["type"], "adaptive");
+                } else {
+                    assert!(native.is_null());
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn system_prompts_replace_all_client_blocks_before_session_derivation() {
     use super::super::convert::{convert_effective, replace_system};
     let run = |original: &str, preset: &str| {

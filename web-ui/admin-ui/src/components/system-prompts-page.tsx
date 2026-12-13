@@ -27,7 +27,8 @@ export function SystemPromptsPage({ onBack }: { onBack: () => void }) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const { mutate, isPending } = useMutation({
     mutationFn: updateSystemPrompts,
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
+      await client.cancelQueries({ queryKey })
       client.setQueryData(queryKey, saved)
       setDraft(null)
       toast.success(t('prompts.saved'))
@@ -40,6 +41,11 @@ export function SystemPromptsPage({ onBack }: { onBack: () => void }) {
   })
   const entries = Object.entries(library.data?.presets ?? {}).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   const bindings = library.data?.bindings ?? {}
+  const usage = new Map<string, number>()
+  for (const key of keys.data ?? []) {
+    const id = bindings[key.id]
+    if (id) usage.set(id, (usage.get(id) ?? 0) + 1)
+  }
   const busy = isPending || library.isFetching
 
   return (
@@ -65,7 +71,7 @@ export function SystemPromptsPage({ onBack }: { onBack: () => void }) {
             <div className={`${PANEL} grid gap-2 p-3`}>
               {!entries.length && <p className="p-3">{t('prompts.empty')}</p>}
               {entries.map(([id, preset]) => {
-                const used = Object.values(bindings).filter(value => value === id).length
+                const used = usage.get(id) ?? 0
                 return (
                   <div key={id} className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-2 p-3">
                     <FileText aria-hidden="true" className="size-4 text-brand" />

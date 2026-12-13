@@ -76,16 +76,16 @@ pub async fn post_messages_cc(
         message_count = %payload.messages.len(),
         "Received POST /cc/v1/messages request"
     );
-    if let Err(e) = super::helpers::apply_preset(&mut payload.system, &mut payload.messages) {
-        return e.into_response();
-    }
-    log_small_request_fingerprint(&payload, &headers);
-
     // 补齐 RPM 记录（与 /v1/messages 口径一致，避免 /cc 流量从全局/per-key RPM 中遗漏）
     if let Some(rpm_tracker) = &state.rpm_tracker {
         let api_key_id = identity.as_ref().map(|ext| ext.0.id);
         rpm_tracker.record_request(api_key_id);
     }
+
+    if let Err(e) = super::helpers::apply_preset(&mut payload.system, &mut payload.messages) {
+        return e.into_response();
+    }
+    log_small_request_fingerprint(&payload, &headers);
 
     // 检查 KiroProvider 是否可用
     let provider = match &state.kiro_provider {

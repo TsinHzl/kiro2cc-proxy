@@ -64,13 +64,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn system_prompts_preserve_input_limit_errors_without_echo() {
+        use crate::model::system_prompts::{ACTIVE, redact_echo};
+        for (preset, marker) in [
+            ("CONTENT", "CONTENT_LENGTH_EXCEEDS_THRESHOLD"),
+            ("long", "Input is too long"),
+        ] {
+            ACTIVE
+                .scope(preset.into(), async {
+                    let raw = format!("{marker}: private details");
+                    let safe = redact_echo(&raw);
+                    assert_eq!(safe, marker);
+                    let err = anyhow::anyhow!("API 请求失败: 400 {safe}");
+                    let response = map_provider_error_with_context(err, "claude-sonnet-4", 100);
+                    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+                    assert!(
+                        !response_body_text(response)
+                            .await
+                            .contains("private details")
+                    );
+                })
+                .await;
+        }
+    }
+
+    #[tokio::test]
     async fn system_prompts_validate_before_search_but_after_suggestions() {
         use crate::anthropic::{
             handlers::{post_messages, post_messages_cc},
-            middleware::AppState,
+            middleware::{ApiKeyContext, AppState},
         };
         use axum::extract::{ConnectInfo, State};
         for (user, expected) in [("query", 400), ("[SUGGESTION MODE] query", 200)] {
+            let rpm = std::sync::Arc::new(crate::model::rpm::RpmTracker::new());
+            let state = AppState::new().with_rpm_tracker(rpm.clone());
+            let identity = axum::Extension(ApiKeyContext {
+                id: 7,
+                bound_credential_ids: None,
+            });
             let addr = "127.0.0.1:12345".parse().unwrap();
             let body = bytes::Bytes::from(
                 json!({
@@ -85,16 +116,16 @@ mod tests {
                 .scope("new".into(), async {
                     for resp in [
                         post_messages(
-                            State(AppState::new()),
-                            None,
+                            State(state.clone()),
+                            Some(identity.clone()),
                             ConnectInfo(addr),
                             Default::default(),
                             body.clone(),
                         )
                         .await,
                         post_messages_cc(
-                            State(AppState::new()),
-                            None,
+                            State(state),
+                            Some(identity),
                             ConnectInfo(addr),
                             Default::default(),
                             body,
@@ -103,9 +134,30 @@ mod tests {
                     ] {
                         assert_eq!(resp.status(), expected);
                     }
+                    let snapshot = rpm.snapshot();
+                    let count = if expected == 400 { 2 } else { 0 };
+                    assert_eq!(snapshot.global, count);
+                    assert_eq!(snapshot.by_api_key.get(&7).copied().unwrap_or(0), count);
                 })
                 .await;
         }
+    }
+
+    #[test]
+    fn system_prompts_keep_original_role_index_and_error_order() {
+        use crate::anthropic::converter::{ConversionError, replace_system};
+        let mut messages = serde_json::from_value(json!([
+            {"role":"system","content":"old"},
+            {"role":"user","content":"keep"},
+            {"role":"unknown","content":"bad"},
+            {"role":"system","content":[{"type":"image"}]}
+        ]))
+        .unwrap();
+        assert!(matches!(
+            replace_system(&mut None, &mut messages, "new"),
+            Err(ConversionError::UnsupportedRole { index: 2 })
+        ));
+        assert_eq!(messages.len(), 4);
     }
 
     #[tokio::test]

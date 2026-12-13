@@ -299,13 +299,7 @@ impl KiroProvider {
             // 失败响应：先保存响应头（诊断用），再读取 body 用于日志/错误信息
             let failure_headers = response.headers().clone();
             let raw_error = response.text().await.unwrap_or_default();
-            let redacted;
-            let body = if crate::model::system_prompts::active().is_some() {
-                redacted = crate::model::system_prompts::redact_echo(raw_error.clone());
-                &redacted
-            } else {
-                &raw_error
-            };
+            let body = crate::model::system_prompts::redact_echo(&raw_error);
 
             // 402（IDE 形态）/ 400（cliProtocol 形态）且额度用尽：禁用账号并故障转移
             if Self::is_quota_exhausted_response(status.as_u16(), &raw_error) {

@@ -375,11 +375,28 @@ async fn main() {
     let mut system_prompts = None;
     if let Some(ref manager) = api_key_manager {
         let path = throttle_data_dir.join("system_prompt_presets.json");
-        match tokio::task::spawn_blocking(move || model::system_prompts::PromptStore::load(path))
-            .await
+        let load_path = path.clone();
+        match tokio::task::spawn_blocking(move || {
+            model::system_prompts::PromptStore::load(load_path)
+        })
+        .await
         {
             Ok(Ok(store)) => system_prompts = Some(Arc::new(store)),
-            _ => tracing::error!("系统提示词预设加载失败，已禁用替换和写入，请检查文件及权限"),
+            Ok(Err(error)) => {
+                // 解析器的错误文本可能含预设内容，只记录分类和位置。
+                let reason = if let Some(io) = error.downcast_ref::<std::io::Error>() {
+                    format!("读取失败：{:?}", io.kind())
+                } else if let Some(json) = error.downcast_ref::<serde_json::Error>() {
+                    format!("JSON 解析失败：行 {}，列 {}", json.line(), json.column())
+                } else {
+                    "预设或绑定校验失败".to_string()
+                };
+                tracing::error!(path = %path.display(), %reason, "系统提示词预设加载失败，已禁用替换和写入");
+            }
+            Err(error) => tracing::error!(
+                path = %path.display(), cancelled = error.is_cancelled(), panic = error.is_panic(),
+                "系统提示词加载任务异常，已禁用替换和写入"
+            ),
         }
         anthropic_app_state.system_prompts = system_prompts.clone();
         anthropic_app_state = anthropic_app_state.with_api_key_manager(manager.clone());

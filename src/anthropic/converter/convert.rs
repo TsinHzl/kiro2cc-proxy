@@ -48,11 +48,12 @@ pub(crate) fn replace_system(
     messages: &mut Vec<Message>,
     preset: &str,
 ) -> Result<(), ConversionError> {
-    for (index, msg) in messages
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| m.role == "system")
-    {
+    for (index, msg) in messages.iter().enumerate() {
+        match msg.role.as_str() {
+            "user" | "assistant" => continue,
+            "system" => {}
+            _ => return Err(ConversionError::UnsupportedRole { index }),
+        }
         match &msg.content {
             serde_json::Value::String(_) => (),
             serde_json::Value::Array(blocks) => {

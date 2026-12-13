@@ -79,18 +79,18 @@ pub(crate) async fn post_messages_inner(
         message_count = %payload.messages.len(),
         "Received POST /v1/messages request"
     );
+    // 记录 RPM（全局 + per-API-Key）
+    if let Some(rpm_tracker) = &state.rpm_tracker {
+        let api_key_id = identity.as_ref().map(|ext| ext.0.id);
+        rpm_tracker.record_request(api_key_id);
+    }
+
     if protocol == ApiProtocol::Anthropic
         && let Err(e) = super::helpers::apply_preset(&mut payload.system, &mut payload.messages)
     {
         return e.into_response();
     }
     log_small_request_fingerprint(&payload, &headers);
-
-    // 记录 RPM（全局 + per-API-Key）
-    if let Some(rpm_tracker) = &state.rpm_tracker {
-        let api_key_id = identity.as_ref().map(|ext| ext.0.id);
-        rpm_tracker.record_request(api_key_id);
-    }
 
     let bound_ids: Vec<u64> = identity
         .as_ref()

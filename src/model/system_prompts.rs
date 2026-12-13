@@ -11,11 +11,18 @@ pub(crate) fn active() -> Option<Arc<str>> {
     ACTIVE.try_with(Arc::clone).ok()
 }
 
-pub(crate) fn redact_echo(body: String) -> String {
-    let Some(text) = active() else { return body };
-    let body = body.replace(text.as_ref(), "[redacted]");
-    let encoded = serde_json::Value::String(text.to_string()).to_string();
-    body.replace(&encoded[1..encoded.len() - 1], "[redacted]")
+/// 错误体可能只回显预设片段，不能靠全文替换脱敏。
+pub(crate) fn redact_echo(body: &str) -> &str {
+    if ACTIVE.try_with(|_| ()).is_err() {
+        return body;
+    }
+    // 下游依据这两个固定标识返回 400，其他上游正文不进入日志或错误对象。
+    for reason in ["CONTENT_LENGTH_EXCEEDS_THRESHOLD", "Input is too long"] {
+        if body.contains(reason) {
+            return reason;
+        }
+    }
+    "[redacted]"
 }
 
 #[derive(Clone, Deserialize, Serialize)]

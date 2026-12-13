@@ -433,10 +433,13 @@ impl CacheAccounting {
     ) -> Option<Self> {
         let mut raw: serde_json::Value = serde_json::from_slice(body).ok()?;
         if let Some(text) = preset {
-            raw["system"] = serde_json::json!([{"type":"text","text":text}]);
-            if let Some(messages) = raw["messages"].as_array_mut() {
-                messages.retain(|msg| msg["role"] != "system");
-            }
+            let obj = raw.as_object_mut()?;
+            let messages = obj.get_mut("messages")?.as_array_mut()?;
+            messages.retain(|msg| msg["role"] != "system");
+            obj.insert(
+                "system".into(),
+                serde_json::json!([{"type":"text","text":text}]),
+            );
         }
         // 快路径：请求不含任何有效 cache_control 断点时，直接返回全普通输入计划（read=0, creation=0），
         // 跳过全量规范化 JSON + SHA-256 + 额外一轮 BPE 计数。
@@ -762,6 +765,23 @@ mod tests {
         let plan = cache.plan_at(&profile, now);
         cache.commit_at(&plan.pending, now);
         plan
+    }
+
+    #[test]
+    fn system_prompts_skip_invalid_cache_input() {
+        let cache = Arc::new(BreakpointCache::new(1, None));
+        for raw in ["[]", "null", "{}", r#"{"messages":false}"#] {
+            assert!(
+                CacheAccounting::from_request_blocking(
+                    cache.clone(),
+                    raw.as_bytes(),
+                    "tenant",
+                    "model",
+                    Some("preset"),
+                )
+                .is_none()
+            );
+        }
     }
 
     #[test]

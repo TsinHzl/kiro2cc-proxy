@@ -47,14 +47,17 @@ async fn system_prompts_redact_plain_and_json_echo_only_inside_request() {
     for _ in 0..2 {
         ACTIVE
             .scope(text.into(), async {
-                assert_eq!(redact_echo(text.into()), "[redacted]");
-                assert_eq!(
-                    redact_echo(r#"{"error":"private\nline"}"#.into()),
-                    r#"{"error":"[redacted]"}"#
-                );
+                for body in [
+                    text,
+                    "private",
+                    r#"{"error":"private\nline"}"#,
+                    concat!(r#"{"error":"private"#, "\\", r#"u000aline"}"#),
+                ] {
+                    assert_eq!(redact_echo(body), "[redacted]");
+                }
             })
             .await;
-        assert_eq!(redact_echo(text.into()), text);
+        assert_eq!(redact_echo(text), text);
     }
 }
 

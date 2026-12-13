@@ -53,6 +53,33 @@ pub(crate) mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn system_prompts_protect_spawned_search_round_after_response() {
+        use crate::model::system_prompts::{ACTIVE, active, redact_echo};
+        let req = bridge_test_request(Some(vec![ws_tool_for_bridge(
+            Some("web_search_20250305"),
+            "web_search",
+            Some(3),
+        )]));
+        let conversion = converter_mod::convert_request(&req).unwrap();
+        let ctx = ACTIVE
+            .scope("first prompt".into(), async {
+                build_bridge_context(&conversion, None, vec![]).unwrap()
+            })
+            .await;
+        tokio::spawn(async move {
+            assert!(active().is_none());
+            ctx.with_preset(async {
+                assert_eq!(active().as_deref(), Some("first prompt"));
+                assert_eq!(redact_echo("first"), "[redacted]");
+            })
+            .await;
+            assert!(active().is_none());
+        })
+        .await
+        .unwrap();
+    }
+
     #[test]
     fn test_build_bridge_context_hit_constructs() {
         // 携带 web_search server tool → Some(BridgeContext)，字段取自 conversion_result
@@ -374,6 +401,7 @@ pub(crate) mod tests {
             Message::assistant("历史助手回复"),
         ];
         BridgeContext {
+            preset: None,
             conversation_state: state,
             profile_arn: Some("arn:test".to_string()),
             additional_model_request_fields: Some(serde_json::json!({"max_tokens": 1024})),

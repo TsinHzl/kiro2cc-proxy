@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Dashboard 凭据列表区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { useTranslation } from 'react-i18next'
+import { Download, UserRoundPlus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { CredentialActionBar } from '@/components/dashboard/credential-action-bar'
 import { AccountToolbar, type AccountStatusFilter } from '@/components/account-toolbar'
@@ -143,8 +145,26 @@ export function CredentialList({
 
           {allCredentials.length === 0 ? (
             <Card>
-              <CardContent className="py-8 text-center text-muted-foreground">
-                {t('dashboard.noAccounts')}
+              <CardContent className="flex flex-col items-center px-4 py-8 text-center sm:py-10">
+                <div className="relative" aria-hidden="true">
+                  <img src={`${import.meta.env.BASE_URL}logo-aurora-dark.svg`} alt="" className="hidden size-16 dark:block" />
+                  <img src={`${import.meta.env.BASE_URL}logo-aurora-light.svg`} alt="" className="size-16 dark:hidden" />
+                  <span className="absolute right-0 top-0 size-3 rounded-full bg-ok ring-2 ring-surface" />
+                </div>
+                <h2 className="mt-4 text-[17px] font-semibold leading-[1.2] tracking-[-.025em] text-ink">
+                  {t('dashboard.noAccounts')}
+                </h2>
+                <p className="mt-2 text-[12.5px] text-ink-2">{t('dashboard.noAccountsHint')}</p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                  <Button type="button" onClick={openKiroLoginChoice}>
+                    <UserRoundPlus aria-hidden="true" />
+                    {t('dashboard.kiroLoginMenu')}
+                  </Button>
+                  <Button type="button" variant="outline" onClick={openBatchImport}>
+                    <Download aria-hidden="true" />
+                    {t('dashboard.batchImport')}
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ) : (

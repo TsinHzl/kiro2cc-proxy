@@ -1,0 +1,44 @@
+web-ui/admin-ui/src/components/daily-shared.tsx
+  504163982dc94303 313-314
+src/model/usage/tests.rs
+  504163982dc94303 1397,1409,1414-1420,1426
+web-ui/admin-ui/src/components/api-keys-panel.tsx
+  504163982dc94303 30-31,399-403
+web-ui/admin-ui/src/components/api-key-table.tsx
+  504163982dc94303 62
+src/model/usage/mod.rs
+  504163982dc94303 778-781
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "064c1b90cf8fb9ac530624b3a4cf4a942915268c",
+  "prompts": {
+    "504163982dc94303": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ee34358-f552-4f29-b15f-043d70912918",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 24,
+      "total_deletions": 29,
+      "accepted_lines": 24,
+      "overriden_lines": 0
+    },
+    "af1bd1d1da7310fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2458b1c-53cb-4557-a608-4a36103855a6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 103,
+      "total_deletions": 1,
+      "accepted_lines": 102,
+      "overriden_lines": 0
+    }
+  }
+}

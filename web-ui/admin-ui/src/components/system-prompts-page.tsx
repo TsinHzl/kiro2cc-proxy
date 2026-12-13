@@ -15,8 +15,37 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FIELD_BOX, Input } from './ui/input'
 import { Select } from './ui/select'
 
-type Draft = SystemPrompt & { id?: string }
+type Draft = SystemPrompt & { id?: string; template?: string }
+const blank = { name: '', text: '' }
 const queryKey = ['systemPromptPresets']
+
+function TemplatePicker({ draft, disabled, onChange }: {
+  draft: Draft
+  disabled: boolean
+  onChange: (draft: Draft) => void
+}) {
+  const { t } = useTranslation()
+  const templates = t('prompts.templates', { returnObjects: true }) as Record<string, SystemPrompt>
+
+  const choose = async (id: string) => {
+    const original = templates[draft.template ?? ''] ?? blank
+    const changed = draft.name !== original.name || draft.text !== original.text
+    if (changed && !(await confirmDialog(t('prompts.replaceDraft')))) return
+    onChange({ ...(templates[id] ?? blank), template: id })
+  }
+
+  return (
+    <label className="grid min-w-0 gap-1.5 text-[12px] text-ink-2">
+      {t('prompts.template')}
+      <Select value={draft.template ?? ''} disabled={disabled} onChange={e => void choose(e.target.value)}>
+        <option value="">{t('prompts.custom')}</option>
+        {Object.entries(templates).map(([id, item]) => (
+          <option key={id} value={id}>{item.name}</option>
+        ))}
+      </Select>
+    </label>
+  )
+}
 
 export function SystemPromptsPage({ onBack }: { onBack: () => void }) {
   const { t } = useTranslation()
@@ -53,7 +82,7 @@ export function SystemPromptsPage({ onBack }: { onBack: () => void }) {
       <div data-scrolled={scrolled ? '' : undefined}
         className="sticky top-0 max-md:top-12 z-20 -mx-9 max-md:-mx-3.5 -mt-7 max-md:mt-0 bg-sticky-canvas px-9 max-md:px-3.5 pb-3 pt-7 max-md:pt-3">
         <PageHead crumb={[t('settings.title'), t('prompts.title')]} title={t('prompts.title')} onBack={onBack}
-          actions={<Button disabled={busy || !library.data} onClick={() => setDraft({ name: '', text: '' })}>
+          actions={<Button disabled={busy || !library.data} onClick={() => setDraft(blank)}>
             <Plus aria-hidden="true" />{t('prompts.new')}
           </Button>} />
       </div>
@@ -115,8 +144,9 @@ export function SystemPromptsPage({ onBack }: { onBack: () => void }) {
         {draft && <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t(draft.id ? 'prompts.edit' : 'prompts.new')}</DialogTitle>
-            <DialogDescription>{t('prompts.editHint')}</DialogDescription>
+            <DialogDescription>{t(draft.id ? 'prompts.editHint' : 'prompts.newHint')}</DialogDescription>
           </DialogHeader>
+          {!draft.id && <TemplatePicker draft={draft} disabled={isPending} onChange={setDraft} />}
           <label className="grid gap-1.5 text-[12px] text-ink-2">
             {t('prompts.name')}
             <Input value={draft.name} disabled={isPending} onChange={e => setDraft({ ...draft, name: e.target.value })} />

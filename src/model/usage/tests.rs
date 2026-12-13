@@ -1394,14 +1394,7 @@ async fn test_all_summaries_credit_windows_by_key() {
 
     let path = temp_usage_path("all_summary_windows");
     let tracker = UsageTracker::load(&path).unwrap();
-    let cst = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
-    let today = chrono::Utc::now().with_timezone(&cst).date_naive();
-    let start = today
-        .and_hms_opt(0, 0, 0)
-        .unwrap()
-        .and_local_timezone(cst)
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let start = utc_at("2026-01-31T16:00:00Z"); // 北京时间 2 月 1 日零点
     let yesterday = start - Duration::seconds(1);
     let first = start - Duration::days(29);
     let before = first - Duration::seconds(1);
@@ -1413,21 +1406,24 @@ async fn test_all_summaries_credit_windows_by_key() {
     inject_key_record_at(&tracker, 3, None, tomorrow, 1.0, Some(4.0));
     inject_key_record_at(&tracker, 4, Some(5), start, 1.0, None);
 
-    let all = serde_json::to_value(tracker.get_all_summaries()).unwrap();
+    let all = serde_json::to_value(tracker.get_all_summaries_at(start)).unwrap();
     assert_eq!(all[0]["apiKeyId"], 3);
     assert_eq!(all[0]["todayCredits"], 0.25);
     assert_eq!(all[0]["last30DaysCredits"], 1.75);
     assert_eq!(all[0]["totalCredits"], 7.75);
-    let day = tracker.get_range_summary_for_key(4, 1);
-    let month = tracker.get_range_summary_for_key(4, 30);
-    assert_eq!(all[1]["todayCredits"], day.total_credits);
-    assert_eq!(all[1]["last30DaysCredits"], month.total_credits);
+    let expected = get_k_ref("claude-opus-4.6");
+    assert_eq!(all[1]["todayCredits"], expected);
+    assert_eq!(all[1]["last30DaysCredits"], expected);
+
+    let next = tracker.get_all_summaries_at(tomorrow);
+    assert_eq!(next[0].today_credits, Some(4.0));
+    assert_eq!(next[0].last_30_days_credits, Some(4.75));
 
     let single = serde_json::to_value(tracker.get_summary(3)).unwrap();
     assert!(single.get("todayCredits").is_none());
     assert!(single.get("last30DaysCredits").is_none());
     tracker.reset(3).unwrap();
-    let remaining = tracker.get_all_summaries();
+    let remaining = tracker.get_all_summaries_at(start);
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].api_key_id, 4);
     cleanup_usage_path(&path);

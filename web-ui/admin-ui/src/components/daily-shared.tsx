@@ -310,8 +310,8 @@ const DAY_MS = 86_400_000
 const CST_OFFSET_MS = 8 * 3_600_000
 
 /** daysAgo 天前的 CST 日历日（YYYY-MM-DD） */
-export function cstDateString(daysAgo: number): string {
-  const cstMidnightMs = Math.floor((Date.now() + CST_OFFSET_MS) / DAY_MS) * DAY_MS
+export function cstDateString(daysAgo: number, nowMs = Date.now()): string {
+  const cstMidnightMs = Math.floor((nowMs + CST_OFFSET_MS) / DAY_MS) * DAY_MS
   return new Date(cstMidnightMs - daysAgo * DAY_MS).toISOString().slice(0, 10)
 }
 

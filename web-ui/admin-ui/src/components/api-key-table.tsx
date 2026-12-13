@@ -59,7 +59,7 @@ export function ApiKeyTable({
           md:min-h-0：矮桌面视口下允许表体收缩，否则最小高度会把兄弟节点页脚挤出外壳被裁剪。
           min-h-[200px] 而非 199：空态行实测 199.5px，取整到 199 会让数据到达后收缩 0.5px（docH 舍入成 1px 跳动） */}
       <TableScroll className="max-h-[70vh] min-h-[200px] flex-1 overflow-y-auto md:min-h-0 md:max-h-none">
-        <table className="w-full border-separate border-spacing-0">
+        <table className="w-full border-separate border-spacing-0 lg:max-2xl:[&_th]:px-1.5 lg:max-2xl:[&_td]:px-1.5">
           <colgroup>
             {COLUMN_WIDTHS.map((width, index) => (
               <col key={index} style={width ? { width } : undefined} />

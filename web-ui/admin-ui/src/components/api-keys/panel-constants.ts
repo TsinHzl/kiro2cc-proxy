@@ -10,10 +10,3 @@ export const EXPIRING_SOON_MS = 7 * 24 * 60 * 60 * 1000
 
 /** 每页行数，与账号管理页一致 */
 export const ITEMS_PER_PAGE = 50
-
-/** 本地时区 YYYY-MM-DD（与日用量接口的日期口径一致） */
-export function formatLocalDate(d: Date): string {
-  const month = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${month}-${day}`
-}

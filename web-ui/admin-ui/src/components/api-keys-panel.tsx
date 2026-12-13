@@ -27,7 +27,8 @@ import { localeTag } from '@/lib/locale'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import type { ApiKeyItem, UsageSummary } from '@/types/api'
 import { ApiKeysUsageMetrics } from '@/components/api-keys/usage-metrics'
-import { EXPIRING_SOON_MS, ITEMS_PER_PAGE, formatLocalDate, type KeyStatusFilter, type SortBy } from '@/components/api-keys/panel-constants'
+import { EXPIRING_SOON_MS, ITEMS_PER_PAGE, type KeyStatusFilter, type SortBy } from '@/components/api-keys/panel-constants'
+import { cstDateString } from '@/components/daily-shared'
 import { getInitialEditDuration, parsePositiveQuota, toDurationDays } from '@/lib/api-key-form'
 
 interface ApiKeysPanelProps {
@@ -395,9 +396,11 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
     return left > 0 && left <= EXPIRING_SOON_MS
   }).length
 
-  // 今日请求：后端仅提供全局按天汇总（无按 Key 拆分的按天数据），故本卡为全局口径
-  const todayStats = dailyUsageData?.find((d) => d.date === formatLocalDate(new Date(nowMs))) ?? null
-  const yesterdayStats = dailyUsageData?.find((d) => d.date === formatLocalDate(new Date(nowMs - 86_400_000))) ?? null
+  // 顶部使用全局日报，日期与各 Key 的用量统一按 UTC+8 计算。
+  const today = cstDateString(0, nowMs)
+  const yesterday = cstDateString(1, nowMs)
+  const todayStats = dailyUsageData?.find((d) => d.date === today) ?? null
+  const yesterdayStats = dailyUsageData?.find((d) => d.date === yesterday) ?? null
   const todayRequests = dailyUsageData ? todayStats?.totalRequests ?? 0 : null
   const requestsDeltaPercent =
     todayRequests !== null && yesterdayStats && yesterdayStats.totalRequests > 0

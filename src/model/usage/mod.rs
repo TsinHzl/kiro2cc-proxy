@@ -775,12 +775,15 @@ impl UsageTracker {
 
     /// 获取所有 API Key 的用量概览
     pub fn get_all_summaries(&self) -> Vec<UsageSummary> {
+        self.get_all_summaries_at(Utc::now())
+    }
+
+    fn get_all_summaries_at(&self, now: DateTime<Utc>) -> Vec<UsageSummary> {
         let mut key_ids: Vec<u32> = self.daily.read().key_ids();
         key_ids.extend(self.lifetime_keys.read().keys().copied());
         key_ids.sort();
         key_ids.dedup();
 
-        let now = Utc::now();
         let today = aggregate::cst_date_of(&now);
         let from = aggregate::cst_date_of(&(now - chrono::Duration::days(29)));
         key_ids

@@ -1,0 +1,49 @@
+src/user/handlers.rs
+  d8d1fa2bc32fa855 190-195
+src/user/middleware.rs
+  d8d1fa2bc32fa855 17,25
+src/main.rs
+  d8d1fa2bc32fa855 287,389,395-396,491-499
+web-ui/user-ui/src/hooks/use-ip-geo.ts
+  d8d1fa2bc32fa855 2,12,15-25
+src/common/fs.rs
+  d8d1fa2bc32fa855 207-215,233
+web-ui/admin-ui/src/api/credentials.ts
+  d8d1fa2bc32fa855 590-591,593,595
+src/model/geo.rs
+  d8d1fa2bc32fa855 2,4-7,9-10,12,14-20,40-193,195,200-212,215,230,352,388,390-395,400,402,404,407-440,446-494,506
+web-ui/admin-ui/src/hooks/use-ip-geo.ts
+  d8d1fa2bc32fa855 2,12,15-25
+openspec/project.md
+  d8d1fa2bc32fa855 94
+src/admin/middleware.rs
+  d8d1fa2bc32fa855 23,56,140
+src/perf_bench.rs
+  d8d1fa2bc32fa855 595
+web-ui/user-ui/src/api/user.ts
+  d8d1fa2bc32fa855 77-78,80,82
+CLAUDE.md
+  d8d1fa2bc32fa855 139
+src/admin/handlers.rs
+  d8d1fa2bc32fa855 842-847
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "1751cc3d795d967cb647583587e218e08cc00b91",
+  "prompts": {
+    "d8d1fa2bc32fa855": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1788573-5341-49c8-bdb2-02e7d5158830",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 390,
+      "total_deletions": 148,
+      "accepted_lines": 385,
+      "overriden_lines": 0
+    }
+  }
+}

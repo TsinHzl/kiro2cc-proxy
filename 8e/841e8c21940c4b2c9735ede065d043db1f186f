@@ -1,0 +1,40 @@
+web-ui/admin-ui/src/components/dashboard/credential-list.tsx
+  504163982dc94303 4-5,148-167
+web-ui/admin-ui/src/i18n/locales/en.json
+  504163982dc94303 123-124
+web-ui/admin-ui/src/i18n/locales/zh.json
+  504163982dc94303 123-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "8e841e8c21940c4b2c9735ede065d043db1f186f",
+  "prompts": {
+    "504163982dc94303": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ee34358-f552-4f29-b15f-043d70912918",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 27,
+      "total_deletions": 5,
+      "accepted_lines": 26,
+      "overriden_lines": 0
+    },
+    "af1bd1d1da7310fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2458b1c-53cb-4557-a608-4a36103855a6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 102,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -24,7 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { quotaTone as quotaGradTone } from '@/components/ui/progress'
-import { formatCompactToken, localeTag } from '@/lib/locale'
+import { formatCompactToken, formatCredits, localeTag } from '@/lib/locale'
 import type { ApiKeyItem, UsageSummary } from '@/types/api'
 
 export type KeyStatus = 'active' | 'disabled' | 'expired'
@@ -56,6 +56,7 @@ export interface ApiKeyRowProps {
   /** >0 且 ≤7 天时给出剩余天数，触发到期警示徽章 */
   expiringInDays: number | null
   usage?: UsageSummary
+  usageReady: boolean
   rpm: number
   bound: { label: string; balance: string | null }[]
   selected: boolean
@@ -84,6 +85,7 @@ export function ApiKeyRow({
   statusTitle,
   expiringInDays,
   usage,
+  usageReady,
   rpm,
   bound,
   selected,
@@ -105,6 +107,11 @@ export function ApiKeyRow({
   const visual = STATUS_VISUAL[status]
   const dimmed = status === 'disabled' || status === 'expired'
   const requests = usage?.totalRequests ?? 0
+  const formatUsage = (credits?: number) => {
+    // 查询成功但没有该 Key 表示无记录；旧接口缺字段不等于零。
+    if (!usageReady || (usage && credits == null)) return '—'
+    return `${formatCredits(credits ?? 0)} cr`
+  }
   const used = apiKey.limitUnit === 'credits' ? usage?.totalCredits ?? 0 : usage?.totalCost ?? 0
   const percent = apiKey.spendingLimit && apiKey.spendingLimit > 0 ? (used / apiKey.spendingLimit) * 100 : 0
   const remainingPct = Math.min(100, Math.max(0, 100 - percent))
@@ -264,6 +271,19 @@ export function ApiKeyRow({
         ) : (
           <span className="text-ink-3">—</span>
         )}
+      </td>
+
+      <td className={CELL}>
+        <div className="space-y-0.5 whitespace-nowrap text-left text-[11.5px] text-ink-3">
+          <div>
+            {t('apiKeys.usageToday')}
+            <span className="font-mono font-semibold tabular-nums text-ink">{formatUsage(usage?.todayCredits)}</span>
+          </div>
+          <div>
+            {t('apiKeys.usageLast30Days')}
+            <span className="font-mono font-semibold tabular-nums text-ink">{formatUsage(usage?.last30DaysCredits)}</span>
+          </div>
+        </div>
       </td>
 
       {/* 启用时间（原「最后使用」降级：后端无 lastUsedAt） */}

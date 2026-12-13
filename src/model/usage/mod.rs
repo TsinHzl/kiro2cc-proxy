@@ -133,6 +133,11 @@ pub struct UsageSummary {
     pub total_cost: f64,
     pub total_credits: f64,
     pub total_credits_saved: f64,
+    /// 仅批量概览返回，按 UTC+8 自然日统计。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub today_credits: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_30_days_credits: Option<f64>,
     pub by_model: Vec<ModelUsage>,
 }
 
@@ -715,13 +720,25 @@ impl UsageTracker {
 
     /// 获取单个 API Key 的用量汇总（读日汇总，不受明细裁剪影响）
     pub fn get_summary(&self, api_key_id: u32) -> UsageSummary {
+        self.summarize_key(api_key_id, None)
+    }
+
+    fn summarize_key(&self, api_key_id: u32, window: Option<(&str, &str)>) -> UsageSummary {
         let mut total = DayTotals::default();
+        let mut today = DayTotals::default();
+        let mut last_30_days = DayTotals::default();
         let mut by_model: HashMap<String, DayTotals> = HashMap::new();
-        {
-            let daily = self.daily.read();
-            for (k, t) in daily.iter_key(api_key_id) {
-                total.merge(t);
-                by_model.entry(k.model.clone()).or_default().merge(t);
+        for (k, t) in self.daily.read().iter_key(api_key_id) {
+            total.merge(t);
+            by_model.entry(k.model.clone()).or_default().merge(t);
+            if let Some((from, to)) = window
+                && from <= k.date.as_str()
+                && k.date.as_str() <= to
+            {
+                last_30_days.merge(t);
+                if k.date == to {
+                    today.merge(t);
+                }
             }
         }
         let legacy = self
@@ -739,6 +756,8 @@ impl UsageTracker {
             total_cost: total.cost,
             total_credits: total.credits,
             total_credits_saved: total.credits_saved,
+            today_credits: window.map(|_| today.credits),
+            last_30_days_credits: window.map(|_| last_30_days.credits),
             by_model: by_model
                 .into_iter()
                 .map(|(model, t)| ModelUsage {
@@ -761,7 +780,13 @@ impl UsageTracker {
         key_ids.sort();
         key_ids.dedup();
 
-        key_ids.iter().map(|&id| self.get_summary(id)).collect()
+        let now = Utc::now();
+        let today = aggregate::cst_date_of(&now);
+        let from = aggregate::cst_date_of(&(now - chrono::Duration::days(29)));
+        key_ids
+            .into_iter()
+            .map(|id| self.summarize_key(id, Some((&from, &today))))
+            .collect()
     }
 
     /// 历史用量记录中出现过的最大 API Key ID

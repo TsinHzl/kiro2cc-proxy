@@ -89,7 +89,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
 
   const { data: credentials } = useCredentials()
   const { data: apiKeys, isLoading, refetch: refetchKeys } = useApiKeys()
-  const { data: usageData, dataUpdatedAt, refetch: refetchUsage } = useAllUsage()
+  const { data: usageData, isError: usageError, dataUpdatedAt, refetch: refetchUsage } = useAllUsage()
   const { data: rpmData } = useRpm()
   const { data: dailyUsageData } = useDailyUsage()
   const queryClient = useQueryClient()
@@ -727,7 +727,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
         <UpdatedAgo dataUpdatedAt={dataUpdatedAt} />
       </Toolbar>
 
-      {/* 表格（设计稿 #p-keys .panel）：10 列 + sticky 表头 + 面板脚分页 */}
+      {/* 表格（设计稿 #p-keys .panel）：11 列 + sticky 表头 + 面板脚分页 */}
       <ApiKeyTable
         rowCount={paged.length}
         emptyLoading={isLoading}
@@ -767,6 +767,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
             statusTitle={statusTitleOf(apiKey)}
             expiringInDays={expiringInDaysOf(apiKey)}
             usage={usageMap.get(apiKey.id)}
+            usageReady={usageData !== undefined && !usageError}
             rpm={rpmData?.byApiKey?.[String(apiKey.id)] ?? 0}
             bound={boundOf(apiKey)}
             selected={selectedIds.has(apiKey.id)}

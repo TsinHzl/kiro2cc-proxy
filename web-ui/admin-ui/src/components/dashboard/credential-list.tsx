@@ -7,10 +7,11 @@ import { AccountToolbar, type AccountStatusFilter } from '@/components/account-t
 import { AccountTable } from '@/components/account-table'
 import { AccountPanelFoot } from '@/components/account-panel-foot'
 import { AccountRow } from '@/components/account-row'
-import type { AccountSortKey, SortDirection } from '@/lib/account-state'
+import type { AccountSortKey, AccountStateFor, SortDirection } from '@/lib/account-state'
 import type { CredentialStatusItem, BalanceResponse } from '@/types/api'
 
 interface CredentialListProps {
+  stateFor: AccountStateFor
   allCredentials: CredentialStatusItem[]
   // 操作条
   handleQueryCurrentPageInfo: () => void
@@ -64,6 +65,7 @@ interface CredentialListProps {
 }
 
 export function CredentialList({
+  stateFor,
   allCredentials,
   handleQueryCurrentPageInfo,
   queryingInfo,
@@ -177,6 +179,7 @@ export function CredentialList({
             >
               {paged.map((credential, index) => (
                 <AccountRow
+                  state={stateFor(credential)}
                   key={credential.id}
                   credential={credential}
                   sequence={(page - 1) * itemsPerPage + index + 1}

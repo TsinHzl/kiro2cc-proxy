@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Dashboard 余额拉取逻辑（自 dashboard.tsx 拆出，纯代码搬移）
 import { useState, useEffect, useRef } from 'react'
-import type { QueryClient } from '@tanstack/react-query'
+import { isCancelledError, type QueryClient } from '@tanstack/react-query'
 import { getCredentialBalance } from '@/api/credentials'
 import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
 
@@ -25,6 +25,7 @@ export function useBalanceFetcher({
   activeTab,
 }: UseBalanceFetcherParams) {
   const [balanceMap, setBalanceMap] = useState<Map<number, BalanceResponse>>(new Map())
+  const [failedBalanceIds, setFailedBalanceIds] = useState<Set<number>>(new Set())
   const [loadingBalanceIds, setLoadingBalanceIds] = useState<Set<number>>(new Set())
   const [liveCreditsTotal, setLiveCreditsTotal] = useState<number | null>(null)
   const [liveCreditsQueried, setLiveCreditsQueried] = useState(0)
@@ -36,15 +37,57 @@ export function useBalanceFetcher({
   const prevEnabledIdsRef = useRef<Set<number> | null>(null)
   const credentialsRef = useRef(credentials)
 
+  // 与弹窗共用查询键，主动刷新仍请求最新余额，不自动重试。
+  const fetchBalance = (id: number) => queryClient.fetchQuery({
+    queryKey: ['credential-balance', id],
+    queryFn: () => getCredentialBalance(id),
+    staleTime: 0,
+    retry: false,
+  })
+
+  useEffect(() => queryClient.getQueryCache().subscribe(event => {
+    if (event.type !== 'updated' || event.query.queryKey[0] !== 'credential-balance') return
+    const { action } = event
+    if (action.type !== 'success' && action.type !== 'error') return
+    if (action.type === 'error' && isCancelledError(action.error)) return
+    const id = event.query.queryKey[1]
+    if (typeof id !== 'number' || !credentialsRef.current?.some(c => c.id === id && !c.disabled)) return
+    if (action.type === 'success') {
+      setBalanceMap(prev => new Map(prev).set(id, action.data))
+    }
+    setFailedBalanceIds(prev => {
+      const failed = action.type === 'error'
+      if (prev.has(id) === failed) return prev
+      const next = new Set(prev)
+      if (failed) next.add(id)
+      else next.delete(id)
+      return next
+    })
+    // 查询可能触发续期；批量拉取在整批结束后统一同步快照。
+    if (!isFetchingBalances.current && !queryClient.isFetching({ queryKey: ['credential-balance'] })) {
+      refetch()
+    }
+  }), [queryClient, refetch])
+
+  const finishBalanceBatch = () => {
+    isFetchingBalances.current = false
+    refetch()
+  }
+
   // 只保留当前仍存在的凭据缓存，避免删除后残留旧数据
   useEffect(() => {
     if (!credentials) {
       setBalanceMap(new Map())
+      setFailedBalanceIds(new Set())
       setLoadingBalanceIds(new Set())
       return
     }
 
     const validIds = new Set(credentials.map(credential => credential.id))
+    setFailedBalanceIds(prev => {
+      const next = new Set(credentials.filter(c => !c.disabled && prev.has(c.id)).map(c => c.id))
+      return next.size === prev.size ? prev : next
+    })
 
     setBalanceMap(prev => {
       const next = new Map<number, BalanceResponse>()
@@ -84,8 +127,7 @@ export function useBalanceFetcher({
     for (const id of missed) {
       setLoadingBalanceIds(prev => { const next = new Set(prev); next.add(id); return next })
       try {
-        const balance = await getCredentialBalance(id)
-        setBalanceMap(prev => { const next = new Map(prev); next.set(id, balance); return next })
+        await fetchBalance(id)
       } catch (_) {
         // 静默失败
       } finally {
@@ -110,9 +152,8 @@ export function useBalanceFetcher({
       for (const id of ids) {
         setLoadingBalanceIds(prev => { const next = new Set(prev); next.add(id); return next })
         try {
-          const balance = await getCredentialBalance(id)
+          const balance = await fetchBalance(id)
           runningTotal += balance.remaining
-          setBalanceMap(prev => { const next = new Map(prev); next.set(id, balance); return next })
           setLiveCreditsTotal(runningTotal)
         } catch (_) {
           // 静默失败
@@ -122,7 +163,7 @@ export function useBalanceFetcher({
         }
       }
       await patchMissedCredentials(new Set(ids))
-      isFetchingBalances.current = false
+      finishBalanceBatch()
       // 拉取期间账号可能被禁用：强制重算一次，按最新禁用态修正过渡展示值
       setBalanceMap(prev => new Map(prev))
     })()
@@ -153,9 +194,8 @@ export function useBalanceFetcher({
       for (const id of ids) {
         setLoadingBalanceIds(prev => { const next = new Set(prev); next.add(id); return next })
         try {
-          const balance = await getCredentialBalance(id)
+          const balance = await fetchBalance(id)
           runningTotal += balance.remaining
-          setBalanceMap(prev => { const next = new Map(prev); next.set(id, balance); return next })
           setLiveCreditsTotal(runningTotal)
         } catch (_) {
           // 静默失败
@@ -165,7 +205,7 @@ export function useBalanceFetcher({
         }
       }
       await patchMissedCredentials(new Set(ids))
-      isFetchingBalances.current = false
+      finishBalanceBatch()
       // 拉取期间账号可能被禁用：强制重算一次，按最新禁用态修正过渡展示值
       setBalanceMap(prev => new Map(prev))
     })()
@@ -214,10 +254,7 @@ export function useBalanceFetcher({
         if (aborted) break
         setLoadingBalanceIds(prev => { const next = new Set(prev); next.add(id); return next })
         try {
-          const balance = await getCredentialBalance(id)
-          if (!aborted) {
-            setBalanceMap(prev => { const next = new Map(prev); next.set(id, balance); return next })
-          }
+          await fetchBalance(id)
         } catch (_) {
           // 静默失败
         } finally {
@@ -226,7 +263,7 @@ export function useBalanceFetcher({
           }
         }
       }
-      isFetchingBalances.current = false
+      if (!aborted) finishBalanceBatch()
     })()
     return () => { aborted = true; isFetchingBalances.current = false }
   }, [credentials]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -251,7 +288,9 @@ export function useBalanceFetcher({
 
   return {
     balanceMap,
-    setBalanceMap,
+    failedBalanceIds,
+    fetchBalance,
+    finishBalanceBatch,
     loadingBalanceIds,
     setLoadingBalanceIds,
     liveCreditsTotal,

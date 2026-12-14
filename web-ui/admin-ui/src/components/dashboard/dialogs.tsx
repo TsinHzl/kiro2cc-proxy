@@ -10,8 +10,10 @@ import { KiroDeviceLoginDialog } from '@/components/kiro-device-login-dialog'
 import { BatchVerifyDialog } from '@/components/batch-verify-dialog'
 import type { VerifyResult } from '@/components/batch-verify-dialog'
 import type { CredentialStatusItem } from '@/types/api'
+import type { AccountStateFor } from '@/lib/account-state'
 
 interface DashboardDialogsProps {
+  stateFor: AccountStateFor
   selectedCredentialId: number | null
   /** 当前选中账号的状态项；列表未加载完 / 账号已删除时为 null */
   selectedCredential: CredentialStatusItem | null
@@ -40,6 +42,7 @@ interface DashboardDialogsProps {
 }
 
 export function DashboardDialogs({
+  stateFor,
   selectedCredentialId,
   selectedCredential,
   balanceDialogOpen,
@@ -87,6 +90,7 @@ export function DashboardDialogs({
 
       {/* 余额对话框 */}
       <BalanceDialog
+        state={selectedCredential ? stateFor(selectedCredential) : null}
         credentialId={selectedCredentialId}
         credential={selectedCredential}
         open={balanceDialogOpen}

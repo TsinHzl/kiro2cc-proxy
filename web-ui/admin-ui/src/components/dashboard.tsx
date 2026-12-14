@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {Server, Key, Settings, BarChart2, ScrollText, Boxes, Palette, Menu, MessageSquare} from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
@@ -19,6 +19,7 @@ import { DocsPage } from '@/components/docs-page'
 import { useCredentials, useApiKeys, useDeleteCredential, useResetFailure, useRpm, useDailyUsage, useServerInfo, useUiPreferences, useUpdateUiPreferences, useRefreshModelCounts } from '@/hooks/use-credentials'
 import { useTheme } from '@/hooks/use-theme'
 import { useReturnRefresh } from '@/hooks/use-return-refresh'
+import { useNowTick } from '@/hooks/use-now-tick'
 import type { CustomRange } from '@/components/daily-shared'
 import { DailyStatsPage, type RangeKey } from '@/components/daily-stats-page'
 import { DailySummaryPage, type SummaryRangeKey } from '@/components/daily-summary-page'
@@ -28,11 +29,13 @@ import { ChangelogPage } from '@/components/changelog-page'
 import { SystemPromptsPage } from '@/components/system-prompts-page'
 import { ThemeSettingsPage } from '@/components/theme-settings-page'
 import { DailyDetailPage } from '@/components/daily-detail-page'
-import { exportCredentials, getCredentialBalance } from '@/api/credentials'
+import { exportCredentials } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import {
   accountLabel,
+  accountStateGroup,
   deriveAccountState,
+  type AccountStateFor,
   sortCredentials,
   type AccountSortKey,
   type SortDirection,
@@ -145,7 +148,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const { mutate: saveUiPreferences } = useUpdateUiPreferences()
   // 余额拉取逻辑群（缓存清理 / 首次拉取 / 返回刷新 / 切 tab 刷新 / 新增账号拉取 / 积分重算）
   const {
-    balanceMap, setBalanceMap,
+    balanceMap, failedBalanceIds, fetchBalance, finishBalanceBatch,
     loadingBalanceIds, setLoadingBalanceIds,
     liveCreditsTotal, setLiveCreditsTotal,
     liveCreditsQueried, setLiveCreditsQueried,
@@ -194,11 +197,12 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   // ===== 指标条派生数据（仅用现有接口，缺数据一律降级为 null）=====
   const allCredentials = data?.credentials ?? []
-  // 「异常」= error + warning；禁用与待查询不计入
-  const abnormalCount = allCredentials.filter(c => {
-    const state = deriveAccountState(c, balanceMap.has(c.id))
-    return state === 'error' || state === 'warning'
-  }).length
+  const nowMs = useNowTick()
+  const stateFor = useCallback<AccountStateFor>(
+    c => deriveAccountState(c, balanceMap.has(c.id), failedBalanceIds.has(c.id), nowMs),
+    [balanceMap, failedBalanceIds, nowMs],
+  )
+  const abnormalCount = allCredentials.filter(c => accountStateGroup(stateFor(c)) === 'abnormal').length
   // 启用账号的剩余百分比：需已查到余额且 usageLimit > 0，否则跳过
   const enabledRemaining = allCredentials.flatMap(c => {
     if (c.disabled) return []
@@ -270,7 +274,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
         String(c.id).includes(q),
     )
   }, [allCredentials, searchQuery])
-  // 分段计数基于搜索后的集合；设计稿把 error + warning 合并为「异常」一段
+  // 分段计数与筛选、指标条共用状态分组。
   const stateCounts = useMemo(() => {
     const counts: Record<AccountStatusFilter, number> = {
       all: filtered.length,
@@ -282,19 +286,14 @@ export function Dashboard({ onLogout }: DashboardProps) {
       pending: 0,
     }
     filtered.forEach(c => {
-      const state = deriveAccountState(c, balanceMap.has(c.id))
-      if (state === 'error' || state === 'warning') counts.abnormal += 1
-      else counts[state] += 1
+      counts[accountStateGroup(stateFor(c))] += 1
     })
     return counts
-  }, [filtered, balanceMap])
+  }, [filtered, stateFor])
   const visible = useMemo(() => {
     if (statusFilter === 'all') return filtered
-    return filtered.filter(c => {
-      const state = deriveAccountState(c, balanceMap.has(c.id))
-      return statusFilter === 'abnormal' ? state === 'error' || state === 'warning' : state === statusFilter
-    })
-  }, [filtered, statusFilter, balanceMap])
+    return filtered.filter(c => accountStateGroup(stateFor(c)) === statusFilter)
+  }, [filtered, statusFilter, stateFor])
   // 排序键快照（T15 CR Medium ②）：按「剩余额度」排序时批量查询余额，每个结果到达都会改变
   // 排序键，实时重排会让行位置持续跳动。改为只在查询静止时刷新快照 —— 查询期间维持既有顺序，
   // 全部返回后一次性重排
@@ -374,8 +373,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     refetchingBalanceIds.current.add(id)
     setLoadingBalanceIds(prev => new Set(prev).add(id))
     try {
-      const balance = await getCredentialBalance(id)
-      setBalanceMap(prev => new Map(prev).set(id, balance))
+      await fetchBalance(id)
     } catch (error) {
       toast.error(t('credentials.toastOpFailed', { message: extractErrorMessage(error) }))
     } finally {
@@ -627,15 +625,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
       })
 
       try {
-        const balance = await getCredentialBalance(id)
+        const balance = await fetchBalance(id)
         successCount++
         runningTotal += balance.remaining
-
-        setBalanceMap(prev => {
-          const next = new Map(prev)
-          next.set(id, balance)
-          return next
-        })
 
         setLiveCreditsTotal(runningTotal)
         setLiveCreditsQueried(i + 1)
@@ -654,7 +646,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     }
 
     setQueryingInfo(false)
-    isFetchingBalances.current = false
+    finishBalanceBatch()
     prevEnabledIdsRef.current = new Set(ids)
 
     if (failCount === 0) {
@@ -705,7 +697,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       })
 
       try {
-        const balance = await getCredentialBalance(id)
+        const balance = await fetchBalance(id)
         successCount++
 
         // 更新为成功状态
@@ -937,6 +929,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
           />
         ) : detailCredentialId !== null ? (
           <CredentialDetailPage
+            stateFor={stateFor}
             credentialId={detailCredentialId}
             onBack={() => setDetailCredentialId(null)}
           />
@@ -981,6 +974,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
         {/* 凭据列表（自本文件拆出，纯代码搬移） */}
         <CredentialList
+          stateFor={stateFor}
           allCredentials={allCredentials}
           handleQueryCurrentPageInfo={handleQueryCurrentPageInfo}
           queryingInfo={queryingInfo}
@@ -1038,6 +1032,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       {/* 对话框群（自本文件拆出，纯代码搬移） */}
       <DashboardDialogs
+        stateFor={stateFor}
         selectedCredentialId={selectedCredentialId}
         selectedCredential={
           data?.credentials.find((c) => c.id === selectedCredentialId) ?? null

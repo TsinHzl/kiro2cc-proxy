@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/settings-panel.tsx
+  c90407fcfb97dbc8 362-366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4fd25e9a7eec462e67b3775ddb1d7f16dfd04a4a",
+  "prompts": {
+    "c90407fcfb97dbc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "37383d7c-736c-4dd2-a38c-7cc85399822f",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 6,
+      "total_deletions": 6,
+      "accepted_lines": 6,
+      "overriden_lines": 0
+    }
+  }
+}

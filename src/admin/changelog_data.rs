@@ -69,6 +69,46 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.11".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "设置页新增「系统提示词」：可按 API Key 为 Claude Code 和 Codex 指定自定义系统提示词预设，内置 10 套中英文模板",
+                        "Settings now has System Prompts: assign a custom system prompt preset per API key for Claude Code and Codex, with 10 built-in bilingual templates",
+                    ),
+                    Bilingual::new(
+                        "API Key 行新增「使用密钥」弹窗，一键生成 Claude Code / Codex CLI / OpenCode 客户端配置",
+                        "API key rows now have a Use Key dialog that generates ready-to-paste client configs for Claude Code, Codex CLI and OpenCode",
+                    ),
+                ]),
+                improve_group(vec![
+                    Bilingual::new(
+                        "全仓审计：持久化原子写入与并发序列化、流式解析热路径提速、EventStream 解码与优雅停机加固",
+                        "Full-repo audit: atomic persistence with serialized writes, faster streaming hot paths, hardened EventStream decoding and graceful shutdown",
+                    ),
+                    Bilingual::new(
+                        "新建 API Key 自创建时刻立即计时，移除「待激活」状态",
+                        "New API keys start counting down immediately from creation with the pending state removed",
+                    ),
+                ]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复管理员密码校验超时、改密竞态与 401 自动退登边界问题",
+                        "Fixed admin password verification timeouts, change-password races and edge cases in automatic logout on 401",
+                    ),
+                    Bilingual::new(
+                        "修复管理端账号健康状态误判、续期状态滞留与批量验活重复刷新",
+                        "Fixed account health misjudgement, stale renewal states and duplicated batch liveness checks in the admin panel",
+                    ),
+                    Bilingual::new(
+                        "修复系统提示词预设的错误脱敏、请求统计与绑定缓存问题",
+                        "Fixed error redaction, request accounting and binding cache issues in system prompt presets",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.10".to_string(),
             is_latest: false,
             groups: vec![

@@ -3,6 +3,9 @@ import { localeTag } from '@/lib/locale'
 
 /** 账号派生状态（design.md 决策 5：状态列 / 工具栏计数 / 筛选共用同一判定） */
 export type AccountState =
+  | 'query_error'
+  | 'refresh_pending'
+  | 'login_expired'
   | 'quota_exceeded'
   | 'quota_limit_reached'
   | 'disabled'
@@ -63,27 +66,48 @@ export function loginSource(item: CredentialStatusItem): LoginSource | 'BuilderI
   return normalizeLoginSource(item.provider) ?? null
 }
 
-/**
- * 由凭据状态与余额查询情况派生唯一账号状态。
- * 判定顺序即优先级，逐条对应 spec.md 状态映射表：
- *   1. disabled 为真              → disabled
- *   2. healthStatus 不健康 / 降级 → error
- *   3. healthStatus 警告          → warning
- *   4. 健康 + 零成功调用 + 未查额度 → pending
- *   5. 其余                       → healthy
- * @param hasBalance 该账号在 balanceMap 中是否已有余额结果（会话内内存态）
- */
+export type AccountStateFor = (item: CredentialStatusItem) => AccountState
+
+export function accountStateGroup(state: AccountState) {
+  if (state === 'error' || state === 'warning' || state === 'query_error') return 'abnormal'
+  if (state === 'refresh_pending') return 'pending'
+  if (state === 'login_expired') return 'disabled'
+  return state
+}
+
+/** 仅在跨过旧到期点时同步快照，不对已过期账号反复轮询。 */
+export function crossedAccountExpiry(
+  items: readonly CredentialStatusItem[],
+  previousMs: number,
+  nowMs: number,
+): boolean {
+  if (nowMs <= previousMs) return false
+  return items.some(item => {
+    if (item.disabled || !item.expiresAt) return false
+    const expiry = Date.parse(item.expiresAt)
+    return previousMs < expiry && expiry <= nowMs
+  })
+}
+
+/** 余额可能保留上次的成功值，最近查询结果单独判断。 */
 export function deriveAccountState(
   item: CredentialStatusItem,
   hasBalance: boolean,
+  queryFailed: boolean,
+  nowMs: number,
 ): AccountState {
   // 额度耗尽优先于通用「已禁用」：仪表盘禁用计数 + 工具栏「已禁用」筛选项
   // 都不应吞掉这一类，让用户能在筛选里精确看到下月自动恢复的账号
   if (item.disabled && item.disabledReason === 'quota_exceeded') return 'quota_exceeded'
   if (item.disabled && item.disabledReason === 'quota_limit_reached') return 'quota_limit_reached'
+  if (item.disabled && item.disabledReason === 'invalid_refresh_token') return 'login_expired'
   if (item.disabled) return 'disabled'
   if (item.healthStatus === 'unhealthy' || item.healthStatus === 'degraded') return 'error'
+  if (queryFailed) return 'query_error'
   if (item.healthStatus === 'warning') return 'warning'
+  if (item.healthStatus === 'healthy' && item.expiresAt && Date.parse(item.expiresAt) <= nowMs) {
+    return 'refresh_pending'
+  }
   if (item.healthStatus === 'healthy' && item.successCount === 0 && !hasBalance) return 'pending'
   if (item.healthStatus === 'healthy') return 'healthy'
   // 兜底：后端 HealthStatus 日后新增变体时宁可张扬为异常，不静默显示为「健康」
@@ -101,7 +125,7 @@ export interface AccountStateVisual {
   avatarClass: string
 }
 
-export const ACCOUNT_STATE_VISUAL: Record<AccountState, AccountStateVisual> = {
+const baseVisual = {
   healthy: {
     labelKey: 'credentials.stateHealthy',
     tagClass: 'text-ok bg-ok-soft border-transparent',
@@ -146,6 +170,13 @@ export const ACCOUNT_STATE_VISUAL: Record<AccountState, AccountStateVisual> = {
     pipClass: 'bg-warn ring-[2.5px] ring-warn-soft',
     avatarClass: 'bg-warn-soft text-warn',
   },
+}
+
+export const ACCOUNT_STATE_VISUAL: Record<AccountState, AccountStateVisual> = {
+  ...baseVisual,
+  query_error: { ...baseVisual.warning, labelKey: 'credentials.stateQueryError' },
+  refresh_pending: { ...baseVisual.warning, labelKey: 'credentials.stateRefreshPending' },
+  login_expired: { ...baseVisual.error, labelKey: 'credentials.stateLoginExpired' },
 }
 
 /** 可排序列（设计稿仅「账号」「剩余额度」两列可点击排序） */

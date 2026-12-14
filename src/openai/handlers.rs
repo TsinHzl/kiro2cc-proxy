@@ -57,6 +57,19 @@ impl StreamConverter for ResponsesStreamConverter {
     }
 }
 
+fn apply_system_preset(body: &mut Value, is_compaction: bool) {
+    let Some(text) = crate::model::system_prompts::active() else {
+        return;
+    };
+    let mut system = Vec::new();
+    if is_compaction {
+        // Responses 转换器将代理生成的压缩指令放在首位。
+        system.push(body["system"][0].take());
+    }
+    system.push(json!({"type":"text", "text":text}));
+    body["system"] = Value::Array(system);
+}
+
 /// `POST /v1/chat/completions` — OpenAI Chat Completions 协议
 pub(crate) async fn post_chat_completions(
     State(state): State<AppState>,
@@ -70,7 +83,7 @@ pub(crate) async fn post_chat_completions(
         Err(response) => return *response,
     };
 
-    let converted = match chat_request::convert(&incoming) {
+    let mut converted = match chat_request::convert(&incoming) {
         Ok(c) => c,
         Err(msg) => {
             return error::error_response(
@@ -89,6 +102,7 @@ pub(crate) async fn post_chat_completions(
     );
 
     let client_model = converted.client_model;
+    apply_system_preset(&mut converted.anthropic_body, false);
     let include_usage = converted.include_usage;
     let converter_model = client_model.clone();
     let structured_output = super::is_structured_output_format(incoming.get("response_format"));
@@ -120,7 +134,7 @@ pub(crate) async fn post_responses(
         Err(response) => return *response,
     };
 
-    let converted = match responses_request::convert(&incoming) {
+    let mut converted = match responses_request::convert(&incoming) {
         Ok(c) => c,
         Err(msg) => {
             // 有状态请求（previous_response_id）在这里就被拒，不产生任何上游请求
@@ -148,6 +162,7 @@ pub(crate) async fn post_responses(
     let namespaced_tools = converted.namespaced_tools;
     let stream_namespaced_tools = namespaced_tools.clone();
     let is_compaction = converted.is_compaction;
+    apply_system_preset(&mut converted.anthropic_body, is_compaction);
     let structured_output =
         super::is_structured_output_format(incoming.get("text").and_then(|t| t.get("format")));
     forward_and_wrap(
@@ -431,6 +446,37 @@ fn stream_openai_response(body: Body, converter: Box<dyn StreamConverter + Send>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn system_prompts_replace_openai_instructions_not_tools_or_compaction() {
+        crate::model::system_prompts::ACTIVE.scope("preset".into(), async {
+            for stream in [true, false] {
+                let messages = json!([{"role":"system","content":"original"},
+                    {"role":"developer","content":"original"},{"role":"user","content":"hi"}]);
+                let mut chat = chat_request::convert(&json!({
+                    "model":"gpt-5.6-terra","stream":stream,"messages":messages
+                })).unwrap().anthropic_body;
+                apply_system_preset(&mut chat, false);
+                assert_eq!(chat["system"], json!([{"type":"text","text":"preset"}]));
+                for compact in [false, true] {
+                    let mut input = messages.as_array().unwrap().clone();
+                    input.push(json!({"type":"additional_tools","role":"developer",
+                        "tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]}));
+                    if compact { input.push(json!({"type":"compaction_trigger"})); }
+                    let converted = responses_request::convert(&json!({
+                        "model":"gpt-5.6-terra","stream":stream,"instructions":"original","input":input
+                    })).unwrap();
+                    let mut body = converted.anthropic_body;
+                    let first = body["system"][0].clone();
+                    apply_system_preset(&mut body, converted.is_compaction);
+                    assert_eq!(body["tools"][0]["name"], "lookup");
+                    assert!(!body.to_string().contains("original"));
+                    assert_eq!(body["system"].to_string().matches("preset").count(), 1);
+                    if compact { assert_eq!(body["system"][0], first); }
+                }
+            }
+        }).await;
+    }
 
     #[tokio::test]
     async fn upstream_done_releases_body_and_ignores_late_frames() {

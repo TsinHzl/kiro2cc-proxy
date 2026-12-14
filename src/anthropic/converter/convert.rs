@@ -3,7 +3,7 @@
 
 use uuid::Uuid;
 
-use crate::anthropic::types::MessagesRequest;
+use crate::anthropic::types::{Message, MessagesRequest, SystemMessage};
 use crate::kiro::model::requests::conversation::{
     ConversationState, CurrentMessage, UserInputMessage, UserInputMessageContext,
 };
@@ -30,6 +30,47 @@ use super::websearch::{
     split_web_search_tool,
 };
 
+fn inline_text(block: &serde_json::Value, index: usize) -> Result<Option<&str>, ConversionError> {
+    let invalid = ConversionError::InvalidSystemContent { index };
+    match block.get("type").and_then(|v| v.as_str()) {
+        Some("tool_addition" | "tool_removal") => Ok(None),
+        Some("text") => block
+            .get("text")
+            .and_then(|v| v.as_str())
+            .map(Some)
+            .ok_or(invalid),
+        _ => Err(invalid),
+    }
+}
+
+pub(crate) fn replace_system(
+    system: &mut Option<Vec<SystemMessage>>,
+    messages: &mut Vec<Message>,
+    preset: &str,
+) -> Result<(), ConversionError> {
+    for (index, msg) in messages.iter().enumerate() {
+        match msg.role.as_str() {
+            "user" | "assistant" => continue,
+            "system" => {}
+            _ => return Err(ConversionError::UnsupportedRole { index }),
+        }
+        match &msg.content {
+            serde_json::Value::String(_) => (),
+            serde_json::Value::Array(blocks) => {
+                for block in blocks {
+                    inline_text(block, index)?;
+                }
+            }
+            _ => return Err(ConversionError::InvalidSystemContent { index }),
+        }
+    }
+    messages.retain(|m| m.role != "system");
+    *system = Some(vec![SystemMessage {
+        text: preset.into(),
+    }]);
+    Ok(())
+}
+
 /// 将 Anthropic 请求转换为 Kiro 请求
 pub fn convert_request(req: &MessagesRequest) -> Result<ConversionResult, ConversionError> {
     convert_request_with_chunking(req, write_chunking_max_lines())
@@ -40,6 +81,14 @@ pub fn convert_request(req: &MessagesRequest) -> Result<ConversionResult, Conver
 pub(super) fn convert_request_with_chunking(
     req: &MessagesRequest,
     chunk_max_lines: u32,
+) -> Result<ConversionResult, ConversionError> {
+    convert_effective(req, chunk_max_lines, false)
+}
+
+pub(crate) fn convert_effective(
+    req: &MessagesRequest,
+    chunk_max_lines: u32,
+    fixed_system: bool,
 ) -> Result<ConversionResult, ConversionError> {
     // 1. 映射模型
     let model_id = map_model(&req.model)
@@ -74,26 +123,16 @@ pub(super) fn convert_request_with_chunking(
                     }
                     serde_json::Value::Array(blocks) => {
                         for block in blocks {
-                            let block_type = block.get("type").and_then(|v| v.as_str());
-                            // 客户端的「会话中途变更工具」事件（如开启 advisor 后出现的
-                            // tool_addition / tool_removal）：Kiro 没有对应机制，跳过而不是整次
-                            // 请求报 400（该事件会随历史持续回传，报错会让整个会话不可用）
-                            if let Some(skipped @ ("tool_addition" | "tool_removal")) = block_type {
-                                tracing::info!(
-                                    index,
-                                    block_type = skipped,
-                                    "跳过内联 system 中的工具变更事件"
+                            if let Some(text) = inline_text(block, index)? {
+                                push_inline_system(
+                                    &mut system,
+                                    &mut mid_session_blocks,
+                                    seen,
+                                    text,
                                 );
-                                continue;
+                            } else {
+                                tracing::info!(index, block_type = ?block["type"], "跳过内联 system 中的工具变更事件");
                             }
-                            if block_type != Some("text") {
-                                return Err(ConversionError::InvalidSystemContent { index });
-                            }
-                            let text = block
-                                .get("text")
-                                .and_then(|v| v.as_str())
-                                .ok_or(ConversionError::InvalidSystemContent { index })?;
-                            push_inline_system(&mut system, &mut mid_session_blocks, seen, text);
                         }
                     }
                     _ => return Err(ConversionError::InvalidSystemContent { index }),
@@ -207,6 +246,7 @@ pub(super) fn convert_request_with_chunking(
         system.as_deref(),
         &model_id,
         &conversation_id,
+        fixed_system,
     )?;
     // 会话中途内联 system 通知就地挂回当前消息前后（issue #59），再叠加放不下去的动态块。
     let text_content = match &current_attach {

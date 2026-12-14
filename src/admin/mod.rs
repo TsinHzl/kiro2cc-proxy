@@ -32,6 +32,7 @@ mod model_pricing;
 mod model_release;
 mod router;
 mod service;
+mod system_prompts;
 pub mod types;
 mod ui_preferences_handler;
 mod zip;

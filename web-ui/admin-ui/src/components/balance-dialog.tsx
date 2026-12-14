@@ -17,13 +17,14 @@ import {
 } from '@/hooks/use-credentials'
 import { CredentialModelsCard } from '@/components/credential-models-card'
 import { CardHeader } from '@/components/ui/card-header'
-import { ACCOUNT_STATE_VISUAL, deriveAccountState, loginSource } from '@/lib/account-state'
+import { ACCOUNT_STATE_VISUAL, type AccountState, loginSource } from '@/lib/account-state'
 import { parseError, getSubscriptionColor } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/clipboard'
 import { formatCompactToken, localeTag } from '@/lib/locale'
 import type { CredentialStatusItem } from '@/types/api'
 
 interface BalanceDialogProps {
+  state: AccountState | null
   credentialId: number | null
   /** 当前账号状态项；列表未加载完 / 账号已删除时为 null，此时账号信息区块渲染占位态 */
   credential: CredentialStatusItem | null
@@ -151,9 +152,9 @@ function UsageStatsRow({
   )
 }
 
-export function BalanceDialog({ credentialId, credential, open, onOpenChange }: BalanceDialogProps) {
+export function BalanceDialog({ credentialId, credential, state, open, onOpenChange }: BalanceDialogProps) {
   const { t } = useTranslation()
-  const { data: balance, isLoading, error } = useCredentialBalance(credentialId)
+  const { data: balance, isLoading, error } = useCredentialBalance(open ? credentialId : null)
   // 使用统计：复用账号详情页同款 hooks（60s 自动刷新），失败时卡片内显示占位符；
   // credentialId 为 null 时传 0 仅作哨兵；弹窗关闭后 enabled=false，停止请求与轮询。
   // 声明顺序与渲染顺序保持一致：累计 → 今日 → 7 天 → 30 天
@@ -199,7 +200,7 @@ export function BalanceDialog({ credentialId, credential, open, onOpenChange }: 
     ? t(`credentials.authMethod_${credential.authMethod}`, { defaultValue: credential.authMethod })
     : t('credentials.unknown')
 
-  const stateVisual = credential ? ACCOUNT_STATE_VISUAL[deriveAccountState(credential, balance != null)] : null
+  const stateVisual = state ? ACCOUNT_STATE_VISUAL[state] : null
 
   // 百分比做一次有限性 + 区间收敛，避免后端异常值让进度条越界
   const safeUsagePercentage = balance && Number.isFinite(balance.usagePercentage) ? balance.usagePercentage : 0

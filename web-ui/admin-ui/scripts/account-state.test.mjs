@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+
+// 状态判定不依赖排序用的浏览器语言环境。
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    return nextResolve(specifier === '@/lib/locale'
+      ? 'data:text/javascript,export function localeTag(){return "zh-CN"}'
+      : specifier, context)
+  },
+})
+const { deriveAccountState: derive, accountStateGroup, crossedAccountExpiry } = await import('../src/lib/account-state.ts')
+const now = Date.parse('2026-12-14T12:00:00+08:00')
+const item = {
+  id: 3, disabled: false, healthStatus: 'healthy', successCount: 488,
+  expiresAt: '2026-12-12T21:51:07+08:00',
+}
+
+test('查询失败优先于到期、历史成功和旧余额，恢复后按最新到期时间判断', () => {
+  const renewed = { ...item, expiresAt: new Date(now + 1000).toISOString() }
+  assert.equal(derive(item, false, true, now), 'query_error')
+  assert.equal(derive(renewed, true, true, now), 'query_error')
+  assert.equal(derive(item, true, false, now), 'refresh_pending')
+  assert.equal(derive(renewed, true, false, now), 'healthy')
+  assert.equal(derive(renewed, true, false, now + 1000), 'refresh_pending')
+  assert.equal(accountStateGroup('query_error'), 'abnormal')
+  assert.equal(accountStateGroup('refresh_pending'), 'pending')
+})
+
+test('只有明确撤销显示登录失效，查询失败不覆盖禁用原因', () => {
+  for (const [disabledReason, expected] of [
+    ['invalid_refresh_token', 'login_expired'], ['manual', 'disabled'],
+    ['too_many_refresh_failures', 'disabled'], ['quota_exceeded', 'quota_exceeded'],
+    ['quota_limit_reached', 'quota_limit_reached'],
+  ]) {
+    assert.equal(derive({ ...item, disabled: true, disabledReason }, false, true, now), expected)
+  }
+  assert.equal(accountStateGroup('login_expired'), 'disabled')
+})
+
+test('缺失或无效时间不推断过期，已有告警和异常不被待刷新覆盖', () => {
+  for (const expiresAt of [null, 'invalid']) {
+    assert.equal(derive({ ...item, expiresAt }, false, false, now), 'healthy')
+    assert.equal(derive({ ...item, expiresAt, successCount: 0 }, false, false, now), 'pending')
+  }
+  assert.equal(derive({ ...item, healthStatus: 'warning' }, true, false, now), 'warning')
+  assert.equal(derive({ ...item, healthStatus: 'warning' }, true, true, now), 'query_error')
+  assert.equal(derive({ ...item, healthStatus: 'degraded' }, true, true, now), 'error')
+})
+
+test('原有筛选分组保持不变，告警与异常仍合并', () => {
+  for (const state of ['quota_exceeded', 'quota_limit_reached', 'disabled', 'healthy', 'pending']) {
+    assert.equal(accountStateGroup(state), state)
+  }
+  assert.equal(accountStateGroup('warning'), 'abnormal')
+  assert.equal(accountStateGroup('error'), 'abnormal')
+})
+
+test('多个账号在同一心跳到期只需同步一次，下次心跳不重复触发', () => {
+  const at = ms => ({ ...item, expiresAt: new Date(now + ms).toISOString() })
+  const rows = [at(5000), { ...at(30000), id: 4 }]
+  assert.equal(crossedAccountExpiry(rows, now, now + 30000), true)
+  assert.equal(crossedAccountExpiry(rows, now + 30000, now + 60000), false)
+  assert.equal(crossedAccountExpiry([at(30000)], now, now + 30000), true)
+  assert.equal(crossedAccountExpiry([
+    at(0), at(30001), { ...at(1), disabled: true },
+    { ...item, expiresAt: null }, { ...item, expiresAt: 'invalid' },
+  ], now, now + 30000), false)
+})

@@ -1,7 +1,12 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { storage } from '@/lib/storage'
+import { isUnauthorizedError } from '@/lib/admin-auth'
+import { verifyAdminPassword } from '@/api/credentials'
+import { extractErrorMessage } from '@/lib/utils'
+import { toast } from '@/lib/toast'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 
@@ -15,20 +20,26 @@ const LABEL = 'block text-[10.5px] font-semibold uppercase tracking-[.07em] text
 export function LoginPage({ onLogin }: LoginPageProps) {
   const { t } = useTranslation()
   const [apiKey, setApiKey] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  useEffect(() => {
-    // 从 storage 读取保存的 API Key
-    const savedKey = storage.getApiKey()
-    if (savedKey) {
-      setApiKey(savedKey)
-    }
-  }, [])
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (apiKey.trim()) {
-      storage.setApiKey(apiKey.trim())
-      onLogin(apiKey.trim())
+    const key = apiKey.trim()
+    if (!key || loading) return
+
+    setLoading(true)
+    try {
+      await verifyAdminPassword(key)
+      storage.setApiKey(key)
+      onLogin(key)
+    } catch (error) {
+      toast.error(
+        isUnauthorizedError(error)
+          ? t('login.invalidPassword')
+          : extractErrorMessage(error)
+      )
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -72,10 +83,12 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             autoComplete="current-password"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
+            disabled={loading}
             className="h-9 rounded-[8px] text-[12.5px]"
           />
-          <Button type="submit" className="mt-2.5 h-9 w-full rounded-[8px]" disabled={!apiKey.trim()}>
-            {t('login.loginButton')}
+          <Button type="submit" className="mt-2.5 h-9 w-full rounded-[8px]" disabled={!apiKey.trim() || loading}>
+            {loading ? <RefreshCw className="animate-spin" aria-hidden="true" /> : null}
+            {loading ? t('login.verifying') : t('login.loginButton')}
           </Button>
         </form>
       </div>

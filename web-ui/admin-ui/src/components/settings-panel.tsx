@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { toast } from '@/lib/toast'
 import { useTranslation } from 'react-i18next'
 import { Bug, Download, History, Info, Monitor, Pencil, Palette, Server, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { PageHead } from '@/components/page-head'
@@ -174,11 +175,13 @@ function Sw({ label, on, onToggle, disabled }: { label: string; on: boolean; onT
 }
 
 interface SettingsPanelProps {
+  onOpenPrompts: () => void
   onOpenThemeSettings: () => void
   onOpenChangelog: () => void
 }
 
 export function SettingsPanel({
+  onOpenPrompts,
   onOpenThemeSettings,
   onOpenChangelog,
 }: SettingsPanelProps) {
@@ -355,6 +358,12 @@ export function SettingsPanel({
               onSelect={changeMode}
               disabled={isLoadingMode || isSettingMode}
             />
+          </Row>
+          <Row label={t('prompts.title')} desc={t('prompts.desc')}>
+            <Button type="button" variant="ghost" onClick={onOpenPrompts}>
+              <FileText aria-hidden="true" />
+              {t('prompts.manage')}
+            </Button>
           </Row>
           <Row label={t('settings.suggestionMode')} desc={suggestionModeError ? t('common.loadFailed') : t('settings.suggestionModeDesc')}>
             <Sw

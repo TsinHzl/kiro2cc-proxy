@@ -1084,6 +1084,7 @@ Authorization: Bearer your-api-key
 - 调整账号优先级
 - 查看各账号余额
 - 重置账号失败状态
+- 「设置 → 系统提示词 → 管理提示词」：保存多套预设，为每把 API Key 选择一套，或选「默认」保留客户端原文。Claude Code 和 Codex 的终端及可识别的官方编辑器共用选择，其他客户端不变。自定义预设完全替换客户端系统指令，下一次请求生效。**请勿填写密钥等秘密，远程计数服务和完整请求转储可能包含预设正文。** 详见[使用指南](docs/使用指南.md#系统提示词预设)。
 - 「使用文档」页面：客户端配置生成（Claude Code / Codex CLI / OpenAI SDK / CC Switch 一键导入）、接口参考与排障指南（选中 API Key 后自动填充示例）
 
 **Admin API**（需要 `x-api-key` 或 `Authorization: Bearer` 认证）：
@@ -1091,6 +1092,7 @@ Authorization: Bearer your-api-key
 | 端点 | 方法 | 说明 |
 |------|------|------|
 | `/api/admin/credentials` | GET | 获取所有账号 |
+| `/api/admin/system-prompt-presets` | GET / POST | 查询预设及绑定 / 新建、编辑、删除或按 Key 绑定（解绑传 `presetId: null`） |
 | `/api/admin/credentials` | POST | 添加账号 |
 | `/api/admin/credentials/:id` | DELETE | 删除账号 |
 | `/api/admin/credentials/:id/balance` | GET | 查询余额 |

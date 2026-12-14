@@ -47,6 +47,7 @@ Thumbs.db
 # Local configuration (keep templates only)
 config.json
 credentials.json
+**/system_prompt_presets.json
 
 # Docker files
 Dockerfile

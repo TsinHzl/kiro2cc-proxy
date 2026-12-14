@@ -130,6 +130,7 @@ pub(super) fn build_history<'a>(
     system: Option<&[SysBlock<'a>]>,
     model_id: &str,
     session_id: &str,
+    fixed_system: bool,
 ) -> Result<BuiltHistory<'a>, ConversionError> {
     let mut history = Vec::new();
     let mut h0_frozen = true;
@@ -150,15 +151,20 @@ pub(super) fn build_history<'a>(
     //   几十轮前的一次性通知每轮都被当成新通知重复提醒）；
     // - 其余（顶层 system 里的动态块、token 预算提示）：返回给调用方放到当前消息开头。
     let blocks: &[SysBlock<'a>] = system.unwrap_or(&[]);
-    let (stable_blocks, mut dynamic_blocks): (Vec<SysBlock<'a>>, Vec<SysBlock<'a>>) = blocks
-        .iter()
-        .copied()
-        .partition(|b| !is_dynamic_hook_injection(b.text) && !is_token_budget_reminder(b.text));
+    let (stable_blocks, mut dynamic_blocks): (Vec<SysBlock<'a>>, Vec<SysBlock<'a>>) =
+        blocks.iter().copied().partition(|b| {
+            fixed_system
+                || (!is_dynamic_hook_injection(b.text) && !is_token_budget_reminder(b.text))
+        });
     // 文本前缀只能识别已知的动态块；CC 还会中途追加按路径加载的 rules 等新块（实测一次
     // 4KB 的 rules 块使 history[0] 重置、单轮多花约 0.5 credits）。再按会话基线把
     // 「会话开始后才出现」的块也分流出去，与块的文本无关（见 `baseline` 模块）。
     let stable_texts: Vec<&str> = stable_blocks.iter().map(|b| b.text).collect();
-    let new_flags = super::baseline::new_block_flags(session_id, &stable_texts);
+    let new_flags = if fixed_system {
+        vec![false; stable_texts.len()]
+    } else {
+        super::baseline::new_block_flags(session_id, &stable_texts)
+    };
     let mut stable_system: Vec<&str> = Vec::with_capacity(stable_blocks.len());
     for (block, is_new) in stable_blocks.into_iter().zip(new_flags) {
         if is_new {
@@ -207,11 +213,14 @@ pub(super) fn build_history<'a>(
         if !system_content.is_empty() {
             // 注入thinking标签到系统消息最前面（如果需要且不存在）
             let static_content = if let Some(ref prefix) = thinking_prefix {
-                if !has_thinking_tags(&system_content) {
+                if fixed_system || !has_thinking_tags(&system_content) {
                     format!("{}\n{}", prefix, system_content)
                 } else {
                     system_content
                 }
+            } else if fixed_system && system_content.starts_with("<thinking_mode>") {
+                // 避免 provider 把预设开头的示例当作代理注入的控制前缀剥离。
+                format!("\n{system_content}")
             } else {
                 system_content
             };
@@ -224,7 +233,11 @@ pub(super) fn build_history<'a>(
             };
 
             // 将 cch= 固定为 0，使 history[0] 跨请求稳定，命中 Kiro prompt cache。
-            let cache_content = normalize_billing_header(final_content);
+            let cache_content = if fixed_system {
+                final_content
+            } else {
+                normalize_billing_header(final_content)
+            };
 
             // 只冻结稳定系统内容；reminder 保留在原消息中，不搬入系统缓存。
             // 先在锁外完成完整 SHA-256，锁内仅查/更新轻量时间戳，并将 drift_diag 与日志移出锁外。
@@ -245,8 +258,10 @@ pub(super) fn build_history<'a>(
                 }
             };
 
+            if !fixed_system {
+                super::drift_diag::observe(session_id, &stable_system, !is_hit);
+            }
             if is_hit {
-                super::drift_diag::observe(session_id, &stable_system, false);
                 tracing::info!(
                     "[exp2] history[0] frozen hash={} len={} session={}",
                     short_hash,
@@ -255,7 +270,6 @@ pub(super) fn build_history<'a>(
                 );
             } else {
                 h0_frozen = false;
-                super::drift_diag::observe(session_id, &stable_system, true);
                 tracing::info!(
                     "[exp2] history[0] first hash={} len={} session={}",
                     short_hash,

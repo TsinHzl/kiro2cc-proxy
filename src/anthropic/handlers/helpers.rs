@@ -246,12 +246,53 @@ pub(crate) fn effective_thinking_enabled(
     )
 }
 
+pub(super) fn apply_preset(
+    system: &mut Option<Vec<crate::anthropic::types::SystemMessage>>,
+    messages: &mut Vec<crate::anthropic::types::Message>,
+) -> Result<
+    (),
+    (
+        axum::http::StatusCode,
+        Json<crate::anthropic::types::ErrorResponse>,
+    ),
+> {
+    if let Some(text) = crate::model::system_prompts::active() {
+        crate::anthropic::converter::replace_system(system, messages, &text).map_err(|e| {
+            (
+                axum::http::StatusCode::BAD_REQUEST,
+                Json(crate::anthropic::types::ErrorResponse::new(
+                    "invalid_request_error",
+                    e.to_string(),
+                )),
+            )
+        })?;
+    }
+    Ok(())
+}
+
+pub(super) fn convert_messages(
+    req: &MessagesRequest,
+) -> Result<
+    crate::anthropic::converter::ConversionResult,
+    crate::anthropic::converter::ConversionError,
+> {
+    use crate::anthropic::converter;
+    if crate::model::system_prompts::active().is_some() {
+        converter::convert_effective(req, converter::write_chunking_max_lines(), true)
+    } else {
+        converter::convert_request(req)
+    }
+}
+
 /// POST /v1/messages/count_tokens
 ///
 /// 计算消息的 token 数量
 pub async fn count_tokens(
-    JsonExtractor(payload): JsonExtractor<CountTokensRequest>,
+    JsonExtractor(mut payload): JsonExtractor<CountTokensRequest>,
 ) -> impl IntoResponse {
+    if let Err(e) = apply_preset(&mut payload.system, &mut payload.messages) {
+        return e.into_response();
+    }
     tracing::info!(
         model = %payload.model,
         message_count = %payload.messages.len(),
@@ -268,6 +309,7 @@ pub async fn count_tokens(
     Json(CountTokensResponse {
         input_tokens: total_tokens.max(1),
     })
+    .into_response()
 }
 
 /// 检测 Claude Code 的输入建议请求（Suggestion Mode）。
@@ -347,6 +389,9 @@ pub(crate) fn log_small_request_fingerprint(
     payload: &MessagesRequest,
     headers: &axum::http::HeaderMap,
 ) {
+    if crate::model::system_prompts::active().is_some() {
+        return;
+    }
     const PREVIEW_CHARS: usize = 80;
     // 8192 同时覆盖 issue #64 观察到的 max_tokens=64 与 8192 两种变体；
     // Claude Code 主对话恒为流式，非流式小上限请求基本只来自辅助调用

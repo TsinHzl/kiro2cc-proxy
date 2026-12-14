@@ -18,12 +18,13 @@ import {
   useCredentialTodaySummary,
 } from '@/hooks/use-credentials'
 import { useIpGeo } from '@/hooks/use-ip-geo'
-import { ACCOUNT_STATE_VISUAL, accountLabel, deriveAccountState } from '@/lib/account-state'
+import { ACCOUNT_STATE_VISUAL, accountLabel, type AccountStateFor } from '@/lib/account-state'
 import { downloadCredentialUsageRecordsCsv } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
 
 interface CredentialDetailPageProps {
+  stateFor: AccountStateFor
   credentialId: number
   onBack: () => void
 }
@@ -37,7 +38,7 @@ const creditsText = (n: number) => (n >= 1e4 ? formatCompactToken(n) : n.toFixed
 const TAG =
   'inline-flex h-5 items-center gap-[5px] whitespace-nowrap rounded-[6px] border px-[7px] text-[11px] font-semibold'
 
-export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailPageProps) {
+export function CredentialDetailPage({ credentialId, stateFor, onBack }: CredentialDetailPageProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -52,8 +53,7 @@ export function CredentialDetailPage({ credentialId, onBack }: CredentialDetailP
   const usageSummary = summaryQuery.data
 
   const credential = credentialsData?.credentials.find((c) => c.id === credentialId)
-  // 详情页无余额查询上下文，hasBalance 恒 false：未查额度且零成功调用的账号显示为「待验证」
-  const visual = credential ? ACCOUNT_STATE_VISUAL[deriveAccountState(credential, false)] : null
+  const visual = credential ? ACCOUNT_STATE_VISUAL[stateFor(credential)] : null
   const title = credential ? accountLabel(credential) : `#${credentialId}`
 
   const records = recordsData?.records ?? []

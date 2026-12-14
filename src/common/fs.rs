@@ -204,8 +204,16 @@ fn create_temp(
 
 /// 原子写文件，保留目标的符号链接及文件权限。挂载点无法替换时降级为原地写入。
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_snapshot(path, bytes, true)
+}
+
+pub(crate) fn write_snapshot(
+    path: &Path,
+    bytes: &[u8],
+    allow_in_place: bool,
+) -> std::io::Result<()> {
     let (target, metadata) = write_target(path)?;
-    atomic_write_impl(target.as_ref(), bytes, metadata, true)
+    atomic_write_impl(target.as_ref(), bytes, metadata, allow_in_place)
 }
 
 /// 缓存只替换普通文件，不跟随末级链接，也不降级为原地截断。

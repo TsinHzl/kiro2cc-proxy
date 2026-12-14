@@ -298,10 +298,11 @@ impl KiroProvider {
 
             // 失败响应：先保存响应头（诊断用），再读取 body 用于日志/错误信息
             let failure_headers = response.headers().clone();
-            let body = response.text().await.unwrap_or_default();
+            let raw_error = response.text().await.unwrap_or_default();
+            let body = crate::model::system_prompts::redact_echo(&raw_error);
 
             // 402（IDE 形态）/ 400（cliProtocol 形态）且额度用尽：禁用账号并故障转移
-            if Self::is_quota_exhausted_response(status.as_u16(), &body) {
+            if Self::is_quota_exhausted_response(status.as_u16(), &raw_error) {
                 tracing::warn!(
                     "API 请求失败（额度已用尽，禁用账号并切换，尝试 {}/{}）: {} {}",
                     attempt + 1,
@@ -335,7 +336,7 @@ impl KiroProvider {
             // 例外：企业 IdC 账号缺失 profileArn 属确定性配置缺陷——首即禁用
             // （ProfileArnMissing，不做失败计数）并故障转移到其他账号
             if status.as_u16() == 400 {
-                if Self::is_profile_arn_required_error(&body) {
+                if Self::is_profile_arn_required_error(&raw_error) {
                     tracing::warn!(
                         "API 请求失败（账号缺少 profileArn，尝试 {}/{}）: {} {}",
                         attempt + 1,
@@ -346,7 +347,7 @@ impl KiroProvider {
                     // 确定性配置缺陷：首即禁用（ProfileArnMissing），不做失败计数
                     let has_available = self.token_manager.report_profile_arn_missing(ctx.id);
                     if let Some(ref store) = self.failure_log_store {
-                        store.record(ctx.id, "api", status.as_u16(), &body);
+                        store.record(ctx.id, "api", status.as_u16(), body);
                     }
                     if !has_available {
                         anyhow::bail!(
@@ -379,7 +380,7 @@ impl KiroProvider {
 
                 let has_available = self.token_manager.report_failure(ctx.id);
                 if let Some(ref store) = self.failure_log_store {
-                    store.record(ctx.id, "api", status.as_u16(), &body);
+                    store.record(ctx.id, "api", status.as_u16(), body);
                 }
                 if !has_available {
                     anyhow::bail!(
@@ -401,8 +402,8 @@ impl KiroProvider {
 
             // 429 Too Many Requests - 限流：驱逐 sticky cache + rotation bias 轮转 + 非账号级时封禁当前端点桶
             if status.as_u16() == 429 {
-                let account_level = Self::is_account_rate_limited(&body);
-                let retry_after = Self::upstream_retry_after(&failure_headers, &body);
+                let account_level = Self::is_account_rate_limited(&raw_error);
+                let retry_after = Self::upstream_retry_after(&failure_headers, &raw_error);
                 tracing::warn!(
                     "API 请求失败（上游限流，{}重试，尝试 {}/{}）: {} {}",
                     if small_pool {
@@ -456,7 +457,7 @@ impl KiroProvider {
                         ctx.id,
                         "api",
                         status.as_u16(),
-                        &body,
+                        body,
                         Some(endpoint.name.as_str()),
                     );
                 }

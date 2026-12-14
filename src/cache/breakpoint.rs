@@ -407,10 +407,11 @@ impl CacheAccounting {
         body: bytes::Bytes,
         tenant: String,
         kiro_model: String,
+        preset: Option<Arc<str>>,
     ) -> Option<Self> {
         let cache = Arc::clone(cache);
         match tokio::task::spawn_blocking(move || {
-            Self::from_request_blocking(cache, &body, &tenant, &kiro_model)
+            Self::from_request_blocking(cache, &body, &tenant, &kiro_model, preset.as_deref())
         })
         .await
         {
@@ -428,8 +429,18 @@ impl CacheAccounting {
         body: &[u8],
         tenant: &str,
         kiro_model: &str,
+        preset: Option<&str>,
     ) -> Option<Self> {
-        let raw: serde_json::Value = serde_json::from_slice(body).ok()?;
+        let mut raw: serde_json::Value = serde_json::from_slice(body).ok()?;
+        if let Some(text) = preset {
+            let obj = raw.as_object_mut()?;
+            let messages = obj.get_mut("messages")?.as_array_mut()?;
+            messages.retain(|msg| msg["role"] != "system");
+            obj.insert(
+                "system".into(),
+                serde_json::json!([{"type":"text","text":text}]),
+            );
+        }
         // 快路径：请求不含任何有效 cache_control 断点时，直接返回全普通输入计划（read=0, creation=0），
         // 跳过全量规范化 JSON + SHA-256 + 额外一轮 BPE 计数。
         if !has_cache_control(&raw) {
@@ -754,6 +765,56 @@ mod tests {
         let plan = cache.plan_at(&profile, now);
         cache.commit_at(&plan.pending, now);
         plan
+    }
+
+    #[test]
+    fn system_prompts_skip_invalid_cache_input() {
+        let cache = Arc::new(BreakpointCache::new(1, None));
+        for raw in ["[]", "null", "{}", r#"{"messages":false}"#] {
+            assert!(
+                CacheAccounting::from_request_blocking(
+                    cache.clone(),
+                    raw.as_bytes(),
+                    "tenant",
+                    "model",
+                    Some("preset"),
+                )
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn system_prompts_profile_ignores_original_and_keeps_message_breakpoints() {
+        let cache = Arc::new(BreakpointCache::new(1, None));
+        let plan = |body: &serde_json::Value, preset: &str| {
+            let acc = CacheAccounting::from_request_blocking(
+                cache.clone(),
+                &serde_json::to_vec(body).unwrap(),
+                "tenant",
+                "model",
+                Some(preset),
+            )
+            .unwrap();
+            acc.commit();
+            acc.plan
+        };
+        let mut body = cc_body(&[], "hello");
+        let text = long("preset", 1200);
+        let first = plan(&body, &text);
+        assert!(first.creation_5m > 0);
+        body["system"][0]["text"] = json!("changed");
+        body["messages"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, json!({"role":"system","content":"ignored"}));
+        assert_eq!(plan(&body, &text).read, first.total);
+        assert_eq!(plan(&body, "different").read, 0);
+        body["messages"] = json!([{"role":"user","content":"hello"}]);
+        for _ in 0..2 {
+            let p = plan(&body, &text);
+            assert_eq!((p.read, p.creation_5m), (0, 0));
+        }
     }
 
     #[test]

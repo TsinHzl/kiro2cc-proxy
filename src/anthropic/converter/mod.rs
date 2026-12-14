@@ -102,6 +102,7 @@ mod tools;
 mod websearch;
 
 pub use convert::convert_request;
+pub(crate) use convert::{convert_effective, replace_system};
 pub(crate) use history::EMPTY_USER_CONTENT_PLACEHOLDER;
 pub(crate) use model::map_model;
 pub use result::{ConversionError, ConversionResult};

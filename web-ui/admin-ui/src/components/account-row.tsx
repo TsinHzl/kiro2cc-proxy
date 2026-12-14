@@ -30,7 +30,7 @@ import {
   useUpdateCredential,
 } from '@/hooks/use-credentials'
 import { useNowTick } from '@/hooks/use-now-tick'
-import { ACCOUNT_STATE_VISUAL, accountLabel, deriveAccountState } from '@/lib/account-state'
+import { ACCOUNT_STATE_VISUAL, accountLabel, type AccountState } from '@/lib/account-state'
 import { formatAgo, formatCredits, localeTag } from '@/lib/locale'
 import { formatQuotaResetCountdown, isValidResetTimestamp } from '@/lib/quota-reset'
 import { extractErrorMessage, getSubscriptionColor } from '@/lib/utils'
@@ -57,6 +57,7 @@ function formatAbsolute(date: Date, t: TFunction): string {
 }
 
 export interface AccountRowProps {
+  state: AccountState
   credential: CredentialStatusItem
   /** 表格展示序号（页内连续行号，与底层 ID 分离） */
   sequence: number
@@ -79,6 +80,7 @@ export interface AccountRowProps {
 
 /** 账号表格行（设计稿 tbody tr）：10 列 = 选择框 / ID / 账号 / 状态 / 套餐 / 额度 / 调用 / RPM / 最后调用 / 操作 */
 export function AccountRow({
+  state,
   credential,
   sequence,
   balance,
@@ -94,7 +96,6 @@ export function AccountRow({
   onRefetchBalance,
 }: AccountRowProps) {
   const { t } = useTranslation()
-  const state = deriveAccountState(credential, balance !== null)
   const visual = ACCOUNT_STATE_VISUAL[state]
   const label = accountLabel(credential)
   const displayName = credential.nickname || t('credentials.accountFallbackName', { id: credential.id })

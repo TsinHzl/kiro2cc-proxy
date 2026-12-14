@@ -49,6 +49,7 @@ pub struct AppState {
     pub profile_arn: Option<String>,
     /// API Key 管理器（可选，启用多用户 API Key）
     pub api_key_manager: Option<Arc<ApiKeyManager>>,
+    pub system_prompts: Option<Arc<crate::model::system_prompts::PromptStore>>,
     /// 用量追踪器（可选，启用用量追踪）
     pub usage_tracker: Option<Arc<UsageTracker>>,
     /// RPM 追踪器（可选，启用 RPM 实时监控）
@@ -73,6 +74,7 @@ impl AppState {
             kiro_provider: None,
             profile_arn: None,
             api_key_manager: None,
+            system_prompts: None,
             usage_tracker: None,
             rpm_tracker: None,
             fingerprint_tracker: None,
@@ -206,10 +208,23 @@ pub async fn auth_middleware(
                 }
 
                 tracing::debug!(api_key_id = id, api_key_name = %name, "子 API Key 认证通过");
+                let preset = state.system_prompts.as_ref().and_then(|store| {
+                    let ua = request
+                        .headers()
+                        .get(axum::http::header::USER_AGENT)?
+                        .to_str()
+                        .ok()?;
+                    store.for_client(id, ua)
+                });
                 request.extensions_mut().insert(ApiKeyContext {
                     id,
                     bound_credential_ids,
                 });
+                if let Some(text) = preset {
+                    return crate::model::system_prompts::ACTIVE
+                        .scope(text, next.run(request))
+                        .await;
+                }
                 return next.run(request).await;
             }
             ApiKeyAuthResult::Expired => {

@@ -1049,6 +1049,7 @@ Features:
 - Adjust account priority
 - Check account balance
 - Reset account failure state
+- **Settings → System prompts → Manage prompts**: Save multiple presets and assign one per API key. Claude Code and Codex terminals and recognized official editor clients share the selection. It replaces all client system instructions on the next request. Choose **Default** to restore client prompts. Other clients are unaffected. Do not store secrets: remote token counting and full request dumps can include the preset.
 - **Documentation** page: client config generation (Claude Code / Codex CLI / OpenAI SDK / one-click CC Switch import), API reference and troubleshooting (examples auto-filled with the selected API key)
 
 **Admin API** (requires `x-api-key` or `Authorization: Bearer` header):
@@ -1056,6 +1057,7 @@ Features:
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/admin/credentials` | GET | List all accounts |
+| `/api/admin/system-prompt-presets` | GET / POST | Read presets and assignments / create, edit, delete or bind by API key (`presetId: null` unbinds) |
 | `/api/admin/credentials` | POST | Add an account |
 | `/api/admin/credentials/:id` | DELETE | Delete an account |
 | `/api/admin/credentials/:id/balance` | GET | Query balance |

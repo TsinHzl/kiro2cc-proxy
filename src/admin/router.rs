@@ -183,6 +183,10 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route("/dump-kiro-body/files/{name}", get(download_dump_file))
         .route("/dump-kiro-body/archive", get(download_dump_archive))
         .route(
+            "/system-prompt-presets",
+            get(super::system_prompts::list).post(super::system_prompts::update),
+        )
+        .route(
             "/ui-preferences",
             get(get_ui_preferences).put(update_ui_preferences),
         )
@@ -231,6 +235,52 @@ mod tests {
     use crate::model::config::Config;
     use parking_lot::RwLock;
     use std::sync::Arc;
+
+    #[tokio::test]
+    async fn system_prompts_require_admin_and_protect_bindings() {
+        use axum::{body::Body, http::Request};
+        use serde_json::json;
+        use tower_service::Service;
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let keys = crate::model::api_key::ApiKeyManager::load(dir.join("keys.json")).unwrap();
+        let key = keys
+            .create("one".into(), None, None, None, None, None)
+            .unwrap();
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let mut state = AdminState::new(
+            Arc::new(RwLock::new("test".into())),
+            AdminService::new(Arc::new(manager)),
+        )
+        .with_api_key_manager(Arc::new(keys));
+        state.system_prompts = Some(Arc::new(
+            crate::model::system_prompts::PromptStore::load(dir.join("prompts.json")).unwrap(),
+        ));
+        let app = create_admin_router(state);
+        let call = |auth: &str, data: serde_json::Value| {
+            let req = Request::builder()
+                .uri("/system-prompt-presets")
+                .method(if data.is_null() { "GET" } else { "POST" })
+                .header("x-api-key", auth)
+                .header("content-type", "application/json")
+                .body(Body::from(data.to_string()))
+                .unwrap();
+            app.clone().call(req)
+        };
+        assert_eq!(call(&key.key, json!(null)).await.unwrap().status(), 401);
+        let create = json!({"action":"create","name":"A","text":"test"});
+        let resp = call("test", create.clone()).await.unwrap();
+        assert_eq!(resp.status(), 200);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = saved["presets"].as_object().unwrap().keys().next().unwrap();
+        assert_eq!(call("test", create).await.unwrap().status(), 400);
+        let bind = |id: &str| json!({"action":"bind","keyId":key.id,"presetId":id});
+        assert_eq!(call("test", bind("unknown")).await.unwrap().status(), 404);
+        assert_eq!(call("test", bind(id)).await.unwrap().status(), 200);
+        let delete = json!({"action":"delete","id":id});
+        assert_eq!(call("test", delete).await.unwrap().status(), 409);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// 构造真实路由：导出端点漏挂、路径写错或与动态段冲突都会在构建时暴露。
     #[test]

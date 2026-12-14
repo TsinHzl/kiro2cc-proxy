@@ -347,12 +347,6 @@ export function SettingsPanel({
 
       <div className="flex flex-col gap-5 pb-[26px]">
         <Section icon={Server} title={t('settings.capService')}>
-          <Row label={t('prompts.title')} desc={t('prompts.desc')}>
-            <Button type="button" variant="ghost" onClick={onOpenPrompts}>
-              <FileText aria-hidden="true" />
-              {t('prompts.manage')}
-            </Button>
-          </Row>
           <Row label={t('settings.loadBalancingMode')} desc={t('settings.selectStrategyDesc')}>
             <Seg
               groupLabel={t('settings.loadBalancingMode')}
@@ -364,6 +358,12 @@ export function SettingsPanel({
               onSelect={changeMode}
               disabled={isLoadingMode || isSettingMode}
             />
+          </Row>
+          <Row label={t('prompts.title')} desc={t('prompts.desc')}>
+            <Button type="button" variant="ghost" onClick={onOpenPrompts}>
+              <FileText aria-hidden="true" />
+              {t('prompts.manage')}
+            </Button>
           </Row>
           <Row label={t('settings.suggestionMode')} desc={suggestionModeError ? t('common.loadFailed') : t('settings.suggestionModeDesc')}>
             <Sw

@@ -1,0 +1,43 @@
+web-ui/admin-ui/src/i18n/locales/zh.json
+  6e5c9f6aa09516f2 196-198
+web-ui/admin-ui/src/components/dashboard.tsx
+  6e5c9f6aa09516f2 2,22,32,36,38,151,200-205,277,289,292,295-296,376,628,649,700,932,977,1035
+web-ui/admin-ui/src/components/dashboard/use-balance-fetcher.ts
+  6e5c9f6aa09516f2 4,28,40-76,81,87-90,130,155,166,197,208,257,266,291-293
+web-ui/admin-ui/src/components/dashboard/credential-list.tsx
+  6e5c9f6aa09516f2 10,14,68,182
+web-ui/admin-ui/src/lib/account-state.ts
+  6e5c9f6aa09516f2 6-8,69-78,82-83,89,92,94-96,114,161-167
+web-ui/admin-ui/src/components/dashboard/dialogs.tsx
+  6e5c9f6aa09516f2 13,16,45,93
+web-ui/admin-ui/src/components/account-row.tsx
+  6e5c9f6aa09516f2 33,60,83
+web-ui/admin-ui/src/components/balance-dialog.tsx
+  6e5c9f6aa09516f2 20,27,155,157,203
+web-ui/admin-ui/src/components/credential-detail-page.tsx
+  6e5c9f6aa09516f2 21,27,41,56
+web-ui/admin-ui/scripts/account-state.test.mjs
+  6e5c9f6aa09516f2 1-49
+web-ui/admin-ui/src/i18n/locales/en.json
+  6e5c9f6aa09516f2 196-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4404ba2823063b2aca6f533e27382afbdd13c179",
+  "prompts": {
+    "6e5c9f6aa09516f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "147bbd40-0fb7-41b3-8446-f055333a9338",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 181,
+      "total_deletions": 66,
+      "accepted_lines": 181,
+      "overriden_lines": 0
+    }
+  }
+}

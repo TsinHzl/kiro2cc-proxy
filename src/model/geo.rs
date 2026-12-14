@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! 启动后更新 IPv4 XDB，日志 IP 始终在本地解析。
 
-use crate::http_client::{ProxyConfig, build_client};
+use crate::http_client::{ProxyConfig, client_builder};
 use crate::model::config::TlsBackend;
 use anyhow::ensure;
 use parking_lot::RwLock;
@@ -16,6 +16,8 @@ const XDB_URL: &str =
     "https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb";
 const XDB_FILE: &str = "ip2region_v4.xdb";
 const XDB_MAX_LEN: usize = 32 * 1024 * 1024;
+// 多个地址段可复用同一条记录，限制重复扫描的总字节数。
+const XDB_VALIDATION_FACTOR: usize = 4;
 const DOWNLOAD_TIMEOUT_SECS: u64 = 120;
 #[cfg(test)]
 static XDB_BYTES: &[u8] = include_bytes!("../../assets/ip2region_v4.xdb");
@@ -69,20 +71,26 @@ impl GeoStore {
     }
 
     pub async fn refresh(&self, proxy: Option<&ProxyConfig>, tls: TlsBackend) {
-        let result = match build_client(proxy, DOWNLOAD_TIMEOUT_SECS, tls) {
-            Ok(client) => self.download(&client, XDB_URL).await,
+        let result = match client_builder(proxy, DOWNLOAD_TIMEOUT_SECS, tls) {
+            Ok(builder) => self.download(builder, XDB_URL).await,
             Err(e) => Err(e),
         };
         self.finish(result);
     }
 
-    async fn download(&self, client: &reqwest::Client, url: &str) -> anyhow::Result<GeoResolver> {
+    async fn download(
+        &self,
+        builder: reqwest::ClientBuilder,
+        url: &str,
+    ) -> anyhow::Result<GeoResolver> {
+        let client = builder
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
         let mut response = client
             .get(url)
             .send()
             .await
             .map_err(reqwest::Error::without_url)?;
-        ensure!(response.url().as_str() == url, "归属地库下载发生重定向");
         ensure!(response.status() == 200, "下载状态 {}", response.status());
         if let Some(len) = response.content_length() {
             ensure!(len <= XDB_MAX_LEN as u64, "归属地库超过大小限制");
@@ -156,6 +164,7 @@ fn valid_xdb(data: &[u8]) -> bool {
         return false;
     }
     let mut pos = first;
+    let mut remaining = data.len() * XDB_VALIDATION_FACTOR;
     let index = data[XDB_HEADER_LEN..XDB_MIN_LEN].chunks_exact(XDB_VECTOR_INDEX_ENTRY_SIZE);
     for (bucket, entry) in index.enumerate() {
         let end = le32(&entry[4..]);
@@ -177,10 +186,12 @@ fn valid_xdb(data: &[u8]) -> bool {
                 || ptr >= first
                 || len == 0
                 || len > first - ptr
+                || len > remaining
                 || std::str::from_utf8(&data[ptr..ptr + len]).is_err()
             {
                 return false;
             }
+            remaining -= len;
             ip = last + 1;
         }
         if ip != (bucket as u64 + 1) << 16 {
@@ -404,6 +415,21 @@ mod tests {
         assert!(result.is_err());
     }
 
+    #[test]
+    fn rejects_excessive_repeated_record_validation() {
+        let mut data = XDB_BYTES.to_vec();
+        let first = le32(&data[8..]);
+        let record = data[first..]
+            .chunks_exact(XDB_SEGMENT_INDEX_SIZE)
+            .find(|seg| u16::from_le_bytes([seg[8], seg[9]]) >= 96)
+            .unwrap();
+        let fields = record[8..].to_vec();
+        for seg in data[first..].chunks_exact_mut(XDB_SEGMENT_INDEX_SIZE) {
+            seg[8..].copy_from_slice(&fields);
+        }
+        assert!(!valid_xdb(&data));
+    }
+
     async fn fetch(
         store: &GeoStore,
         status: u16,
@@ -413,20 +439,37 @@ mod tests {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/ip.xdb", listener.local_addr().unwrap());
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let builder = reqwest::Client::builder().no_proxy();
         let serve = async {
             let (mut stream, _) = listener.accept().await.unwrap();
+            drop(listener);
             let mut lines = BufReader::new(&mut stream).lines();
             let request = lines.next_line().await.unwrap().unwrap();
             assert_eq!(request, "GET /ip.xdb HTTP/1.1");
             while !lines.next_line().await.unwrap().unwrap().is_empty() {}
-            let header = format!("HTTP/1.1 {status} Test\r\nContent-Length: {length}\r\n\r\n");
+            let location = if status == 302 {
+                "Location: /other\r\n"
+            } else {
+                ""
+            };
+            let header = format!(
+                "HTTP/1.1 {status} Test\r\n{location}Connection: close\r\nContent-Length: {length}\r\n\r\n"
+            );
             stream.write_all(header.as_bytes()).await.unwrap();
             stream.write_all(bytes).await.unwrap();
             stream.shutdown().await.unwrap();
         };
-        let (result, ()) = tokio::join!(store.download(&client, &url), serve);
+        let (result, ()) = tokio::join!(store.download(builder, &url), serve);
         result
+    }
+
+    #[tokio::test]
+    async fn download_rejects_redirect_without_following_it() {
+        let dir = std::env::temp_dir().join(format!("kiro-geo-{}", uuid::Uuid::new_v4()));
+        let store = GeoStore::load(&dir).await;
+        let error = fetch(&store, 302, b"", 0).await.err().unwrap();
+        assert!(error.to_string().contains("302"));
+        assert!(!dir.exists());
     }
 
     async fn update(store: &GeoStore, status: u16, bytes: &[u8]) {

@@ -10,6 +10,7 @@ export interface GeoInfo {
 }
 
 const GEO_REFRESH_MS = 2_000
+const GEO_RETRY_WINDOW_MS = 30_000
 
 export function useIpGeo(ips: string[]): Map<string, GeoInfo | null> {
   const uniqueIps = [...new Set(ips)].filter(Boolean)
@@ -20,7 +21,10 @@ export function useIpGeo(ips: string[]): Map<string, GeoInfo | null> {
     gcTime: 0,
     retry: 1,
     refetchInterval: ({ state }) =>
-      state.status === 'success' && state.data?.updating ? GEO_REFRESH_MS : false,
+      state.data?.updating &&
+      (state.status === 'success' || Date.now() - state.dataUpdatedAt < GEO_RETRY_WINDOW_MS)
+        ? GEO_REFRESH_MS
+        : false,
   })
   return new Map(Object.entries(data?.data ?? {}))
 }

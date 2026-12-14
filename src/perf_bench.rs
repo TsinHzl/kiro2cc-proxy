@@ -592,7 +592,8 @@ fn run_all_benchmarks() {
             elapsed_all.as_secs_f64() * 1000.0 / iterations as f64,
         );
 
-        let geo = GeoResolver::new(std::path::Path::new("assets")).unwrap();
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let geo = GeoResolver::new(&assets).unwrap();
         // 抽样测试公网 IP 命中率（复现 ip2region 0.1.0 漏查 Bug）与吞吐
         let ips: Vec<String> = (1..=200u8)
             .flat_map(|b| (0..5u8).map(move |c| format!("114.{b}.{c}.1")))

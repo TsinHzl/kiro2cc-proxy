@@ -50,6 +50,14 @@ pub fn build_client(
     timeout_secs: u64,
     tls_backend: TlsBackend,
 ) -> anyhow::Result<Client> {
+    Ok(client_builder(proxy, timeout_secs, tls_backend)?.build()?)
+}
+
+pub(crate) fn client_builder(
+    proxy: Option<&ProxyConfig>,
+    timeout_secs: u64,
+    tls_backend: TlsBackend,
+) -> anyhow::Result<reqwest::ClientBuilder> {
     let mut builder = Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(timeout_secs))
@@ -77,7 +85,7 @@ pub fn build_client(
         tracing::debug!("HTTP Client 使用代理: {}", proxy_config.url);
     }
 
-    Ok(builder.build()?)
+    Ok(builder)
 }
 
 #[cfg(test)]

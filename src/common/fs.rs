@@ -204,18 +204,28 @@ fn create_temp(
 
 /// 原子写文件，保留目标的符号链接及文件权限。挂载点无法替换时降级为原地写入。
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    atomic_write_impl(path, bytes, true)
+    let (target, metadata) = write_target(path)?;
+    atomic_write_impl(target.as_ref(), bytes, metadata, true)
 }
 
-/// 缓存更新不能截断旧文件；无法原子替换时保留旧版本。
+/// 缓存只替换普通文件，不跟随末级链接，也不降级为原地截断。
 pub(crate) fn atomic_replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    atomic_write_impl(path, bytes, false)
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Some(meta),
+        Ok(_) => return Err(std::io::Error::other("缓存目标不是普通文件")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    atomic_write_impl(path, bytes, metadata, false)
 }
 
-fn atomic_write_impl(path: &Path, bytes: &[u8], allow_in_place: bool) -> std::io::Result<()> {
+fn atomic_write_impl(
+    path: &Path,
+    bytes: &[u8],
+    _metadata: Option<std::fs::Metadata>,
+    allow_in_place: bool,
+) -> std::io::Result<()> {
     use std::io::Write;
-    let (target, _metadata) = write_target(path)?;
-    let path = target.as_ref();
     ensure_parent_dir(path)?;
     let (tmp, mut file) = create_temp(|| unique_tmp_path(path))?;
     let mut cleanup = TempFileCleanup::new(&tmp);
@@ -410,6 +420,35 @@ mod tests {
         atomic_write(&target, b"two").unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"two");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_replace_rejects_links_and_special_files() {
+        use std::os::unix::fs::{FileTypeExt, symlink};
+        use std::os::unix::net::UnixListener;
+
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let target = dir.join("keep");
+        let link = dir.join("link");
+        let socket = dir.join("sock");
+        std::fs::write(&target, b"original").unwrap();
+        symlink("keep", &link).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let link_result = atomic_replace(&link, b"cache");
+        let socket_result = atomic_replace(&socket, b"cache");
+        let saved = std::fs::read(&target).unwrap();
+        let is_socket = std::fs::symlink_metadata(&socket)
+            .unwrap()
+            .file_type()
+            .is_socket();
+        drop(listener);
+        std::fs::remove_dir_all(dir).unwrap();
+
+        assert!(link_result.is_err());
+        assert_eq!(saved, b"original");
+        assert!(socket_result.is_err() && is_socket);
     }
 
     #[cfg(unix)]

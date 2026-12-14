@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import axios from 'axios'
 import { storage } from '@/lib/storage'
+import { createUnauthorizedController } from '@/lib/admin-auth'
 import { downloadFile } from '@/lib/download'
 import type {
   CredentialsStatusResponse,
@@ -49,6 +50,28 @@ const api = axios.create({
   },
 })
 
+const unauthorizedController = createUnauthorizedController(storage)
+
+export function registerUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedController.register(handler)
+}
+
+export function resetUnauthorizedNotice(): void {
+  unauthorizedController.reset()
+}
+
+/**
+ * 使用轻量级受保护端点校验管理员密码（绕过 api 实例拦截器，避免登录校验本身触发全局退登）
+ */
+export async function verifyAdminPassword(apiKey: string): Promise<void> {
+  await axios.get('/api/admin/server-info', {
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+    },
+  })
+}
+
 // 请求拦截器添加 API Key
 api.interceptors.request.use((config) => {
   const apiKey = storage.getApiKey()
@@ -57,6 +80,15 @@ api.interceptors.request.use((config) => {
   }
   return config
 })
+
+// 响应拦截器：服务端返回 401 时清理失效的本地密码并通知回到登录页
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    unauthorizedController.handleError(error)
+    return Promise.reject(error)
+  }
+)
 
 // 获取所有凭据状态
 export async function getCredentials(): Promise<CredentialsStatusResponse> {
@@ -420,6 +452,10 @@ export async function getAuthKeys(): Promise<{ adminPsw: string }> {
 
 export async function setAuthKeys(payload: { adminPsw?: string }): Promise<{ success: boolean; message: string }> {
   const { data } = await api.put<{ success: boolean; message: string }>('/config/auth-keys', payload)
+  if (data.success && payload.adminPsw) {
+    storage.setApiKey(payload.adminPsw)
+    unauthorizedController.reset()
+  }
   return data
 }
 

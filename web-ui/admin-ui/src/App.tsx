@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import i18n from '@/i18n'
 import { storage } from '@/lib/storage'
@@ -20,14 +20,16 @@ function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [checking, setChecking] = useState(() => Boolean(storage.getApiKey()))
 
-  useEffect(() => {
-    registerUnauthorizedHandler(() => {
-      queryClient.clear()
-      setIsLoggedIn(false)
-      toast.error(i18n.t('login.sessionExpired'))
-    })
-    return () => registerUnauthorizedHandler(null)
+  const handleSessionExpired = useCallback(() => {
+    queryClient.clear()
+    setIsLoggedIn(false)
+    toast.error(i18n.t('login.sessionExpired'))
   }, [queryClient])
+
+  useEffect(() => {
+    registerUnauthorizedHandler(handleSessionExpired)
+    return () => registerUnauthorizedHandler(null)
+  }, [handleSessionExpired])
 
   useEffect(() => {
     let cancelled = false
@@ -35,22 +37,24 @@ function App() {
       setChecking(false)
       return
     }
-    checkStoredAdminSession(storage, verifyAdminPassword).then((result) => {
+    const controller = new AbortController()
+    checkStoredAdminSession(storage, (apiKey) =>
+      verifyAdminPassword(apiKey, controller.signal)
+    ).then((result) => {
       if (cancelled) return
       if (result === 'authenticated') {
         resetUnauthorizedNotice()
         setIsLoggedIn(true)
       } else if (result === 'invalid') {
-        queryClient.clear()
-        setIsLoggedIn(false)
-        toast.error(i18n.t('login.sessionExpired'))
+        handleSessionExpired()
       }
       setChecking(false)
     })
     return () => {
       cancelled = true
+      controller.abort()
     }
-  }, [queryClient])
+  }, [handleSessionExpired])
 
   const handleLogin = () => {
     resetUnauthorizedNotice()

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import axios from 'axios'
 import { storage } from '@/lib/storage'
-import { createUnauthorizedController } from '@/lib/admin-auth'
+import { createUnauthorizedController, runAdminPasswordUpdate } from '@/lib/admin-auth'
 import { downloadFile } from '@/lib/download'
 import type {
   CredentialsStatusResponse,
@@ -60,15 +60,20 @@ export function resetUnauthorizedNotice(): void {
   unauthorizedController.reset()
 }
 
+/** 管理员密码校验超时（ms）：避免后端挂起时启动期长期白屏或登录表单卡死 */
+const VERIFY_PASSWORD_TIMEOUT_MS = 10_000
+
 /**
  * 使用轻量级受保护端点校验管理员密码（绕过 api 实例拦截器，避免登录校验本身触发全局退登）
  */
-export async function verifyAdminPassword(apiKey: string): Promise<void> {
+export async function verifyAdminPassword(apiKey: string, signal?: AbortSignal): Promise<void> {
   await axios.get('/api/admin/server-info', {
     headers: {
       'Content-Type': 'application/json',
       'x-api-key': apiKey,
     },
+    timeout: VERIFY_PASSWORD_TIMEOUT_MS,
+    signal,
   })
 }
 
@@ -473,12 +478,10 @@ export async function getAuthKeys(): Promise<{ adminPsw: string }> {
 }
 
 export async function setAuthKeys(payload: { adminPsw?: string }): Promise<{ success: boolean; message: string }> {
-  const { data } = await api.put<{ success: boolean; message: string }>('/config/auth-keys', payload)
-  if (data.success && payload.adminPsw) {
-    storage.setApiKey(payload.adminPsw)
-    unauthorizedController.reset()
-  }
-  return data
+  return runAdminPasswordUpdate(storage, unauthorizedController, payload.adminPsw, async () => {
+    const { data } = await api.put<{ success: boolean; message: string }>('/config/auth-keys', payload)
+    return data
+  })
 }
 
 // ============ 支持的模型 ============

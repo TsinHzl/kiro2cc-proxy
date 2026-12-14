@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { storage } from '@/lib/storage'
 import { isUnauthorizedError } from '@/lib/admin-auth'
@@ -87,7 +87,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             className="h-9 rounded-[8px] text-[12.5px]"
           />
           <Button type="submit" className="mt-2.5 h-9 w-full rounded-[8px]" disabled={!apiKey.trim() || loading}>
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {loading ? <RefreshCw className="animate-spin" aria-hidden="true" /> : null}
             {loading ? t('login.verifying') : t('login.loginButton')}
           </Button>
         </form>

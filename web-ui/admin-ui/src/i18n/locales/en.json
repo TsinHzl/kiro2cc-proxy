@@ -922,7 +922,10 @@
   },
   "login": {
     "description": "Enter the Admin Password to access the admin panel",
-    "loginButton": "Log In"
+    "loginButton": "Log In",
+    "verifying": "Verifying...",
+    "invalidPassword": "Invalid admin password, please try again",
+    "sessionExpired": "Admin session expired, please log in again"
   },
   "prompts": {
     "title": "System prompts",

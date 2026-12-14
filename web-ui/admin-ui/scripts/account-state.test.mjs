@@ -10,7 +10,7 @@ registerHooks({
       : specifier, context)
   },
 })
-const { deriveAccountState: derive, accountStateGroup } = await import('../src/lib/account-state.ts')
+const { deriveAccountState: derive, accountStateGroup, crossedAccountExpiry } = await import('../src/lib/account-state.ts')
 const now = Date.parse('2026-12-14T12:00:00+08:00')
 const item = {
   id: 3, disabled: false, healthStatus: 'healthy', successCount: 488,
@@ -45,5 +45,26 @@ test('缺失或无效时间不推断过期，已有告警和异常不被待刷�
     assert.equal(derive({ ...item, expiresAt, successCount: 0 }, false, false, now), 'pending')
   }
   assert.equal(derive({ ...item, healthStatus: 'warning' }, true, false, now), 'warning')
+  assert.equal(derive({ ...item, healthStatus: 'warning' }, true, true, now), 'query_error')
   assert.equal(derive({ ...item, healthStatus: 'degraded' }, true, true, now), 'error')
+})
+
+test('原有筛选分组保持不变，告警与异常仍合并', () => {
+  for (const state of ['quota_exceeded', 'quota_limit_reached', 'disabled', 'healthy', 'pending']) {
+    assert.equal(accountStateGroup(state), state)
+  }
+  assert.equal(accountStateGroup('warning'), 'abnormal')
+  assert.equal(accountStateGroup('error'), 'abnormal')
+})
+
+test('多个账号在同一心跳到期只需同步一次，下次心跳不重复触发', () => {
+  const at = ms => ({ ...item, expiresAt: new Date(now + ms).toISOString() })
+  const rows = [at(5000), { ...at(30000), id: 4 }]
+  assert.equal(crossedAccountExpiry(rows, now, now + 30000), true)
+  assert.equal(crossedAccountExpiry(rows, now + 30000, now + 60000), false)
+  assert.equal(crossedAccountExpiry([at(30000)], now, now + 30000), true)
+  assert.equal(crossedAccountExpiry([
+    at(0), at(30001), { ...at(1), disabled: true },
+    { ...item, expiresAt: null }, { ...item, expiresAt: 'invalid' },
+  ], now, now + 30000), false)
 })

@@ -168,7 +168,7 @@
     "filterDisabled": "Disabled",
     "filterQuotaExceeded": "Quota exhausted",
     "filterQuotaLimitReached": "Reserve Protection",
-    "filterPending": "Pending",
+    "filterPending": "Verify / Refresh",
     "colId": "ID",
     "colAccount": "Account",
     "colState": "Status",

@@ -168,7 +168,7 @@
     "filterDisabled": "禁用",
     "filterQuotaExceeded": "额度耗尽",
     "filterQuotaLimitReached": "保留保护",
-    "filterPending": "待验证",
+    "filterPending": "待验证 / 待刷新",
     "colId": "ID",
     "colAccount": "账号",
     "colState": "状态",

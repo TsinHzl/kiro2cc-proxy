@@ -34,6 +34,7 @@ import { extractErrorMessage } from '@/lib/utils'
 import {
   accountLabel,
   accountStateGroup,
+  crossedAccountExpiry,
   deriveAccountState,
   type AccountStateFor,
   sortCredentials,
@@ -118,7 +119,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
   // 每日统计汇总页的区间选择：提升持有，下钻日明细返回后保持
   const [dailySummaryRange, setDailySummaryRange] = useState<SummaryRangeKey>('7')
   const [dailySummaryCustomRange, setDailySummaryCustomRange] = useState<CustomRange | null>(null)
-  const cancelVerifyRef = useRef(false)
   // 单账号重查余额的防重入标记（见 handleRefetchBalance）
   const refetchingBalanceIds = useRef<Set<number>>(new Set())
   const [currentPage, setCurrentPage] = useState(1)
@@ -149,6 +149,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   // 余额拉取逻辑群（缓存清理 / 首次拉取 / 返回刷新 / 切 tab 刷新 / 新增账号拉取 / 积分重算）
   const {
     balanceMap, failedBalanceIds, fetchBalance, finishBalanceBatch,
+    verifyRun, syncCredentialsIfIdle,
     loadingBalanceIds, setLoadingBalanceIds,
     liveCreditsTotal, setLiveCreditsTotal,
     liveCreditsQueried, setLiveCreditsQueried,
@@ -198,6 +199,14 @@ export function Dashboard({ onLogout }: DashboardProps) {
   // ===== 指标条派生数据（仅用现有接口，缺数据一律降级为 null）=====
   const allCredentials = data?.credentials ?? []
   const nowMs = useNowTick()
+  const previousTick = useRef(nowMs)
+  useEffect(() => {
+    const before = previousTick.current
+    previousTick.current = nowMs
+    if (data && crossedAccountExpiry(data.credentials, before, nowMs)) {
+      syncCredentialsIfIdle()
+    }
+  }, [data, nowMs, syncCredentialsIfIdle])
   const stateFor = useCallback<AccountStateFor>(
     c => deriveAccountState(c, balanceMap.has(c.id), failedBalanceIds.has(c.id), nowMs),
     [balanceMap, failedBalanceIds, nowMs],
@@ -374,6 +383,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setLoadingBalanceIds(prev => new Set(prev).add(id))
     try {
       await fetchBalance(id)
+      if (data?.credentials.some(c => c.id === id && c.disabled)) handleViewBalance(id)
     } catch (error) {
       toast.error(t('credentials.toastOpFailed', { message: extractErrorMessage(error) }))
     } finally {
@@ -586,22 +596,17 @@ export function Dashboard({ onLogout }: DashboardProps) {
   // 刷新（逐个查询余额，避免瞬时并发）；兼具原独立刷新按钮的职责：
   // 重拉账号运行时快照（失败计数/健康状态/自动禁用等）
   const handleQueryCurrentPageInfo = async () => {
-    refetch()
     // 与切 tab 刷新口径对齐：同步失效每日统计（今日消耗积分/请求数/缓存命中率等）
     queryClient.invalidateQueries({ queryKey: ['dailyUsage'] })
     const allCredentials = data?.credentials || []
-
-    if (allCredentials.length === 0) {
-      toast.error(t('dashboard.toastNoQueryable'))
-      return
-    }
 
     const ids = allCredentials
       .filter(credential => !credential.disabled)
       .map(credential => credential.id)
 
     if (ids.length === 0) {
-      toast.error(t('dashboard.toastNoQueryableEnabled'))
+      void refetch()
+      toast.error(t(allCredentials.length ? 'dashboard.toastNoQueryableEnabled' : 'dashboard.toastNoQueryable'))
       return
     }
 
@@ -657,7 +662,17 @@ export function Dashboard({ onLogout }: DashboardProps) {
   }
 
   // 批量验活
+  const finishVerify = () => {
+    verifyRun.current = null
+    setVerifying(false)
+    syncCredentialsIfIdle()
+  }
+
   const handleBatchVerify = async () => {
+    if (verifyRun.current) {
+      setVerifyDialogOpen(true)
+      return
+    }
     if (selectedIds.size === 0) {
       toast.error(t('dashboard.toastSelectToVerify'))
       return
@@ -665,11 +680,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
     // 初始化状态
     setVerifying(true)
-    cancelVerifyRef.current = false
+    const run = Symbol()
+    verifyRun.current = run
     const ids = Array.from(selectedIds)
     setVerifyProgress({ current: 0, total: ids.length })
-
-    let successCount = 0
 
     // 初始化结果，所有凭据状态为 pending
     const initialResults = new Map<number, VerifyResult>()
@@ -679,13 +693,20 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setVerifyResults(initialResults)
     setVerifyDialogOpen(true)
 
-    // 开始验活
-    for (let i = 0; i < ids.length; i++) {
-      // 检查是否取消
-      if (cancelVerifyRef.current) {
-        toast.info(t('dashboard.toastVerifyCancelled'))
-        break
+    try {
+      const success = await verifySelected(ids, run)
+      if (verifyRun.current === run) {
+        toast.success(t('dashboard.toastVerifyDone', { success, total: ids.length }))
       }
+    } finally {
+      if (verifyRun.current === run) finishVerify()
+    }
+  }
+
+  const verifySelected = async (ids: number[], run: symbol) => {
+    let successCount = 0
+    for (let i = 0; i < ids.length; i++) {
+      if (verifyRun.current !== run) break
 
       const id = ids[i]
 
@@ -698,6 +719,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       try {
         const balance = await fetchBalance(id)
+        if (verifyRun.current !== run) break
         successCount++
 
         // 更新为成功状态
@@ -711,6 +733,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
           return newResults
         })
       } catch (error) {
+        if (verifyRun.current !== run) break
         // 更新为失败状态
         setVerifyResults(prev => {
           const newResults = new Map(prev)
@@ -727,22 +750,17 @@ export function Dashboard({ onLogout }: DashboardProps) {
       setVerifyProgress({ current: i + 1, total: ids.length })
 
       // 添加延迟防止封号（最后一个不需要延迟）
-      if (i < ids.length - 1 && !cancelVerifyRef.current) {
+      if (i < ids.length - 1) {
         await new Promise(resolve => setTimeout(resolve, 2000))
       }
     }
-
-    setVerifying(false)
-
-    if (!cancelVerifyRef.current) {
-      toast.success(t('dashboard.toastVerifyDone', { success: successCount, total: ids.length }))
-    }
+    return successCount
   }
 
   // 取消验活
   const handleCancelVerify = () => {
-    cancelVerifyRef.current = true
-    setVerifying(false)
+    finishVerify()
+    toast.info(t('dashboard.toastVerifyCancelled'))
   }
 
   // 切换负载均衡模式

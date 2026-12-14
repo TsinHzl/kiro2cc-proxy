@@ -75,6 +75,20 @@ export function accountStateGroup(state: AccountState) {
   return state
 }
 
+/** 仅在跨过旧到期点时同步快照，不对已过期账号反复轮询。 */
+export function crossedAccountExpiry(
+  items: readonly CredentialStatusItem[],
+  previousMs: number,
+  nowMs: number,
+): boolean {
+  if (nowMs <= previousMs) return false
+  return items.some(item => {
+    if (item.disabled || !item.expiresAt) return false
+    const expiry = Date.parse(item.expiresAt)
+    return previousMs < expiry && expiry <= nowMs
+  })
+}
+
 /** 余额可能保留上次的成功值，最近查询结果单独判断。 */
 export function deriveAccountState(
   item: CredentialStatusItem,

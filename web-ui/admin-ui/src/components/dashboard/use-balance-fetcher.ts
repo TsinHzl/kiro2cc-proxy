@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Dashboard 余额拉取逻辑（自 dashboard.tsx 拆出，纯代码搬移）
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { isCancelledError, type QueryClient } from '@tanstack/react-query'
 import { getCredentialBalance } from '@/api/credentials'
 import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
@@ -34,6 +34,7 @@ export function useBalanceFetcher({
   const prevDailyView = useRef<string | null>(null)
   const initialBalanceFetchDone = useRef(false)
   const isFetchingBalances = useRef(false)
+  const verifyRun = useRef<symbol | null>(null)
   const prevEnabledIdsRef = useRef<Set<number> | null>(null)
   const credentialsRef = useRef(credentials)
 
@@ -45,13 +46,22 @@ export function useBalanceFetcher({
     retry: false,
   })
 
+  // 批量查余额与验活可以重叠，由最后结束的批次或请求同步列表。
+  const syncCredentialsIfIdle = useCallback(() => {
+    if (isFetchingBalances.current || verifyRun.current) return
+    if (!queryClient.isFetching({ queryKey: ['credential-balance'] })) void refetch()
+  }, [queryClient, refetch])
+
   useEffect(() => queryClient.getQueryCache().subscribe(event => {
     if (event.type !== 'updated' || event.query.queryKey[0] !== 'credential-balance') return
     const { action } = event
     if (action.type !== 'success' && action.type !== 'error') return
     if (action.type === 'error' && isCancelledError(action.error)) return
     const id = event.query.queryKey[1]
-    if (typeof id !== 'number' || !credentialsRef.current?.some(c => c.id === id && !c.disabled)) return
+    if (typeof id !== 'number') return
+    // 禁用账号也可能最后返回，但其余额不参与汇总。
+    syncCredentialsIfIdle()
+    if (!credentialsRef.current?.some(c => c.id === id && !c.disabled)) return
     if (action.type === 'success') {
       setBalanceMap(prev => new Map(prev).set(id, action.data))
     }
@@ -63,15 +73,11 @@ export function useBalanceFetcher({
       else next.delete(id)
       return next
     })
-    // 查询可能触发续期；批量拉取在整批结束后统一同步快照。
-    if (!isFetchingBalances.current && !queryClient.isFetching({ queryKey: ['credential-balance'] })) {
-      refetch()
-    }
-  }), [queryClient, refetch])
+  }), [queryClient, syncCredentialsIfIdle])
 
   const finishBalanceBatch = () => {
     isFetchingBalances.current = false
-    refetch()
+    syncCredentialsIfIdle()
   }
 
   // 只保留当前仍存在的凭据缓存，避免删除后残留旧数据
@@ -291,6 +297,8 @@ export function useBalanceFetcher({
     failedBalanceIds,
     fetchBalance,
     finishBalanceBatch,
+    verifyRun,
+    syncCredentialsIfIdle,
     loadingBalanceIds,
     setLoadingBalanceIds,
     liveCreditsTotal,

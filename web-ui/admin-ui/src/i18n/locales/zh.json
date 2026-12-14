@@ -909,7 +909,10 @@
   },
   "login": {
     "description": "请输入 Admin Password 以访问管理面板",
-    "loginButton": "登录"
+    "loginButton": "登录",
+    "verifying": "验证中...",
+    "invalidPassword": "管理员密码错误，请检查后重试",
+    "sessionExpired": "管理密码已失效，请重新登录"
   },
   "changelog": {
     "pageTitle": "更新日志",

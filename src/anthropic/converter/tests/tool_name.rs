@@ -68,6 +68,15 @@ fn test_long_names_sharing_prefix_do_not_collide() {
 }
 
 #[test]
+fn test_oversized_name_is_shortened_but_not_registered() {
+    // 超过登记上限的原名不进还原表，避免请求方用超长名撑大常驻内存
+    let huge = format!("{MCP_PREFIX}{}", "z".repeat(4096));
+    let short = shorten_tool_name(&huge);
+    assert_eq!(short.chars().count(), MAX_TOOL_NAME_LEN);
+    assert_eq!(restore_tool_name(&short), short);
+}
+
+#[test]
 fn test_restore_leaves_unknown_names_untouched() {
     assert_eq!(restore_tool_name("Read"), "Read");
     // 恰好 64 个字符但不是缩短产物（未登记）：原样返回

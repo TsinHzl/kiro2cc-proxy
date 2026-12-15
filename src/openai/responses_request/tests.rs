@@ -501,6 +501,29 @@ fn mcp_namespace_tools_are_flattened_and_recorded() {
 }
 
 #[test]
+fn flatten_tool_name_differs_from_messages_shortened_name() {
+    // Messages 路径（anthropic::converter::shorten_tool_name）对超长名同样截断 55 字符加
+    // 8 位哈希。两条路径对同一个长名必须得到不同结果：还原表是进程级共享的，若相等，
+    // Claude Code 先登记的还原项会把这里的扁平名误还原成未展开的长名，
+    // 响应层随后查不到 namespace（Codex 报 unsupported call）。
+    use crate::anthropic::converter::{restore_tool_name, shorten_tool_name};
+
+    let ns = "mcp__plugin_optimus-frontend_avalonia-docs";
+    let leaf = "lookup_wpf_to_avalonia_mapping";
+    let full = format!("{ns}__{leaf}");
+
+    let flat = flatten_tool_name(ns, leaf);
+    let short = shorten_tool_name(&full);
+    assert_eq!(flat.chars().count(), 64);
+    assert_eq!(short.chars().count(), 64);
+    assert_ne!(flat, short);
+
+    // 缩短名已登记会被还原；扁平名必须原样返回，响应层才能按它查 namespace
+    assert_eq!(restore_tool_name(&short), full);
+    assert_eq!(restore_tool_name(&flat), flat);
+}
+
+#[test]
 fn flatten_tool_name_is_valid_deterministic_and_collision_free() {
     // 正常情况只是拼接
     assert_eq!(flatten_tool_name("mcp__a", "b"), "mcp__a__b");

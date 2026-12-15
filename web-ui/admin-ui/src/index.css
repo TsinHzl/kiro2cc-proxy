@@ -712,6 +712,21 @@
       inset 0 1px 2px rgba(0, 0, 0, .32),
       inset 0 0 0 0.5px var(--glass-border);
   }
+
+  /* mermaid 图表（pele 渲染）：把 --pele-* 变量映射到项目主题令牌，亮暗主题自动切换；
+     SVG 自身颜色均引用这些变量，无需随主题重新渲染 */
+  .mermaid-diagram {
+    --pele-bg: transparent;
+    --pele-fg: var(--ink);
+    --pele-muted: var(--ink-3);
+    --pele-line: var(--ink-2);
+    --pele-surface: color-mix(in srgb, var(--surface-2) 45%, transparent);
+    --pele-surface-alt: var(--surface-3);
+    --pele-border: var(--hairline-2);
+    --pele-accent: var(--brand);
+    --pele-font: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+    --pele-font-mono: "IBM Plex Mono", monospace;
+  }
 }
 
 /* 组件类白名单（design.md 决策 2）：仅以下三类落 CSS，其余一律 Tailwind 原子类。

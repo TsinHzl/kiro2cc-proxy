@@ -2,7 +2,6 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useTheme } from '@/hooks/use-theme'
 import { copyToClipboard } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
 import { MathView } from './math'
@@ -33,7 +32,7 @@ function loadHighlighter(): Promise<boolean> {
 
 type MermaidRenderer = (code: string, theme: 'light' | 'dark') => Promise<string>
 
-// mermaid 及其图表依赖（d3 / cytoscape 等）体积远大于 highlight.js，仅在首次出现 mermaid 代码块时加载；
+// pele 渲染模块约 1 MB（含各图表解析器，按图表类型动态加载），仅在首次出现 mermaid 代码块时加载；
 // 加载失败后允许新挂载的代码块再次尝试
 let mermaidLoading: Promise<MermaidRenderer | null> | null = null
 
@@ -60,7 +59,7 @@ function plainHtml(body: string): string {
  * 模型输出属于不可信内容，所以不引入原始 HTML 支持，链接也只放行 http(s)。
  * dangerouslySetInnerHTML 共三处：math.tsx 承载 KaTeX（trust:false）生成的公式 HTML；
  * CodeBlock 承载 highlight.js 高亮结果，或 escapeHtml 转义后的纯文本，均不含原始模型输出；
- * MermaidBlock 承载 mermaid strict 安全级别下经内部 DOMPurify 清洗的 SVG。
+ * MermaidBlock 承载 pele 转义文本并过滤链接 / 样式后生成的 SVG。
  */
 
 type Block =
@@ -309,17 +308,19 @@ function CodeBlock({ lang, body, closed }: { lang: string; body: string; closed:
 }
 
 /**
- * mermaid 代码块：围栏闭合后异步渲染为 SVG 图表（懒加载 mermaid 渲染模块）。
+ * mermaid 代码块：围栏闭合后异步渲染为 SVG 图表（懒加载 pele 渲染模块）。
  * 渲染中/加载失败/语法错误时回退为普通代码块展示源码，保证内容不丢失。
- * 渲染结果由 mermaid 在 strict 安全级别下经内部 DOMPurify 清洗。
+ * 渲染结果由 pele 转义文本并过滤链接 / 样式后生成；配色走 --pele-* CSS 变量，
+ * 随亮暗主题自动切换，无需重新渲染。
  */
 function MermaidBlock({ body }: { body: string }) {
-  const { theme } = useTheme()
   const [svg, setSvg] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let live = true
+    // 入参变化后旧图即失效：清空 svg 进入「渲染中」回退源码，避免新图完成前继续展示旧内容
+    setSvg(null)
     setFailed(false)
     void loadMermaid().then(async (render) => {
       if (!render) {
@@ -327,16 +328,17 @@ function MermaidBlock({ body }: { body: string }) {
         return
       }
       try {
-        const html = await render(body, theme)
+        const html = await render(body, 'light')
         if (live) setSvg(html)
-      } catch {
+      } catch (err) {
+        console.warn('[mermaid] render failed, fallback to source', err)
         if (live) setFailed(true)
       }
     })
     return () => {
       live = false
     }
-  }, [body, theme])
+  }, [body])
 
   if (failed) return <CodeBlock lang="mermaid" body={body} closed />
   if (svg === null) {

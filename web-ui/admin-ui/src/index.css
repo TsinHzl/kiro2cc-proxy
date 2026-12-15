@@ -640,6 +640,11 @@
     background-color: color-mix(in srgb, var(--surface-2) 45%, transparent);
   }
 
+  /* 表格家族分组行：默认半透明 surface-2 底；极光玻璃下全透明，直接透出页面极光渐变 */
+  .bg-group-row {
+    background-color: color-mix(in srgb, var(--surface-2) 45%, transparent);
+  }
+
   :root.canvas-gradient .bg-chat-canvas .bg-panel-head {
     background-color: transparent;
     background-image: none;
@@ -661,6 +666,10 @@
   :root.canvas-gradient .bg-chat-canvas .bg-panel-foot {
     background-color: transparent;
     border-top-color: var(--glass-border);
+  }
+
+  :root.canvas-gradient .bg-chat-canvas .bg-group-row {
+    background-color: transparent;
   }
 
   /* 主按钮、开关与玻璃态次级控件（--brand ↔ --brand-hover 均已过对比度审计，禁用态保留原底色） */

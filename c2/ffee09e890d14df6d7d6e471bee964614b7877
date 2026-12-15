@@ -1,0 +1,29 @@
+web-ui/admin-ui/src/components/playground/mermaid-render.ts
+  8bfc3fe7005d65c2 2,5-7,9-11,13-14,16-20,23-27
+web-ui/admin-ui/vite.config.ts
+  8bfc3fe7005d65c2 44
+web-ui/admin-ui/src/components/playground/markdown.tsx
+  8bfc3fe7005d65c2 35,62,311,313-314,322-323,331,333-334
+web-ui/admin-ui/src/index.css
+  8bfc3fe7005d65c2 715-729
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "c2ffee09e890d14df6d7d6e471bee964614b7877",
+  "prompts": {
+    "8bfc3fe7005d65c2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6d8292f7-a925-49e7-802b-d255ec6c3b89",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 57,
+      "overriden_lines": 0
+    }
+  }
+}

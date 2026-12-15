@@ -907,7 +907,6 @@
     "colPricing": "输入 / 缓存读取 / 输出",
     "colPricingHint": "美元每百万 tokens",
     "colStatus": "状态",
-    "colActions": "操作",
     "statusRateSynced": "已同步",
     "statusRateMissing": "倍率缺失",
     "copyIdLabel": "复制模型 ID",

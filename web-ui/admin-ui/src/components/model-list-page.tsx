@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { FootSep, Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
 import { PageHead } from '@/components/page-head'
 import { SearchBox, UpdatedAgo } from '@/components/toolbar'
-import { CELL, ICON_BTN, PANEL, PANEL_FOOT, ROW_HOVER, TH_BASE, TableScroll } from '@/components/table-kit'
+import { CELL, PANEL, PANEL_FOOT, ROW_HOVER, TH_BASE, TableScroll } from '@/components/table-kit'
 import { TAG_BASE } from '@/components/api-key-row'
 import { useModels } from '@/hooks/use-credentials'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -94,7 +94,7 @@ const RATE_STATUS: Readonly<Record<RateStatus, { cls: string; pip: string; label
 
 /** 指标卡脚注最多列出的家族数 */
 const FAMILY_PREVIEW = 3
-const COLUMN_WIDTHS: (number | undefined)[] = [44, undefined, 118, 124, 96, 158, 140, 108, 52]
+const COLUMN_WIDTHS: (number | undefined)[] = [44, undefined, 118, 124, 96, 158, 140, 108]
 
 /**
  * 单模型定价文案：`$5 / $0.5 / $25`，单位美元/百万 tokens。
@@ -355,7 +355,6 @@ export function ModelListPage() {
                 <th className={TH_BASE}>{t('models.colRateMultiplier')}</th>
                 <th className={TH_BASE}>{t('models.colPricing')}</th>
                 <th className={TH_BASE}>{t('models.colStatus')}</th>
-                <th className={`${TH_BASE} text-right`}>{t('models.colActions')}</th>
               </tr>
             </thead>
             <tbody className="[&_tr:last-child>td]:border-b-0">
@@ -383,7 +382,7 @@ export function ModelListPage() {
                   <Fragment key={group.name}>
                     {/* 设计稿 .grp 分组行：家族名 + 数量 + 该组倍率区间 */}
                     <tr className="bg-group-row">
-                      <td colSpan={COLUMN_WIDTHS.length - 2} className="border-b-[0.5px] border-hairline px-3 py-[7px]">
+                      <td colSpan={COLUMN_WIDTHS.length - 1} className="border-b-[0.5px] border-hairline px-3 py-[7px]">
                         <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-2">
                           <Boxes className="size-[13px] flex-none text-ink-3" strokeWidth={1.7} aria-hidden="true" />
                           {familyLabel(group.name, t)}
@@ -392,7 +391,7 @@ export function ModelListPage() {
                           </span>
                         </span>
                       </td>
-                      <td colSpan={2} className="border-b-[0.5px] border-hairline px-3 py-[7px] text-right">
+                      <td colSpan={1} className="border-b-[0.5px] border-hairline px-3 py-[7px] text-right">
                         <span className="whitespace-nowrap font-mono text-[10.5px] tabular-nums text-ink-3">
                           {formatRateRange(rateRange(group.models))}
                         </span>
@@ -415,6 +414,15 @@ export function ModelListPage() {
                             <div className="flex min-w-0 flex-col gap-[3px]">
                               <div className="flex min-w-0 items-center gap-2">
                                 <span className="truncate font-mono text-[12px] text-ink">{model.id}</span>
+                                <button
+                                  type="button"
+                                  className="grid size-5 flex-none place-items-center rounded-[5px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                  title={t('models.copyIdLabel')}
+                                  aria-label={t('models.copyIdLabel')}
+                                  onClick={() => handleCopyId(model.id)}
+                                >
+                                  <Copy className="size-[13px]" strokeWidth={1.7} aria-hidden="true" />
+                                </button>
                                 {isRecentlyAdded(model.released_at) && (
                                   <span className={BADGE_NEW} title={model.released_at ?? ''}>
                                     {t('models.badgeRecentlyAdded')}
@@ -491,19 +499,6 @@ export function ModelListPage() {
                               <span className={`size-[5px] flex-none rounded-full ${visual.pip}`} aria-hidden="true" />
                               {t(visual.labelKey)}
                             </span>
-                          </td>
-                          <td className={CELL}>
-                            <div className="flex justify-end">
-                              <button
-                                type="button"
-                                className={ICON_BTN}
-                                title={t('models.copyIdLabel')}
-                                aria-label={t('models.copyIdLabel')}
-                                onClick={() => handleCopyId(model.id)}
-                              >
-                                <Copy className="size-[13px]" strokeWidth={1.7} aria-hidden="true" />
-                              </button>
-                            </div>
                           </td>
                         </tr>
                       )

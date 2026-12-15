@@ -909,7 +909,6 @@
     "colPricing": "Input / Cache Read / Output",
     "colPricingHint": "USD per million tokens",
     "colStatus": "Status",
-    "colActions": "Actions",
     "statusRateSynced": "Synced",
     "statusRateMissing": "Missing",
     "copyIdLabel": "Copy model ID",

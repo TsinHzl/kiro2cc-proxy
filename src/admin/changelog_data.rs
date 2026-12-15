@@ -69,6 +69,44 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.12".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "API Key 列表展示今日和近 30 天的 Credits 用量",
+                        "The API key list now shows today's and the last 30 days' Credits usage",
+                    ),
+                    Bilingual::new(
+                        "账号管理页无账号时显示空态引导，随明暗主题切换，并可直接添加账号或导入 KAM",
+                        "The account page shows an empty-state guide when no accounts exist, follows the light and dark theme, and links to adding an account or importing KAM",
+                    ),
+                    Bilingual::new(
+                        "服务启动后自动下载并更新 IP 归属地库，管理端与用户端自动刷新当前页",
+                        "The IP geolocation database now updates automatically after startup, and the admin and user panels refresh the current page",
+                    ),
+                ]),
+                improve_group(vec![Bilingual::new(
+                    "API Key 请求列分行显示输入和输出 Token，并统一用量统计时区为北京时间",
+                    "The API key request column shows input and output tokens on separate lines, and usage statistics now use Beijing time",
+                )]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复超过 64 字符的 MCP 工具名导致上游返回 400 的问题，超长名称缩短后发送并在响应中还原（#84）",
+                        "Fixed upstream 400 errors caused by MCP tool names longer than 64 characters. Long names are now shortened for the upstream and restored in responses (#84)",
+                    ),
+                    Bilingual::new(
+                        "修复关闭添加账号和 KAM 导入弹窗后键盘焦点丢失的问题",
+                        "Fixed keyboard focus being lost after closing the add-account and KAM import dialogs",
+                    ),
+                    Bilingual::new(
+                        "加固 IP 归属地库更新的缓存替换安全，双端短暂故障恢复后重新轮询",
+                        "Hardened cache replacement for IP geolocation database updates, and resumed polling after brief dual-end failures recover",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.11".to_string(),
             is_latest: false,
             groups: vec![

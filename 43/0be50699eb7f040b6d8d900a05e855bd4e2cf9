@@ -1,0 +1,25 @@
+web-ui/admin-ui/src/components/model-list-page.tsx
+  8bfc3fe7005d65c2 385
+web-ui/admin-ui/src/index.css
+  8bfc3fe7005d65c2 643-647,671-674
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "430be50699eb7f040b6d8d900a05e855bd4e2cf9",
+  "prompts": {
+    "8bfc3fe7005d65c2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6d8292f7-a925-49e7-802b-d255ec6c3b89",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 10,
+      "total_deletions": 1,
+      "accepted_lines": 10,
+      "overriden_lines": 0
+    }
+  }
+}

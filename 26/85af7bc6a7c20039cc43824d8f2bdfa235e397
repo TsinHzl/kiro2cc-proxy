@@ -1,0 +1,49 @@
+.github/workflows/build.yaml
+  8bfc3fe7005d65c2 91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "2685af7bc6a7c20039cc43824d8f2bdfa235e397",
+  "prompts": {
+    "3c7992f89a11c7a6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "41577131-5fa0-44fd-a5c7-4aa1bb56c60b",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 170,
+      "total_deletions": 0,
+      "accepted_lines": 170,
+      "overriden_lines": 0
+    },
+    "8bfc3fe7005d65c2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6d8292f7-a925-49e7-802b-d255ec6c3b89",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 62,
+      "total_deletions": 65,
+      "accepted_lines": 59,
+      "overriden_lines": 0
+    },
+    "8e989931ef732e8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "72418602-60b2-4802-abc0-0bf9eed527f0",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 155,
+      "total_deletions": 0,
+      "accepted_lines": 155,
+      "overriden_lines": 0
+    }
+  }
+}

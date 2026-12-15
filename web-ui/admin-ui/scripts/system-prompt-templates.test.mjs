@@ -7,18 +7,33 @@ function templates(lang) {
   return JSON.parse(readFileSync(file, 'utf8')).prompts.templates
 }
 
-test('中英文各提供十套可直接保存的独立模板', () => {
+const STRUCTURE = {
+  zh: ['适用场景：', '不适用场景：', '工作流程：', '输出要求：', '边界与检查：'],
+  en: ['When to use:', 'When not to use:', 'Workflow:', 'Output:', 'Boundaries and checks:'],
+}
+
+test('中英文各提供十六套可直接保存的独立模板', () => {
   const zh = templates('zh')
   const en = templates('en')
   assert.ok(zh && en, '缺少模板词典')
   assert.deepEqual(Object.keys(zh), Object.keys(en))
   for (const items of [zh, en]) {
     const presets = Object.values(items)
-    assert.equal(presets.length, 10)
+    assert.equal(presets.length, 16)
     for (const field of ['name', 'text']) {
       const values = presets.map(item => item[field].trim())
       assert.ok(values.every(Boolean))
-      assert.equal(new Set(values).size, 10)
+      assert.equal(new Set(values).size, 16)
+    }
+  }
+})
+
+test('每套模板统一包含适用/不适用场景、工作流程、输出要求与边界检查', () => {
+  for (const lang of ['zh', 'en']) {
+    for (const [id, item] of Object.entries(templates(lang))) {
+      for (const marker of STRUCTURE[lang]) {
+        assert.ok(item.text.includes(marker), `${lang}.${id} 缺少「${marker}」`)
+      }
     }
   }
 })

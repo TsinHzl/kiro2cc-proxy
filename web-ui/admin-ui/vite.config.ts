@@ -41,6 +41,11 @@ export default defineConfig({
           if (id.includes('/node_modules/highlight.js/') || id.includes('/playground/highlight.ts')) {
             return 'app-highlight'
           }
+          // mermaid 渲染模块同理：只把入口放独立块，图表依赖留给 Rollup 按动态 import 自然拆分，
+          // 避免把 mermaid 全部图表塞进同 chunk 随首张图一起拉取
+          if (id.includes('/playground/mermaid-render.ts')) {
+            return 'app-mermaid'
+          }
           if (id.includes('/src/components/playground/')) {
             return 'app-playground'
           }

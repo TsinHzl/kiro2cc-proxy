@@ -2,6 +2,7 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useTheme } from '@/hooks/use-theme'
 import { copyToClipboard } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
 import { MathView } from './math'
@@ -30,6 +31,23 @@ function loadHighlighter(): Promise<boolean> {
   return loading
 }
 
+type MermaidRenderer = (code: string, theme: 'light' | 'dark') => Promise<string>
+
+// mermaid 及其图表依赖（d3 / cytoscape 等）体积远大于 highlight.js，仅在首次出现 mermaid 代码块时加载；
+// 加载失败后允许新挂载的代码块再次尝试
+let mermaidLoading: Promise<MermaidRenderer | null> | null = null
+
+function loadMermaid(): Promise<MermaidRenderer | null> {
+  mermaidLoading ??= import('./mermaid-render').then(
+    (m) => m.renderMermaid,
+    () => {
+      mermaidLoading = null
+      return null
+    },
+  )
+  return mermaidLoading
+}
+
 /** 纯文本回退：未加载完成或语言未知时，转义后按原样显示 */
 function plainHtml(body: string): string {
   if (escape) return escape(body)
@@ -40,8 +58,9 @@ function plainHtml(body: string): string {
  * 轻量 Markdown 渲染：只覆盖对话里常见的语法（标题 / 列表 / 引用 / 表格 / 代码块 /
  * 行内代码 / 粗斜体 / 链接 / LaTeX 公式），直接产出 React 元素。
  * 模型输出属于不可信内容，所以不引入原始 HTML 支持，链接也只放行 http(s)。
- * dangerouslySetInnerHTML 共两处：math.tsx 承载 KaTeX（trust:false）生成的公式 HTML；
- * CodeBlock 承载 highlight.js 高亮结果，或 escapeHtml 转义后的纯文本，均不含原始模型输出。
+ * dangerouslySetInnerHTML 共三处：math.tsx 承载 KaTeX（trust:false）生成的公式 HTML；
+ * CodeBlock 承载 highlight.js 高亮结果，或 escapeHtml 转义后的纯文本，均不含原始模型输出；
+ * MermaidBlock 承载 mermaid strict 安全级别下经内部 DOMPurify 清洗的 SVG。
  */
 
 type Block =
@@ -225,26 +244,9 @@ function renderInline(text: string): ReactNode[] {
   return nodes
 }
 
-function CodeBlock({ lang, body, closed }: { lang: string; body: string; closed: boolean }) {
+function CodeFrame({ lang, body, children }: { lang: string; body: string; children: ReactNode }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
-  const [ready, setReady] = useState(() => highlighter !== null)
-
-  useEffect(() => {
-    if (ready) return
-    let live = true
-    void loadHighlighter().then((ok) => {
-      if (live && ok) setReady(true)
-    })
-    return () => {
-      live = false
-    }
-  }, [ready])
-
-  const html = useMemo(
-    () => (ready && closed && highlighter ? highlighter(lang, body) : null),
-    [ready, closed, lang, body],
-  )
 
   const handleCopy = async () => {
     try {
@@ -269,6 +271,32 @@ function CodeBlock({ lang, body, closed }: { lang: string; body: string; closed:
           {copied ? t('common.copied') : t('common.copy')}
         </button>
       </div>
+      {children}
+    </div>
+  )
+}
+
+function CodeBlock({ lang, body, closed }: { lang: string; body: string; closed: boolean }) {
+  const [ready, setReady] = useState(() => highlighter !== null)
+
+  useEffect(() => {
+    if (ready) return
+    let live = true
+    void loadHighlighter().then((ok) => {
+      if (live && ok) setReady(true)
+    })
+    return () => {
+      live = false
+    }
+  }, [ready])
+
+  const html = useMemo(
+    () => (ready && closed && highlighter ? highlighter(lang, body) : null),
+    [ready, closed, lang, body],
+  )
+
+  return (
+    <CodeFrame lang={lang} body={body}>
       <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.65] text-ink">
         <code
           className="hljs"
@@ -276,7 +304,55 @@ function CodeBlock({ lang, body, closed }: { lang: string; body: string; closed:
           dangerouslySetInnerHTML={{ __html: html ?? plainHtml(body) }}
         />
       </pre>
-    </div>
+    </CodeFrame>
+  )
+}
+
+/**
+ * mermaid 代码块：围栏闭合后异步渲染为 SVG 图表（懒加载 mermaid 渲染模块）。
+ * 渲染中/加载失败/语法错误时回退为普通代码块展示源码，保证内容不丢失。
+ * 渲染结果由 mermaid 在 strict 安全级别下经内部 DOMPurify 清洗。
+ */
+function MermaidBlock({ body }: { body: string }) {
+  const { theme } = useTheme()
+  const [svg, setSvg] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    setFailed(false)
+    void loadMermaid().then(async (render) => {
+      if (!render) {
+        if (live) setFailed(true)
+        return
+      }
+      try {
+        const html = await render(body, theme)
+        if (live) setSvg(html)
+      } catch {
+        if (live) setFailed(true)
+      }
+    })
+    return () => {
+      live = false
+    }
+  }, [body, theme])
+
+  if (failed) return <CodeBlock lang="mermaid" body={body} closed />
+  if (svg === null) {
+    return (
+      <CodeFrame lang="mermaid" body={body}>
+        <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.65] text-ink-3">{body}</pre>
+      </CodeFrame>
+    )
+  }
+  return (
+    <CodeFrame lang="mermaid" body={body}>
+      <div
+        className="mermaid-diagram overflow-x-auto px-3 py-3 [&>svg]:mx-auto [&>svg]:block [&>svg]:max-w-full"
+        dangerouslySetInnerHTML={{ __html: svg }}
+      />
+    </CodeFrame>
   )
 }
 
@@ -292,6 +368,10 @@ const HEADING_CLASS: Record<number, string> = {
 function renderBlock(block: Block, key: number): ReactNode {
   switch (block.type) {
     case 'code':
+      // 只有围栏闭合（非流式半成品）的 mermaid 代码块才尝试渲染，流式期间先按普通代码块显示
+      if (block.closed && block.lang.toLowerCase() === 'mermaid') {
+        return <MermaidBlock key={key} body={block.body} />
+      }
       return <CodeBlock key={key} lang={block.lang} body={block.body} closed={block.closed} />
     case 'math':
       return <MathView key={key} tex={block.tex} display />

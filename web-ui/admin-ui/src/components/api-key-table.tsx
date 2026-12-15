@@ -20,7 +20,7 @@ const COLUMNS: { labelKey: string; num?: boolean }[] = [
   { labelKey: 'apiKeys.colStatus' },
   { labelKey: 'apiKeys.colBound' },
   { labelKey: 'apiKeys.colSpendLimit' },
-  { labelKey: 'apiKeys.colListRequests', num: true },
+  { labelKey: 'apiKeys.colListRequests' },
   { labelKey: 'apiKeys.colRpm', num: true },
   { labelKey: 'apiKeys.colUsage' },
   { labelKey: 'apiKeys.colActivated' },

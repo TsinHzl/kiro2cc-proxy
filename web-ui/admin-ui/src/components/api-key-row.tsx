@@ -242,7 +242,7 @@ export function ApiKeyRow({
       </td>
 
       {/* 请求次数；输入、输出 Token 分行显示，悬停查看完整数值 */}
-      <td className={`${CELL} text-right`}>
+      <td className={`${CELL} text-left`}>
         <div className="font-mono text-[12px] font-semibold tabular-nums text-ink">
           {requests.toLocaleString(localeTag())}
           <span className="ml-0.5 text-[10px] font-normal text-ink-3">{t('apiKeys.requestsUnit')}</span>

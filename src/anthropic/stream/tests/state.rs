@@ -287,6 +287,38 @@ mod tests {
     }
 
     #[test]
+    fn test_tool_use_name_restored_for_shortened_tool() {
+        // issue #84：超长工具名发往上游时被缩短，响应里的 tool_use 必须还原成客户端原名
+        let original = format!(
+            "mcp__plugin_optimus-frontend_avalonia-docs__{}",
+            "m".repeat(30)
+        );
+        let short = crate::anthropic::converter::shorten_tool_name(&original);
+        assert_ne!(short, original);
+
+        let mut ctx = StreamContext::new_with_thinking("test-model", 1, false);
+        ctx.generate_initial_events();
+        let events = ctx.process_tool_use(&crate::kiro::model::events::ToolUseEvent {
+            name: short,
+            tool_use_id: "tool_1".to_string(),
+            input: "{}".to_string(),
+            stop: false,
+        });
+        let name = events
+            .iter()
+            .find(|e| {
+                e.event == "content_block_start" && e.data["content_block"]["type"] == "tool_use"
+            })
+            .map(|e| {
+                e.data["content_block"]["name"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            });
+        assert_eq!(name.as_deref(), Some(original.as_str()));
+    }
+
+    #[test]
     fn test_text_delta_after_tool_use_restarts_text_block() {
         let mut ctx = StreamContext::new_with_thinking("test-model", 1, false);
 

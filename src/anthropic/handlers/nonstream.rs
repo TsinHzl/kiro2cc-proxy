@@ -508,7 +508,7 @@ pub(crate) async fn handle_non_stream_request(
                             tool_uses.push(json!({
                                 "type": "tool_use",
                                 "id": tool_use.tool_use_id,
-                                "name": tool_use.name,
+                                "name": crate::anthropic::converter::restore_tool_name(&tool_use.name),
                                 "input": input
                             }));
                         }

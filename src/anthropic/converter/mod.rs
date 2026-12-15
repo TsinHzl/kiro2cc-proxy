@@ -17,6 +17,7 @@
 //! - `message`: 消息内容解析（文本/图片/tool_result）
 //! - `pdf`: PDF 文本提取
 //! - `tools`: 工具定义转换与 tool_use/tool_result 配对校验
+//! - `tool_name`: 超过上游 64 字符限制的工具名缩短与响应侧还原
 //! - `fields`: additionalModelRequestFields 构建
 //! - `thinking`: thinking 前缀生成与模型谓词
 //! - `history`: 历史消息构建与合并
@@ -94,10 +95,12 @@ mod tests {
     mod session;
     mod thinking_gpt;
     mod tool_images;
+    mod tool_name;
     mod tools;
     mod websearch;
 }
 mod thinking;
+mod tool_name;
 mod tools;
 mod websearch;
 
@@ -107,6 +110,9 @@ pub(crate) use history::EMPTY_USER_CONTENT_PLACEHOLDER;
 pub(crate) use model::map_model;
 pub use result::{ConversionError, ConversionResult};
 pub(crate) use session::{explicit_session_uuid, fill_session_if_absent};
+pub(crate) use tool_name::restore_tool_name;
+#[cfg(test)]
+pub(crate) use tool_name::shorten_tool_name;
 pub use tools::{
     DEFAULT_WRITE_CHUNKING_MAX_LINES, set_write_chunking_max_lines, write_chunking_max_lines,
 };

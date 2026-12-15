@@ -5,6 +5,7 @@ use crate::kiro::model::requests::conversation::Message;
 use crate::kiro::model::requests::tool::{InputSchema, Tool, ToolResult, ToolSpecification};
 
 use super::schema::normalize_json_schema;
+use super::tool_name::shorten_tool_name;
 
 /// 验证并过滤 tool_use/tool_result 配对
 ///
@@ -230,7 +231,8 @@ pub(super) fn convert_tools(tools: &Option<Vec<crate::anthropic::types::Tool>>) 
 
         converted.push(Tool {
             tool_specification: ToolSpecification {
-                name: name.to_string(),
+                // 上游限制工具名 ≤ 64 字符，超长名缩短后发送，响应侧再还原
+                name: shorten_tool_name(name),
                 description,
                 input_schema: InputSchema::from_json(normalize_json_schema(serde_json::json!(
                     t.input_schema

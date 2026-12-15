@@ -20,6 +20,7 @@ use super::prompt::{
 };
 use super::result::ConversionError;
 use super::thinking::{generate_thinking_prefix, gpt_anti_pseudo_tag_hint, has_thinking_tags};
+use super::tool_name::shorten_tool_name;
 
 /// 历史 assistant 文本回传上游前的净化：先整块剥离文本化思考（标记行 + 正文 + 时长行），
 /// 再剥末尾的 credits 汇总行，最后剥 dim 样式码（含模型模仿产生的字面 `[2m…[0m` 整行包裹），
@@ -462,7 +463,11 @@ pub(super) fn convert_assistant_message(
                         "tool_use" => {
                             if let (Some(id), Some(name)) = (block.id, block.name) {
                                 let input = block.input.unwrap_or(serde_json::json!({}));
-                                tool_uses.push(ToolUseEntry::new(id, name).with_input(input));
+                                // 与 tools 定义使用同一缩短规则，保证历史引用的工具名能匹配
+                                tool_uses.push(
+                                    ToolUseEntry::new(id, shorten_tool_name(&name))
+                                        .with_input(input),
+                                );
                             }
                         }
                         _ => {}

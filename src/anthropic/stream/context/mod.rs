@@ -977,7 +977,7 @@ impl StreamContext {
                 "content_block": {
                     "type": "tool_use",
                     "id": tool_use.tool_use_id,
-                    "name": tool_use.name,
+                    "name": crate::anthropic::converter::restore_tool_name(&tool_use.name),
                     "input": {}
                 }
             }),

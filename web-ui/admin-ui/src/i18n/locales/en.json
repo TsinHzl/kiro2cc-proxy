@@ -99,7 +99,7 @@
     "navSystem": "System",
     "navCredentials": "Credentials",
     "navDailyStats": "Usage Log",
-    "navModels": "Supported Models",
+    "navModels": "Model List",
     "navChat": "Chat",
     "navLogs": "Logs",
     "navSettings": "Settings",
@@ -874,7 +874,7 @@
     "collapseMessage": "Collapse"
   },
   "models": {
-    "pageTitle": "Supported Models",
+    "pageTitle": "Model List",
     "headNote": "Models callable through this proxy and their billing multipliers (all supported models are those supported by the accounts currently added)",
     "sourceLive": "Multipliers from live upstream query",
     "sourceFallback": "Fell back to the local static table",

@@ -99,7 +99,7 @@
     "navSystem": "系统",
     "navCredentials": "账号管理",
     "navDailyStats": "使用日志",
-    "navModels": "支持模型",
+    "navModels": "模型列表",
     "navChat": "对话",
     "navLogs": "查看日志",
     "navSettings": "设置",
@@ -872,7 +872,7 @@
     "collapseMessage": "收起"
   },
   "models": {
-    "pageTitle": "支持模型",
+    "pageTitle": "模型列表",
     "headNote": "可通过本代理调用的模型清单与计费倍率（支持的所有模型为当前已加入账号所支持的模型）",
     "sourceLive": "倍率来自上游实时查询",
     "sourceFallback": "已回退本地静态表",

@@ -28,6 +28,7 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.10", features = ["v1", "v4", "fast-rng"] }
 fastrand = "2"
 sha2 = "0.10"
+regex = "1"         # 脱敏规则匹配（原为间接依赖，Cargo.lock 已含）
 hex = "0.4"
 base64 = "0.22"
 crc = "3"           # CRC32C 计算

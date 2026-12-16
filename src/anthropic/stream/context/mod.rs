@@ -95,6 +95,7 @@ pub struct StreamContext {
     effort: Option<String>,
     /// 思考文本化转换器（None = 关闭，出站事件原样输出）
     thinking_text: Option<crate::anthropic::stream::ThinkingTextRewriter>,
+    redactor: Option<crate::redact::StreamRestorer<'static>>,
     /// 响应前缀防护：剔除模型偶发回声用户 `<system-reminder>` 块的情况（见模块文档）
     echo_guard: super::echo_guard::ResponseEchoGuard,
     /// 请求计时起点（进入 handler 时注入；None = 未注入，落库时不计耗时）
@@ -135,6 +136,7 @@ impl StreamContext {
         Self {
             state_manager: SseStateManager::new(),
             thinking_text: None,
+            redactor: crate::redact::StreamRestorer::from_global(),
             model: model.into(),
             message_id: format!("msg_{}", Uuid::new_v4().to_string().replace('-', "")),
             input_tokens,
@@ -314,8 +316,12 @@ impl StreamContext {
 
     /// 出站事件统一经此处理：开启文本化时改写 thinking 块，否则原样返回
     pub(crate) fn render_outbound(&mut self, events: Vec<SseEvent>) -> Vec<SseEvent> {
-        match self.thinking_text.as_mut() {
+        let events = match self.thinking_text.as_mut() {
             Some(rewriter) => rewriter.rewrite(events),
+            None => events,
+        };
+        match self.redactor.as_mut() {
+            Some(restorer) => restorer.process(events),
             None => events,
         }
     }

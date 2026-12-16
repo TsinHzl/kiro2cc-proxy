@@ -1108,6 +1108,7 @@ dependencies = [
  "libc",
  "mime_guess",
  "parking_lot",
+ "regex",
  "reqwest",
  "rust-embed",
  "serde",

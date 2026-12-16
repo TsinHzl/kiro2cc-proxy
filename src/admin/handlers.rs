@@ -511,6 +511,85 @@ fn persist_show_session_credits(
     })
 }
 
+/// GET /api/admin/config/redact-secrets
+pub async fn get_redact_secrets() -> impl IntoResponse {
+    Json(super::types::RedactSwitchResponse {
+        enabled: crate::redact::Scope::current().secrets,
+    })
+}
+
+/// PUT /api/admin/config/redact-secrets（热切换并持久化；仅影响之后的新请求）
+pub async fn set_redact_secrets(
+    State(state): State<AdminState>,
+    Json(payload): Json<super::types::SetRedactSwitchRequest>,
+) -> impl IntoResponse {
+    let _guard = state.persist_lock.lock();
+    if let Some(ref config_path) = state.config_path
+        && let Err(e) = persist_redact_field(config_path, "redactSecrets", payload.enabled)
+    {
+        tracing::error!("持久化密钥脱敏开关失败: {}", e);
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!(error)),
+        )
+            .into_response();
+    }
+    crate::redact::set_redact_secrets(payload.enabled);
+
+    Json(SuccessResponse::new(if payload.enabled {
+        "密钥脱敏已开启"
+    } else {
+        "密钥脱敏已关闭"
+    }))
+    .into_response()
+}
+
+/// GET /api/admin/config/redact-personal
+pub async fn get_redact_personal() -> impl IntoResponse {
+    Json(super::types::RedactSwitchResponse {
+        enabled: crate::redact::Scope::current().personal,
+    })
+}
+
+/// PUT /api/admin/config/redact-personal（热切换并持久化；仅影响之后的新请求）
+pub async fn set_redact_personal(
+    State(state): State<AdminState>,
+    Json(payload): Json<super::types::SetRedactSwitchRequest>,
+) -> impl IntoResponse {
+    let _guard = state.persist_lock.lock();
+    if let Some(ref config_path) = state.config_path
+        && let Err(e) = persist_redact_field(config_path, "redactPersonal", payload.enabled)
+    {
+        tracing::error!("持久化个人信息脱敏开关失败: {}", e);
+        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!(error)),
+        )
+            .into_response();
+    }
+    crate::redact::set_redact_personal(payload.enabled);
+
+    Json(SuccessResponse::new(if payload.enabled {
+        "个人信息脱敏已开启"
+    } else {
+        "个人信息脱敏已关闭"
+    }))
+    .into_response()
+}
+
+/// 将脱敏开关写回 config.json
+fn persist_redact_field(
+    config_path: &std::path::Path,
+    field: &str,
+    enabled: bool,
+) -> anyhow::Result<()> {
+    persist_config_field(config_path, |json| {
+        json[field] = serde_json::Value::Bool(enabled);
+    })
+}
+
 /// GET /api/admin/config/cli-protocol
 /// 获取全局 kiro-cli 请求形态开关
 pub async fn get_cli_protocol(State(state): State<AdminState>) -> impl IntoResponse {
@@ -1092,6 +1171,30 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(json["dumpKiroBody"], serde_json::Value::Bool(false));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_persist_redact_fields_roundtrip() {
+        let dir = temp_config_dir("redact");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"host":"127.0.0.1"}"#).unwrap();
+
+        persist_redact_field(&path, "redactSecrets", true).unwrap();
+        persist_redact_field(&path, "redactPersonal", true).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(json["redactSecrets"], serde_json::Value::Bool(true));
+        assert_eq!(json["redactPersonal"], serde_json::Value::Bool(true));
+        assert_eq!(json["host"], "127.0.0.1");
+
+        persist_redact_field(&path, "redactSecrets", false).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(json["redactSecrets"], serde_json::Value::Bool(false));
+        assert_eq!(json["redactPersonal"], serde_json::Value::Bool(true));
 
         std::fs::remove_dir_all(&dir).ok();
     }

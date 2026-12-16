@@ -30,13 +30,13 @@ use super::{
     handlers::{
         add_credential, delete_credential, export_credentials, get_all_credentials, get_auth_keys,
         get_cli_protocol, get_client_token_passthrough, get_credential_balance, get_debug_logs,
-        get_dump_kiro_body, get_geo_batch, get_load_balancing_mode, get_runtime_config,
-        get_show_session_credits, get_suggestion_mode, get_thinking_as_text, get_thinking_collapse,
-        refresh_model_counts, reset_failure_count, set_auth_keys, set_cli_protocol,
-        set_client_token_passthrough, set_credential_disabled, set_credential_priority,
-        set_debug_logs, set_dump_kiro_body, set_load_balancing_mode, set_runtime_config,
-        set_show_session_credits, set_suggestion_mode, set_thinking_as_text, set_thinking_collapse,
-        update_credential,
+        get_dump_kiro_body, get_geo_batch, get_load_balancing_mode, get_redact_personal,
+        get_redact_secrets, get_runtime_config, get_show_session_credits, get_suggestion_mode,
+        get_thinking_as_text, get_thinking_collapse, refresh_model_counts, reset_failure_count,
+        set_auth_keys, set_cli_protocol, set_client_token_passthrough, set_credential_disabled,
+        set_credential_priority, set_debug_logs, set_dump_kiro_body, set_load_balancing_mode,
+        set_redact_personal, set_redact_secrets, set_runtime_config, set_show_session_credits,
+        set_suggestion_mode, set_thinking_as_text, set_thinking_collapse, update_credential,
     },
     kiro_login::{
         finish_kiro_social_login, poll_kiro_device_login, start_kiro_device_login,
@@ -135,6 +135,14 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route(
             "/config/show-session-credits",
             get(get_show_session_credits).put(set_show_session_credits),
+        )
+        .route(
+            "/config/redact-secrets",
+            get(get_redact_secrets).put(set_redact_secrets),
+        )
+        .route(
+            "/config/redact-personal",
+            get(get_redact_personal).put(set_redact_personal),
         )
         .route(
             "/config/cli-protocol",

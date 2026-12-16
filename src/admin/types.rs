@@ -663,6 +663,20 @@ pub struct SetShowSessionCreditsRequest {
     pub enabled: bool,
 }
 
+/// 隐私脱敏开关查询响应（密钥类与个人信息类共用）
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RedactSwitchResponse {
+    pub enabled: bool,
+}
+
+/// 设置隐私脱敏开关请求
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetRedactSwitchRequest {
+    pub enabled: bool,
+}
+
 /// Kiro 请求体落盘取证开关查询响应
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -12,6 +12,21 @@ use axum::{
     response::{IntoResponse, Json},
 };
 
+/// 隐私脱敏：开启时对请求体就地脱敏；引擎不可用返回 503，绝不按原样转发
+pub(crate) fn apply_redaction(payload: &mut MessagesRequest) -> Option<axum::response::Response> {
+    crate::redact::mask_request(payload).err().map(|_| {
+        tracing::error!("隐私脱敏已开启但引擎不可用，拒绝转发请求");
+        (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            Json(crate::anthropic::types::ErrorResponse::new(
+                "service_unavailable",
+                "Privacy redaction is enabled but unavailable; request was not forwarded",
+            )),
+        )
+            .into_response()
+    })
+}
+
 /// 去除 JSON 响应中模型可能添加的 Markdown 代码围栏
 ///
 /// 当请求 JSON schema 结构化输出时，部分模型仍会将结果包裹在 ```json...``` 中。

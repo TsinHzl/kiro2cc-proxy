@@ -16,6 +16,7 @@ mod model;
 mod openai;
 #[cfg(test)]
 mod perf_bench;
+mod redact;
 pub mod token;
 mod user;
 mod user_ui;
@@ -129,6 +130,14 @@ async fn main() {
         tracing::info!(
             "会话 credits 汇总行已开启（showSessionCredits=true）：每次对话结束时在回复末尾展示 turn / session 消耗"
         );
+    }
+    redact::set_redact_secrets(config.redact_secrets);
+    redact::set_redact_personal(config.redact_personal);
+    let redact_dir = std::path::Path::new(&config_path)
+        .parent()
+        .unwrap_or(std::path::Path::new("."));
+    if let Err(e) = redact::init(&redact_dir.join("redact.key")) {
+        tracing::error!("隐私脱敏引擎初始化失败: {e}；开启脱敏的请求将返回 503");
     }
     anthropic::set_write_chunking_max_lines(config.write_chunking_max_lines);
     anthropic::set_kiro_body_dump_enabled(config.dump_kiro_body);

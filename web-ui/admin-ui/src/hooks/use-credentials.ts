@@ -27,6 +27,8 @@ import {
   setThinkingCollapse,
   getShowSessionCredits,
   setShowSessionCredits,
+  getRedact,
+  setRedact,
   getCliProtocol,
   setCliProtocol,
   getDumpKiroBody,
@@ -327,6 +329,19 @@ export function useSetShowSessionCredits() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['showSessionCredits'] })
     },
+  })
+}
+
+// 隐私脱敏开关
+export function useRedact(kind: 'secrets' | 'personal') {
+  return useQuery({ queryKey: ['redact', kind], queryFn: () => getRedact(kind) })
+}
+
+export function useSetRedact(kind: 'secrets' | 'personal') {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (enabled: boolean) => setRedact(kind, enabled),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['redact', kind] }),
   })
 }
 

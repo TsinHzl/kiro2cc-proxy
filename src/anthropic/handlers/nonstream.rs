@@ -696,6 +696,7 @@ pub(crate) async fn handle_non_stream_request(
         with_visibility.append(&mut content);
         content = with_visibility;
     }
+    crate::redact::restore_content(&mut content);
 
     // 退化响应（只有 thinking）与流式路径对齐报 max_tokens；但绝不覆盖 tool_use ——
     // 那会让客户端只渲染工具块而不执行。

@@ -50,3 +50,5 @@ system_prompt_presets.json
 
 /.history/
 /app/config/kiro-body-dump/
+# 隐私脱敏占位符 HMAC 密钥
+redact.key

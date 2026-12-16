@@ -255,6 +255,20 @@ export async function setShowSessionCredits(enabled: boolean): Promise<{ success
   return data
 }
 
+// 获取/设置隐私脱敏开关（secrets 密钥类 / personal 个人信息类）
+export async function getRedact(kind: 'secrets' | 'personal'): Promise<{ enabled: boolean }> {
+  const { data } = await api.get<{ enabled: boolean }>(`/config/redact-${kind}`)
+  return data
+}
+
+export async function setRedact(
+  kind: 'secrets' | 'personal',
+  enabled: boolean,
+): Promise<{ success: boolean; message: string }> {
+  const { data } = await api.put<{ success: boolean; message: string }>(`/config/redact-${kind}`, { enabled })
+  return data
+}
+
 // 获取全局 kiro-cli 请求形态开关
 export async function getCliProtocol(): Promise<{ enabled: boolean }> {
   const { data } = await api.get<{ enabled: boolean }>('/config/cli-protocol')

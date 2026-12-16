@@ -15,6 +15,7 @@ import {
   useThinkingAsText, useSetThinkingAsText,
   useThinkingCollapse, useSetThinkingCollapse,
   useShowSessionCredits, useSetShowSessionCredits,
+  useRedact, useSetRedact,
   useCliProtocol, useSetCliProtocol,
   useDumpKiroBody, useSetDumpKiroBody,
   useDebugLogs, useSetDebugLogs,
@@ -200,6 +201,10 @@ export function SettingsPanel({
   const { mutate: setThinkingCollapse, isPending: isSettingThinkingCollapse } = useSetThinkingCollapse()
   const { data: showSessionCreditsData, isError: showSessionCreditsError, isLoading: isLoadingShowSessionCredits } = useShowSessionCredits()
   const { mutate: setShowSessionCredits, isPending: isSettingShowSessionCredits } = useSetShowSessionCredits()
+  const { data: redactSecretsData, isError: redactSecretsError, isLoading: isLoadingRedactSecrets } = useRedact('secrets')
+  const { mutate: setRedactSecrets, isPending: isSettingRedactSecrets } = useSetRedact('secrets')
+  const { data: redactPersonalData, isError: redactPersonalError, isLoading: isLoadingRedactPersonal } = useRedact('personal')
+  const { mutate: setRedactPersonal, isPending: isSettingRedactPersonal } = useSetRedact('personal')
   const { data: cliProtocolData, isError: cliProtocolError, isLoading: isLoadingCliProtocol } = useCliProtocol()
   const { mutate: setCliProtocolMut, isPending: isSettingCliProtocol } = useSetCliProtocol()
   const { data: dumpKiroBodyData, isError: dumpKiroBodyError, isLoading: isLoadingDumpKiroBody } = useDumpKiroBody()
@@ -448,6 +453,32 @@ export function SettingsPanel({
               disabled={showSessionCreditsError || isLoadingShowSessionCredits || isSettingShowSessionCredits}
               onToggle={() =>
                 setShowSessionCredits(!showSessionCreditsData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
+          </Row>
+          <Row label={t('settings.redactSecrets')} desc={redactSecretsError ? t('common.loadFailed') : t('settings.redactSecretsDesc')}>
+            <Sw
+              label={t('settings.redactSecrets')}
+              on={!!redactSecretsData?.enabled}
+              disabled={redactSecretsError || isLoadingRedactSecrets || isSettingRedactSecrets}
+              onToggle={() =>
+                setRedactSecrets(!redactSecretsData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
+          </Row>
+          <Row label={t('settings.redactPersonal')} desc={redactPersonalError ? t('common.loadFailed') : t('settings.redactPersonalDesc')}>
+            <Sw
+              label={t('settings.redactPersonal')}
+              on={!!redactPersonalData?.enabled}
+              disabled={redactPersonalError || isLoadingRedactPersonal || isSettingRedactPersonal}
+              onToggle={() =>
+                setRedactPersonal(!redactPersonalData?.enabled, {
                   onSuccess: (d) => toast.success(d.message),
                   onError: (e) => toast.error(extractErrorMessage(e)),
                 })

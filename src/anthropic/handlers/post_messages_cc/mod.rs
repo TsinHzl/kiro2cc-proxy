@@ -85,6 +85,9 @@ pub async fn post_messages_cc(
     if let Err(e) = super::helpers::apply_preset(&mut payload.system, &mut payload.messages) {
         return e.into_response();
     }
+    if let Some(resp) = super::helpers::apply_redaction(&mut payload) {
+        return resp;
+    }
     log_small_request_fingerprint(&payload, &headers);
 
     // 检查 KiroProvider 是否可用

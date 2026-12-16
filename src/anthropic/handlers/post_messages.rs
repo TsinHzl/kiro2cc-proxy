@@ -90,6 +90,9 @@ pub(crate) async fn post_messages_inner(
     {
         return e.into_response();
     }
+    if let Some(resp) = super::helpers::apply_redaction(&mut payload) {
+        return resp;
+    }
     log_small_request_fingerprint(&payload, &headers);
 
     let bound_ids: Vec<u64> = identity

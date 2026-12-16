@@ -1,0 +1,36 @@
+web-ui/admin-ui/src/i18n/locales/zh.json
+  e3fccc00f5dcbf95 937
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "1b8706ca8f004d97e1cb8440635a032a51646e95",
+  "prompts": {
+    "2ab4f299ab005ae2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "edfd1876-bdf1-4d0b-b241-ddd33ea1a34c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 62,
+      "total_deletions": 16,
+      "accepted_lines": 62,
+      "overriden_lines": 0
+    },
+    "e3fccc00f5dcbf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c3d88f4-7190-4a50-b0c5-81ed088ab08a",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
+}

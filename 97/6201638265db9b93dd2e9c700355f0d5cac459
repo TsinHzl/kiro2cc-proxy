@@ -1,0 +1,75 @@
+README.md
+  35be4a60bc4009aa 750-751,787
+src/anthropic/handlers/post_messages_cc/mod.rs
+  35be4a60bc4009aa 88-90
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  35be4a60bc4009aa 30-31,335-347
+web-ui/admin-ui/src/i18n/locales/en.json
+  35be4a60bc4009aa 1066-1069
+web-ui/admin-ui/src/components/settings-panel.tsx
+  35be4a60bc4009aa 18,204-207,462-487
+src/redact/vault.rs
+  35be4a60bc4009aa 1-93
+src/redact/tests.rs
+  35be4a60bc4009aa 1-188
+Cargo.toml
+  35be4a60bc4009aa 31
+src/anthropic/stream/context/mod.rs
+  35be4a60bc4009aa 98,139,319,322-324
+src/main.rs
+  35be4a60bc4009aa 19,134-141
+web-ui/admin-ui/src/i18n/locales/zh.json
+  35be4a60bc4009aa 1064-1067
+src/redact/rules.rs
+  35be4a60bc4009aa 1-145
+src/anthropic/mod.rs
+  35be4a60bc4009aa 41
+src/redact/json.rs
+  35be4a60bc4009aa 1-95
+.gitignore
+  35be4a60bc4009aa 53-54
+CLAUDE.md
+  35be4a60bc4009aa 126
+src/redact/mod.rs
+  35be4a60bc4009aa 1-170
+src/redact/restore.rs
+  35be4a60bc4009aa 1-118
+src/anthropic/handlers/post_messages.rs
+  35be4a60bc4009aa 93-95
+src/admin/types.rs
+  35be4a60bc4009aa 666-679
+README.en.md
+  35be4a60bc4009aa 716-717,752
+src/admin/handlers.rs
+  35be4a60bc4009aa 514-592,1179-1201
+src/anthropic/handlers/helpers.rs
+  35be4a60bc4009aa 15-29
+web-ui/admin-ui/src/api/credentials.ts
+  35be4a60bc4009aa 258-271
+src/anthropic/handlers/nonstream.rs
+  35be4a60bc4009aa 699
+src/model/config.rs
+  35be4a60bc4009aa 235-243,388-389,558-567,682-689
+src/admin/router.rs
+  35be4a60bc4009aa 33-39,140-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "976201638265db9b93dd2e9c700355f0d5cac459",
+  "prompts": {
+    "35be4a60bc4009aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a897a53e-b399-4b7b-b9b9-9b399329fd9e",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1117,
+      "total_deletions": 38,
+      "accepted_lines": 1088,
+      "overriden_lines": 0
+    }
+  }
+}

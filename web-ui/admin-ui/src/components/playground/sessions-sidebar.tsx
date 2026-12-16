@@ -88,7 +88,11 @@ export function SessionsSidebar({
                       active ? 'bg-brand-soft shadow-[inset_0_0_0_0.5px_var(--brand-line)]' : 'hover:bg-[color-mix(in_srgb,var(--brand-soft)_45%,transparent)]'
                     }`}
                   >
-                    <div className={`flex items-center gap-1.5 text-[13px] ${active ? 'font-semibold text-ink' : 'text-ink-2'}`}>
+                    <div
+                      className={`flex items-center gap-1.5 text-[13px] ${
+                        active || session.pinned ? 'font-semibold' : ''
+                      } ${session.pinned ? 'text-brand' : active ? 'text-ink' : 'text-ink-2'}`}
+                    >
                       {session.pinned && (
                         <Pin
                           className="size-3 shrink-0 text-brand"

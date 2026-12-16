@@ -3,17 +3,25 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use parking_lot::RwLock;
 use sha2::{Digest, Sha256};
 
 const BLOCK: usize = 64;
 const MAX_VALUES: usize = 200_000;
+/// 须大于统一上游超时（UPSTREAM_TIMEOUT_SECS = 1000s），保证在途响应的映射仍可查
+const RETENTION: Duration = Duration::from_secs(1_100);
 const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
+
+struct Entry {
+    registered_at: Instant,
+    value: String,
+}
 
 pub(super) struct Vault {
     key: [u8; 32],
-    values: RwLock<HashMap<String, String>>,
+    values: RwLock<HashMap<String, Entry>>,
 }
 
 fn hmac_sha256(key: &[u8; 32], msg: &[u8]) -> [u8; 32] {
@@ -57,16 +65,31 @@ impl Vault {
             .collect();
         let ph = format!("{{{{{kind}_{tag}}}}}");
         let mut map = self.values.write();
-        // 满额整表清空：在途响应里的占位符都来自刚写入的请求，下次请求会重新登记
+        // 满额只淘汰超过保留窗口的旧条目，避免整表清空打穿其他在途响应的还原；
+        // 极端情况下全部条目仍在窗口内时淘汰最早的一半，保证容量有界
         if map.len() >= MAX_VALUES && !map.contains_key(&ph) {
-            map.clear();
+            let cutoff = Instant::now() - RETENTION;
+            map.retain(|_, e| e.registered_at > cutoff);
+            if map.len() >= MAX_VALUES {
+                let mut by_age: Vec<(String, Instant)> = map
+                    .iter()
+                    .map(|(k, e)| (k.clone(), e.registered_at))
+                    .collect();
+                by_age.sort_by_key(|(_, t)| *t);
+                for (k, _) in by_age.into_iter().take(MAX_VALUES / 2) {
+                    map.remove(&k);
+                }
+            }
         }
-        map.entry(ph.clone()).or_insert_with(|| value.to_string());
+        map.entry(ph.clone()).or_insert_with(|| Entry {
+            registered_at: Instant::now(),
+            value: value.to_string(),
+        });
         ph
     }
 
     pub(super) fn lookup(&self, placeholder: &str) -> Option<String> {
-        self.values.read().get(placeholder).cloned()
+        self.values.read().get(placeholder).map(|e| e.value.clone())
     }
 }
 

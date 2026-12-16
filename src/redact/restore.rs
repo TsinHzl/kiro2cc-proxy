@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{Engine, MAX_PLACEHOLDER_LEN, Scope, engine};
+use super::{Engine, MAX_PLACEHOLDER_LEN, engine};
 use crate::anthropic::SseEvent;
 
 struct Held {
@@ -111,8 +111,8 @@ impl<'e> StreamRestorer<'e> {
 }
 
 impl StreamRestorer<'static> {
-    /// 请求开启了脱敏才启用；关闭时不做任何缓冲，避免延迟末尾的 `{`
-    pub(crate) fn from_global() -> Option<Self> {
-        Scope::current().any().then(engine).flatten().map(Self::new)
+    /// 由请求入口脱敏时的 Scope 快照决定，而非流构造时再读全局开关
+    pub(crate) fn from_scope(scope: crate::redact::Scope) -> Option<Self> {
+        scope.any().then(engine).flatten().map(Self::new)
     }
 }

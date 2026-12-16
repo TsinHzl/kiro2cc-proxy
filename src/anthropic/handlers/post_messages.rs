@@ -90,9 +90,10 @@ pub(crate) async fn post_messages_inner(
     {
         return e.into_response();
     }
-    if let Some(resp) = super::helpers::apply_redaction(&mut payload) {
-        return resp;
-    }
+    let redact_scope = match super::helpers::apply_redaction(&mut payload) {
+        Ok(scope) => scope,
+        Err(resp) => return *resp,
+    };
     log_small_request_fingerprint(&payload, &headers);
 
     let bound_ids: Vec<u64> = identity
@@ -370,6 +371,7 @@ pub(crate) async fn post_messages_inner(
             conversation_id,
             credits_footer,
             protocol,
+            redact_scope,
         )
         .await
     } else {
@@ -397,6 +399,7 @@ pub(crate) async fn post_messages_inner(
             cache_accounting,
             conversation_id,
             protocol,
+            redact_scope,
         )
         .await
     }

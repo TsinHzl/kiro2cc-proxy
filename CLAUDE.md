@@ -136,7 +136,7 @@ Client (Anthropic SSE format)
 - `cargo fmt` + `cargo clippy` clean 后才可提交
 - **打 tag 必须同步版本号（强约束）**：创建 vX.Y.Z tag 前，必须先提交 `chore: 发布 vX.Y.Z`，同步更新 `Cargo.toml` 的 `version` 与 `Cargo.lock`（运行 `cargo check` 刷新），并同步更新 `src/admin/changelog_data.rs` 中的版本条目（否则 `is_latest` 高亮失效）。禁止在版本号未同步的情况下打 tag；CI `build.yaml` pre-check 会校验 tag 与 `Cargo.toml` version，不一致即失败；release notes 由 `scripts/extract_release_notes.py` 从 `changelog_data.rs` 提取，该版本缺失或条目解析失败同样在 pre-check 阶段失败
 - 不引入新外部 crate（能用已有依赖解决的不新增）
-  - **例外**：`crc32fast`（EventStream 帧的硬件加速增量 CRC32，`src/kiro/parser/`）；`hyper` / `hyper-util` / `tower-service` / `tokio-util` 原为 axum 的间接依赖，提升为直接依赖以支持自实现 HTTP server 的有界优雅停机（`src/http_server.rs`）
+  - **例外**：`crc32fast`（EventStream 帧的硬件加速增量 CRC32，`src/kiro/parser/`）；`hyper` / `hyper-util` / `tower-service` / `tokio-util` 原为 axum 的间接依赖，提升为直接依赖以支持自实现 HTTP server 的有界优雅停机（`src/http_server.rs`）；`regex` 原为间接依赖，提升为直接依赖用于隐私脱敏规则匹配（`src/redact/rules.rs`）
   - 使用 `src/model/geo.rs` 在本地查询 IP 归属地。启用管理功能时，服务每次监听成功后异步下载官方 IPv4 XDB，校验通过后替换同名文件。下载失败沿用有效旧库，无可用库时只显示 IP。`assets/ip2region_v4.xdb` 仅用于测试和基准。
 - 改动局限于最小必要范围，不做无关重构
 - 所有公开行为变更需同步更新单元测试（`#[cfg(test)] mod tests`；大型模块用例放所属模块的 `tests/` 子目录，如 `src/anthropic/converter/tests/`）

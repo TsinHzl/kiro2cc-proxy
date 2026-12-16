@@ -12,18 +12,23 @@ use axum::{
     response::{IntoResponse, Json},
 };
 
-/// 隐私脱敏：开启时对请求体就地脱敏；引擎不可用返回 503，绝不按原样转发
-pub(crate) fn apply_redaction(payload: &mut MessagesRequest) -> Option<axum::response::Response> {
-    crate::redact::mask_request(payload).err().map(|_| {
+/// 隐私脱敏：开启时对请求体就地脱敏；成功返回本次生效的 Scope 快照（供响应还原透传），
+/// 引擎不可用返回 503，绝不按原样转发
+pub(crate) fn apply_redaction(
+    payload: &mut MessagesRequest,
+) -> Result<crate::redact::Scope, Box<axum::response::Response>> {
+    crate::redact::mask_request(payload).map_err(|_| {
         tracing::error!("隐私脱敏已开启但引擎不可用，拒绝转发请求");
-        (
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            Json(crate::anthropic::types::ErrorResponse::new(
-                "service_unavailable",
-                "Privacy redaction is enabled but unavailable; request was not forwarded",
-            )),
+        Box::new(
+            (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                Json(crate::anthropic::types::ErrorResponse::new(
+                    "service_unavailable",
+                    "Privacy redaction is enabled but unavailable; request was not forwarded",
+                )),
+            )
+                .into_response(),
         )
-            .into_response()
     })
 }
 

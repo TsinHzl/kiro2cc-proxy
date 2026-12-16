@@ -136,7 +136,7 @@ impl StreamContext {
         Self {
             state_manager: SseStateManager::new(),
             thinking_text: None,
-            redactor: crate::redact::StreamRestorer::from_global(),
+            redactor: None,
             model: model.into(),
             message_id: format!("msg_{}", Uuid::new_v4().to_string().replace('-', "")),
             input_tokens,
@@ -311,6 +311,12 @@ impl StreamContext {
             crate::anthropic::stream::ThinkingTextRewriter::with_style(style)
                 .with_collapse(crate::anthropic::stream::thinking_collapse_enabled())
         });
+        self
+    }
+
+    /// 按请求入口脱敏时的 Scope 快照启用流式还原器（不读构造时刻的全局开关）
+    pub fn with_redactor_scope(mut self, scope: crate::redact::Scope) -> Self {
+        self.redactor = crate::redact::StreamRestorer::from_scope(scope);
         self
     }
 

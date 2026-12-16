@@ -1,4 +1,6 @@
 use super::*;
+use crate::anthropic::SseEvent;
+use serde_json::json;
 
 const ALL: Scope = Scope {
     secrets: true,
@@ -101,9 +103,6 @@ fn restore_ignores_unknown_and_handles_nested_braces() {
     assert_eq!(e.restore_text(&format!("{{{{{ph}")), format!("{{{{{KEY}"));
     assert_eq!(e.restore_text("{{ no close"), "{{ no close");
 }
-
-use crate::anthropic::SseEvent;
-use serde_json::json;
 
 fn delta(index: i64, kind: &str, field: &str, v: &str) -> SseEvent {
     SseEvent::new(

@@ -327,6 +327,8 @@ pub(crate) async fn handle_non_stream_request(
     conversation_id: Option<String>,
     // 客户端入口协议（Anthropic / OpenAI），仅随用量记录入库
     protocol: crate::anthropic::types::ApiProtocol,
+    // 请求入口脱敏时的 Scope 快照（决定响应还原是否执行；关闭时为零）
+    redact_scope: crate::redact::Scope,
 ) -> Response {
     // 总耗时起点：进入 handler 即计时（到 record 落库前，口径见 proposal）
     let request_started_at = std::time::Instant::now();
@@ -696,7 +698,7 @@ pub(crate) async fn handle_non_stream_request(
         with_visibility.append(&mut content);
         content = with_visibility;
     }
-    crate::redact::restore_content(&mut content);
+    crate::redact::restore_content(&mut content, redact_scope);
 
     // 退化响应（只有 thinking）与流式路径对齐报 max_tokens；但绝不覆盖 tool_use ——
     // 那会让客户端只渲染工具块而不执行。

@@ -523,26 +523,13 @@ pub async fn set_redact_secrets(
     State(state): State<AdminState>,
     Json(payload): Json<super::types::SetRedactSwitchRequest>,
 ) -> impl IntoResponse {
-    let _guard = state.persist_lock.lock();
-    if let Some(ref config_path) = state.config_path
-        && let Err(e) = persist_redact_field(config_path, "redactSecrets", payload.enabled)
-    {
-        tracing::error!("持久化密钥脱敏开关失败: {}", e);
-        let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
-        return (
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!(error)),
-        )
-            .into_response();
-    }
-    crate::redact::set_redact_secrets(payload.enabled);
-
-    Json(SuccessResponse::new(if payload.enabled {
-        "密钥脱敏已开启"
-    } else {
-        "密钥脱敏已关闭"
-    }))
-    .into_response()
+    set_redact_switch(
+        state,
+        payload.enabled,
+        "redactSecrets",
+        crate::redact::set_redact_secrets,
+        "密钥脱敏",
+    )
 }
 
 /// GET /api/admin/config/redact-personal
@@ -557,11 +544,37 @@ pub async fn set_redact_personal(
     State(state): State<AdminState>,
     Json(payload): Json<super::types::SetRedactSwitchRequest>,
 ) -> impl IntoResponse {
+    set_redact_switch(
+        state,
+        payload.enabled,
+        "redactPersonal",
+        crate::redact::set_redact_personal,
+        "个人信息脱敏",
+    )
+}
+
+/// 两个脱敏开关共用：引擎不可用时拒绝开启（否则开关显示已开启、请求全部 503），
+/// 持久化后热切换
+fn set_redact_switch(
+    state: AdminState,
+    enabled: bool,
+    field: &'static str,
+    apply: fn(bool),
+    label: &'static str,
+) -> axum::response::Response {
+    if enabled && crate::redact::engine().is_none() {
+        let error = super::types::AdminErrorResponse::internal_error("脱敏引擎未初始化，无法开启");
+        return (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!(error)),
+        )
+            .into_response();
+    }
     let _guard = state.persist_lock.lock();
     if let Some(ref config_path) = state.config_path
-        && let Err(e) = persist_redact_field(config_path, "redactPersonal", payload.enabled)
+        && let Err(e) = persist_redact_field(config_path, field, enabled)
     {
-        tracing::error!("持久化个人信息脱敏开关失败: {}", e);
+        tracing::error!("持久化{label}开关失败: {}", e);
         let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -569,14 +582,14 @@ pub async fn set_redact_personal(
         )
             .into_response();
     }
-    crate::redact::set_redact_personal(payload.enabled);
+    apply(enabled);
 
-    Json(SuccessResponse::new(if payload.enabled {
-        "个人信息脱敏已开启"
+    let message = if enabled {
+        format!("{label}已开启")
     } else {
-        "个人信息脱敏已关闭"
-    }))
-    .into_response()
+        format!("{label}已关闭")
+    };
+    Json(SuccessResponse::new(message)).into_response()
 }
 
 /// 将脱敏开关写回 config.json

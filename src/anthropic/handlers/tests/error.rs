@@ -448,6 +448,10 @@ mod tests {
             None,
             None,
             ApiProtocol::Anthropic,
+            crate::redact::Scope {
+                secrets: false,
+                personal: false,
+            },
         ));
         assert!(futures::poll!(&mut request).is_pending());
 

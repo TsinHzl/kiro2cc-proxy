@@ -85,9 +85,10 @@ pub async fn post_messages_cc(
     if let Err(e) = super::helpers::apply_preset(&mut payload.system, &mut payload.messages) {
         return e.into_response();
     }
-    if let Some(resp) = super::helpers::apply_redaction(&mut payload) {
-        return resp;
-    }
+    let redact_scope = match super::helpers::apply_redaction(&mut payload) {
+        Ok(scope) => scope,
+        Err(resp) => return *resp,
+    };
     log_small_request_fingerprint(&payload, &headers);
 
     // 检查 KiroProvider 是否可用
@@ -319,6 +320,7 @@ pub async fn post_messages_cc(
             conversation_id,
             credits_footer,
             ApiProtocol::Anthropic,
+            redact_scope,
         )
         .await
     } else {
@@ -346,6 +348,7 @@ pub async fn post_messages_cc(
             cache_accounting,
             conversation_id,
             ApiProtocol::Anthropic,
+            redact_scope,
         )
         .await
     }

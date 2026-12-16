@@ -62,6 +62,8 @@ pub(crate) async fn handle_stream_request(
     credits_footer: Option<crate::anthropic::stream::CreditsFooterRequest>,
     // 客户端入口协议（Anthropic / OpenAI），仅随用量记录入库
     protocol: crate::anthropic::types::ApiProtocol,
+    // 请求入口脱敏时的 Scope 快照（决定流式还原器是否启用；关闭时为零）
+    redact_scope: crate::redact::Scope,
 ) -> Response {
     // 计时起点：发起上游请求之前（与 nonstream.rs 口径一致，对齐 codex2cc 的 TTFT 实现），
     // 首字/耗时均包含上游建连与故障转移耗时；ctx 计时统一用 std Instant，与 tokio 时间源无关
@@ -155,7 +157,8 @@ pub(crate) async fn handle_stream_request(
         .with_protocol(protocol)
         // 计时起点在 call_api_stream 之前注入（见函数开头注释）
         .with_request_started_at(request_started_at)
-        .with_thinking_as_text(thinking_as_text);
+        .with_thinking_as_text(thinking_as_text)
+        .with_redactor_scope(redact_scope);
 
     // 生成初始事件
     let initial_events = ctx.generate_initial_events();

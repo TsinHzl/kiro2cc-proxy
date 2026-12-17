@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/model-list-page.tsx
+  35be4a60bc4009aa 394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "9814dd4b22f51b15274451afda0d08193db9f48b",
+  "prompts": {
+    "35be4a60bc4009aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a897a53e-b399-4b7b-b9b9-9b399329fd9e",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
+}

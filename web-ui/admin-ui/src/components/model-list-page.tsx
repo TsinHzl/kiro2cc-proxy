@@ -391,7 +391,7 @@ export function ModelListPage() {
                           </span>
                         </span>
                       </td>
-                      <td colSpan={1} className="border-b-[0.5px] border-hairline px-3 py-[7px] text-right">
+                      <td colSpan={1} className="border-b-[0.5px] border-hairline px-3 py-[7px] text-left">
                         <span className="whitespace-nowrap font-mono text-[10.5px] tabular-nums text-ink-3">
                           {formatRateRange(rateRange(group.models))}
                         </span>

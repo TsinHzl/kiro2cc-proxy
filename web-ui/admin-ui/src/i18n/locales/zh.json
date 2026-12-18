@@ -231,6 +231,7 @@
     "testConnectionWaiting": "等待上游首个响应…",
     "testConnectionIdle": "选择模型后点击「开始测试」",
     "testConnectionFailed": "测试失败",
+    "testConnectionSuccess": "连接成功",
     "testConnectionCancel": "中止",
     "testConnectionDuration": "耗时 {{ms}}ms",
     "testConnectionFirstToken": "首字 {{ms}}ms",

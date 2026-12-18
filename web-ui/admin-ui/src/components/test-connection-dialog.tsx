@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Loader2, Play, X } from 'lucide-react'
+import { CheckCircle2, Loader2, Play, X, XCircle } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -14,7 +14,7 @@ import { useCredentialModels } from '@/hooks/use-credentials'
 import { streamCredentialTest } from '@/api/credentials'
 import type { TestConnectionEvent } from '@/lib/test-connection'
 import { AUTO_MODEL_ID } from '@/lib/model-family'
-import { parseError } from '@/lib/utils'
+import { cn, parseError } from '@/lib/utils'
 
 interface TestConnectionDialogProps {
   credentialId: number | null
@@ -37,6 +37,17 @@ export function TestConnectionDialog({
   const [error, setError] = useState('')
   const [metrics, setMetrics] = useState<TestConnectionEvent | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+
+  // 结果状态：成功 / 失败必须有显式标识，不能只靠输出文本与耗时让人推断
+  const status: 'idle' | 'running' | 'success' | 'failed' = running
+    ? 'running'
+    : error !== ''
+      ? 'failed'
+      : metrics
+        ? metrics.ok === false
+          ? 'failed'
+          : 'success'
+        : 'idle'
 
   // 模型列表到达后默认选第一个真实模型（auto 是本代理伪模型，不能用于测连）
   useEffect(() => {
@@ -99,11 +110,14 @@ export function TestConnectionDialog({
             onChange={(e) => setModel(e.target.value)}
             aria-label={t('credentials.testConnectionModelLabel')}
           >
-            {(data?.data ?? []).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.display_name || item.id}
-              </option>
-            ))}
+            {/* auto 是本代理的智能路由伪模型，上游没有对应 ID，选中必然失败 */}
+            {(data?.data ?? [])
+              .filter((item) => item.id !== AUTO_MODEL_ID)
+              .map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.display_name || item.id}
+                </option>
+              ))}
           </Select>
           <Button type="button" onClick={() => void run()} disabled={running || model === ''}>
             {running ? (
@@ -123,6 +137,25 @@ export function TestConnectionDialog({
               ? t('credentials.testConnectionWaiting')
               : t('credentials.testConnectionIdle'))}
         </div>
+
+        {status !== 'idle' && (
+          <div
+            role="status"
+            className={cn(
+              'flex items-center gap-[6px] rounded-[8px] px-3 py-2 text-[12px] font-medium',
+              status === 'running' && 'bg-brand-soft text-brand',
+              status === 'success' && 'bg-ok-soft text-ok',
+              status === 'failed' && 'bg-danger-soft text-danger'
+            )}
+          >
+            {status === 'running' && <Loader2 className="size-[13px] animate-spin" />}
+            {status === 'success' && <CheckCircle2 className="size-[13px]" />}
+            {status === 'failed' && <XCircle className="size-[13px]" />}
+            {status === 'running' && t('credentials.testConnectionRunning')}
+            {status === 'success' && t('credentials.testConnectionSuccess')}
+            {status === 'failed' && t('credentials.testConnectionFailed')}
+          </div>
+        )}
 
         {error !== '' && (
           <div className="rounded-[8px] bg-danger-soft p-3 text-[12px] text-danger">{error}</div>

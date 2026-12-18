@@ -231,6 +231,7 @@
     "testConnectionWaiting": "Waiting for the first upstream response…",
     "testConnectionIdle": "Pick a model, then start the test",
     "testConnectionFailed": "Test failed",
+    "testConnectionSuccess": "Connection succeeded",
     "testConnectionCancel": "Abort",
     "testConnectionDuration": "{{ms}}ms total",
     "testConnectionFirstToken": "{{ms}}ms to first token",

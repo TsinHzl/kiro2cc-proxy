@@ -1,0 +1,72 @@
+src/model/chat_session/tests.rs
+  dfad740e8d83ae73 1-381
+web-ui/admin-ui/src/i18n/locales/zh.json
+  dfad740e8d83ae73 873
+src/model/chat_session.rs
+  dfad740e8d83ae73 102-126,292,295,299-301,305-306,479-480,482-483,487,500-510,513-517,519-520,529-534,537-552,554-555,557,559-560,564
+web-ui/admin-ui/src/components/playground/playground-page.tsx
+  dfad740e8d83ae73 33-34,152,154,160-165,167-169,172,191-193
+web-ui/admin-ui/src/components/playground/sessions-sidebar.tsx
+  dfad740e8d83ae73 9-11,60-61,63,65-77,81-82,97-98,111,125-126,136,157,213,215,252,297-319
+web-ui/admin-ui/src/i18n/locales/en.json
+  dfad740e8d83ae73 874
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a5b4043e4d6e7883910ee5339d2faa6fea90b1ca",
+  "prompts": {
+    "3aeafb6971ab92af": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1d4f1244-1d2a-4caf-8578-23cc0a4f44a6",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 259,
+      "total_deletions": 36,
+      "accepted_lines": 223,
+      "overriden_lines": 0
+    },
+    "9a61ba57a183f917": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8ba2f4cf-6a4c-41dd-a5a3-b67c2a753c35",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 372,
+      "total_deletions": 0,
+      "accepted_lines": 372,
+      "overriden_lines": 0
+    },
+    "b433ee4bc2a84d41": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "823acbf2-aeec-44f5-be76-e0f6e8fa1c88",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 211,
+      "total_deletions": 7,
+      "accepted_lines": 204,
+      "overriden_lines": 0
+    },
+    "dfad740e8d83ae73": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e1b59b75-b287-48a4-a4ab-cc56e75b6b33",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 574,
+      "total_deletions": 424,
+      "accepted_lines": 544,
+      "overriden_lines": 0
+    }
+  }
+}

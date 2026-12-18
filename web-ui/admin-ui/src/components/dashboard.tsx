@@ -1084,6 +1084,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       {/* 测试连接：只发往被点账号，流式展示上游输出与耗时 */}
       <TestConnectionDialog
+        // 弹窗常驻不卸载，按账号换 key 让状态（模型 / 输出 / 结果）随账号隔离
+        key={testConnectionCredentialId ?? 'closed'}
         credentialId={testConnectionCredentialId}
         open={testConnectionCredentialId !== null}
         onOpenChange={(open) => {

@@ -545,23 +545,27 @@ export async function streamCredentialTest(
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  // 后端所有收尾路径都会发 done 或 error；没收到说明流被中途截断
+  let ended = false
+  const dispatch = (event: TestConnectionEvent | null) => {
+    if (!event) return
+    if (event.event === 'done' || event.event === 'error') ended = true
+    handlers.onEvent(event)
+  }
   for (;;) {
     const { done, value } = await reader.read()
     // 对拼接后的整段缓冲做换行归一化，避免 "\r" 与 "\n" 被切到两个 chunk 时漏替换
     buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n/g, '\n')
     let sep = buffer.indexOf('\n\n')
     while (sep !== -1) {
-      const event = parseTestConnectionBlock(buffer.slice(0, sep))
-      if (event) handlers.onEvent(event)
+      dispatch(parseTestConnectionBlock(buffer.slice(0, sep)))
       buffer = buffer.slice(sep + 2)
       sep = buffer.indexOf('\n\n')
     }
     if (done) break
   }
-  if (buffer.trim() !== '') {
-    const event = parseTestConnectionBlock(buffer)
-    if (event) handlers.onEvent(event)
-  }
+  if (buffer.trim() !== '') dispatch(parseTestConnectionBlock(buffer))
+  if (!ended && !handlers.signal?.aborted) throw new Error('SSE: unexpected EOF')
 }
 
 // ============ 对话会话 ============

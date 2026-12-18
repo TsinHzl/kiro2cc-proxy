@@ -30,7 +30,7 @@ export function TestConnectionDialog({
 }: TestConnectionDialogProps) {
   const { t } = useTranslation()
   // 只在打开时拉模型列表，避免列表页对每个账号都打一次上游
-  const { data } = useCredentialModels(open ? credentialId : null)
+  const { data, error: modelsError } = useCredentialModels(open ? credentialId : null)
   const [model, setModel] = useState('')
   const [output, setOutput] = useState('')
   const [running, setRunning] = useState(false)
@@ -39,20 +39,18 @@ export function TestConnectionDialog({
   const abortRef = useRef<AbortController | null>(null)
 
   // 结果状态：成功 / 失败必须有显式标识，不能只靠输出文本与耗时让人推断
-  const status: 'idle' | 'running' | 'success' | 'failed' = running
-    ? 'running'
-    : error !== ''
-      ? 'failed'
-      : metrics
-        ? metrics.ok === false
-          ? 'failed'
-          : 'success'
-        : 'idle'
+  const status: 'idle' | 'running' | 'success' | 'failed' = (() => {
+    if (running) return 'running'
+    if (error !== '') return 'failed'
+    if (!metrics) return 'idle'
+    return metrics.ok === false ? 'failed' : 'success'
+  })()
 
   // 模型列表到达后默认选第一个真实模型（auto 是本代理伪模型，不能用于测连）
   useEffect(() => {
     if (model !== '' || !data) return
-    const first = data.data.find((item) => item.id !== AUTO_MODEL_ID) ?? data.data[0]
+    // 只有 auto 时不回退：没有真实模型就保持按钮禁用，避免必然失败的测试
+    const first = data.data.find((item) => item.id !== AUTO_MODEL_ID)
     if (first) setModel(first.id)
   }, [data, model])
 
@@ -90,8 +88,11 @@ export function TestConnectionDialog({
       // 主动中止不是错误，不展示
       if (!controller.signal.aborted) setError(parseError(e).title)
     } finally {
-      if (abortRef.current === controller) abortRef.current = null
-      setRunning(false)
+      // 只由当前控制器收尾：旧请求被中止后若已发起新请求，不能把新请求打回非运行态
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        setRunning(false)
+      }
     }
   }
 
@@ -107,7 +108,13 @@ export function TestConnectionDialog({
             className="flex-1"
             value={model}
             disabled={running}
-            onChange={(e) => setModel(e.target.value)}
+            onChange={(e) => {
+              setModel(e.target.value)
+              // 换模型后旧结果已无意义，清空避免误读
+              setOutput('')
+              setError('')
+              setMetrics(null)
+            }}
             aria-label={t('credentials.testConnectionModelLabel')}
           >
             {/* auto 是本代理的智能路由伪模型，上游没有对应 ID，选中必然失败 */}
@@ -130,6 +137,12 @@ export function TestConnectionDialog({
               : t('credentials.testConnectionStart')}
           </Button>
         </div>
+
+        {modelsError && (
+          <div role="alert" className="rounded-[8px] bg-danger-soft p-3 text-[12px] text-danger">
+            {parseError(modelsError).title}
+          </div>
+        )}
 
         <div className="max-h-[320px] min-h-[120px] overflow-y-auto whitespace-pre-wrap rounded-[8px] bg-surface-3 p-3 text-[12px] leading-[1.6] text-ink">
           {output ||

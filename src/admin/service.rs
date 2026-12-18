@@ -473,7 +473,7 @@ impl AdminService {
             metadata: None,
         };
         let converted = crate::anthropic::converter::convert_request(&payload)
-            .map_err(|e| AdminServiceError::InvalidCredential(e.to_string()))?;
+            .map_err(|e| AdminServiceError::InvalidCredential(format!("模型映射失败: {e}")))?;
         let kiro_model = converted
             .conversation_state
             .current_message

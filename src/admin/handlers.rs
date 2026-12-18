@@ -96,9 +96,22 @@ const DEFAULT_TEST_CONNECTION_MODEL: &str = "claude-sonnet-4.5";
 
 /// 把事件负载序列化成 SSE `Event`
 fn sse_event(name: &str, payload: &TestConnectionEvent) -> Event {
-    // 结构体只含 Option 字段，序列化不会失败；失败时退化为空对象，避免中断流
-    let data = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
+    // 结构体只含 Option 字段，序列化不会失败；失败时退化为空对象并留痕，避免中断流
+    let data = serde_json::to_string(payload).unwrap_or_else(|e| {
+        tracing::error!(error = %e, "test-connection 事件序列化失败");
+        "{}".to_string()
+    });
     Event::default().event(name).data(data)
+}
+
+/// 探针启动前失败（模型无法映射 / provider 未接线）的 SSE 响应
+fn error_response(message: String) -> Response {
+    let event = TestConnectionEvent {
+        text: Some(message),
+        ..Default::default()
+    };
+    let stream = stream::once(async move { Ok::<_, Infallible>(sse_event("error", &event)) });
+    Sse::new(stream).into_response()
 }
 
 /// GET /api/admin/credentials/:id/test-connection?model=...
@@ -120,27 +133,11 @@ pub async fn test_connection(
 
     let (kiro_model, body) = match state.service.build_test_connection_body(&model) {
         Ok(value) => value,
-        Err(e) => {
-            let event = TestConnectionEvent {
-                text: Some(e.to_string()),
-                ..Default::default()
-            };
-            let stream =
-                stream::once(async move { Ok::<_, Infallible>(sse_event("error", &event)) });
-            return Sse::new(stream).into_response();
-        }
+        Err(e) => return error_response(e.to_string()),
     };
     let probe = match state.service.probe_connection(id, body) {
         Ok(probe) => probe,
-        Err(e) => {
-            let event = TestConnectionEvent {
-                text: Some(e.to_string()),
-                ..Default::default()
-            };
-            let stream =
-                stream::once(async move { Ok::<_, Infallible>(sse_event("error", &event)) });
-            return Sse::new(stream).into_response();
-        }
+        Err(e) => return error_response(e.to_string()),
     };
 
     let start_event = TestConnectionEvent {
@@ -179,7 +176,13 @@ pub async fn test_connection(
 
     // 通道关闭即后台任务结束：无论成功或失败都补一条 done 携带耗时统计
     let tail = stream::once(async move {
-        let stats = stats.await.unwrap_or_default();
+        let stats = match stats.await {
+            Ok(stats) => stats,
+            Err(e) => {
+                tracing::warn!(error = %e, "test-connection 探针任务异常结束");
+                Default::default()
+            }
+        };
         let event = TestConnectionEvent {
             duration_ms: Some(stats.duration_ms),
             first_token_ms: stats.first_token_ms,

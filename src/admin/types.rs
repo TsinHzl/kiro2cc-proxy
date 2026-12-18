@@ -201,6 +201,7 @@ mod tests {
         AddCredentialRequest, BalanceDetail, BalanceResponse, CredentialStatusItem,
         DumpFilesResponse, TestConnectionEvent,
     };
+    use crate::common::dump::DumpFileMeta;
 
     #[test]
     fn test_connection_event_omits_absent_fields() {
@@ -227,7 +228,6 @@ mod tests {
         assert!(json.contains(r#""credits":0.5"#), "{json}");
         assert!(json.contains(r#""ok":true"#), "{json}");
     }
-    use crate::common::dump::DumpFileMeta;
 
     /// 构造仅填充必填字段的状态项，其余用默认值
     fn sample_status_item() -> CredentialStatusItem {

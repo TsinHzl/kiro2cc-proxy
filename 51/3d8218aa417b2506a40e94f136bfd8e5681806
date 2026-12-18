@@ -1,0 +1,33 @@
+src/model/usage/credential_stats.rs
+  dfad740e8d83ae73 56,157,159,445,472,480,489,501,509,513-514,519,526
+src/model/usage/tests.rs
+  dfad740e8d83ae73 2710,2719,2721-2722,2726,2777
+web-ui/admin-ui/src/lib/account-usage.ts
+  dfad740e8d83ae73 35,40,47,50,55-56
+web-ui/admin-ui/src/components/account-usage-dialog/format.ts
+  dfad740e8d83ae73 8-9,11,14-15,21,24,36
+web-ui/admin-ui/src/components/account-usage-dialog/overview-tab.tsx
+  dfad740e8d83ae73 13,21,34,36-37,43,46,48,123,134,143,156-157,159-160,169
+web-ui/admin-ui/src/components/account-usage-dialog/detail-tab.tsx
+  dfad740e8d83ae73 19,34,43-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "513d8218aa417b2506a40e94f136bfd8e5681806",
+  "prompts": {
+    "dfad740e8d83ae73": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e1b59b75-b287-48a4-a4ab-cc56e75b6b33",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 57,
+      "total_deletions": 71,
+      "accepted_lines": 55,
+      "overriden_lines": 1
+    }
+  }
+}

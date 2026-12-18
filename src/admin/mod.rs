@@ -19,6 +19,7 @@
 //! ```
 
 mod api_keys;
+mod auth_throttle;
 mod changelog;
 mod changelog_data;
 mod chat_session_handler;

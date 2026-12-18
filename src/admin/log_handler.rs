@@ -6,7 +6,8 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use axum::{
-    extract::{Query, State},
+    Extension,
+    extract::{ConnectInfo, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{
         IntoResponse, Response,
@@ -16,7 +17,7 @@ use axum::{
 use futures::stream::{self, StreamExt};
 use tokio::sync::broadcast::error::RecvError;
 
-use super::middleware::AdminState;
+use super::middleware::{AdminState, auth_rejection, authenticate_admin};
 use crate::common::auth;
 
 /// 日志页首屏（快照 / SSE history）默认只取最新这么多条。
@@ -41,11 +42,12 @@ fn parse_limit(params: &HashMap<String, String>) -> usize {
 /// 生产环境部署时必须在 HTTPS 反向代理后方使用本端点。
 pub async fn stream_logs(
     State(state): State<AdminState>,
+    connect: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    if !check_api_key(&state, &headers, &params) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    if let Some(resp) = check_api_key(&state, &headers, &params, connect_addr(connect.as_ref())) {
+        return resp;
     }
 
     let Some(log_capture) = &state.log_capture else {
@@ -121,11 +123,12 @@ pub async fn stream_logs(
 /// 使下载这类一次性请求不必把密钥放进 URL。
 pub async fn snapshot_logs(
     State(state): State<AdminState>,
+    connect: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    if !check_api_key(&state, &headers, &params) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    if let Some(resp) = check_api_key(&state, &headers, &params, connect_addr(connect.as_ref())) {
+        return resp;
     }
 
     let Some(log_capture) = state.log_capture.clone() else {
@@ -169,11 +172,12 @@ pub async fn snapshot_logs(
 /// 用查询参数时密钥会出现在反代 access log 中，必须在 HTTPS 后方使用；脚本优先用头。
 pub async fn download_logs(
     State(state): State<AdminState>,
+    connect: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    if !check_api_key(&state, &headers, &params) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    if let Some(resp) = check_api_key(&state, &headers, &params, connect_addr(connect.as_ref())) {
+        return resp;
     }
 
     let Some(log_capture) = state.log_capture.clone() else {
@@ -227,16 +231,25 @@ pub async fn download_logs(
     (resp_headers, content).into_response()
 }
 
-/// 认证：`api_key` 查询参数（EventSource 只能用它），或 `x-api-key` / `Bearer` 头（fetch 可用）
+/// 认证：`api_key` 查询参数（EventSource 只能用它），或 `x-api-key` / `Bearer` 头（fetch 可用）。
+/// 与管理中间件共用同一把按来源 IP 的失败限流；失败返回 401，锁定返回 429 + Retry-After，
+/// 通过时返回 None。
 fn check_api_key(
     state: &AdminState,
     headers: &HeaderMap,
     params: &HashMap<String, String>,
-) -> bool {
-    let key = auth::extract_api_key_from_headers(headers)
-        .or_else(|| params.get("api_key").map(|s| s.as_str()))
-        .unwrap_or("");
-    auth::constant_time_eq(key, &state.admin_psw.read())
+    addr: Option<&std::net::SocketAddr>,
+) -> Option<Response> {
+    let candidate = auth::extract_api_key_from_headers(headers)
+        .or_else(|| params.get("api_key").map(|s| s.as_str()));
+    let outcome = authenticate_admin(state, headers, addr, candidate);
+    auth_rejection(outcome)
+}
+
+fn connect_addr(
+    connect: Option<&Extension<ConnectInfo<std::net::SocketAddr>>>,
+) -> Option<&std::net::SocketAddr> {
+    connect.map(|Extension(ConnectInfo(addr))| addr)
 }
 
 #[cfg(test)]
@@ -260,7 +273,7 @@ mod tests {
         )
         .with_log_capture(capture.clone());
         let params = HashMap::from([("api_key".into(), "test".into())]);
-        let response = stream_logs(State(state), HeaderMap::new(), Query(params)).await;
+        let response = stream_logs(State(state), None, HeaderMap::new(), Query(params)).await;
         let mut body = response.into_body().into_data_stream();
         body.next().await.unwrap().unwrap(); // history
         let subscriber = tracing_subscriber::registry().with(capture.as_layer());
@@ -300,7 +313,8 @@ mod tests {
         .with_log_capture(Arc::new(LogCapture::new(1)))
         .with_shutdown(rx);
         let params = HashMap::from([("api_key".into(), "test".into())]);
-        let response = stream_logs(State(state.clone()), HeaderMap::new(), Query(params)).await;
+        let response =
+            stream_logs(State(state.clone()), None, HeaderMap::new(), Query(params)).await;
         assert_eq!(response.status(), StatusCode::OK);
         let mut body = response.into_body().into_data_stream();
         let history = body.next().await.unwrap().unwrap();

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Eye, EyeOff, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { storage } from '@/lib/storage'
-import { isUnauthorizedError } from '@/lib/admin-auth'
+import { isRateLimitedError, isUnauthorizedError, retryAfterSeconds } from '@/lib/admin-auth'
 import { verifyAdminPassword } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import { toast } from '@/lib/toast'
@@ -22,11 +22,23 @@ export function LoginPage({ onLogin }: LoginPageProps) {
   const [apiKey, setApiKey] = useState('')
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  // 连续输错锁定后的剩余等待秒数；>0 时禁用登录按钮并持续倒计时
+  const [lockRemaining, setLockRemaining] = useState(0)
+
+  useEffect(() => {
+    if (lockRemaining <= 0) return
+    const timer = window.setInterval(() => {
+      setLockRemaining((prev) => Math.max(0, prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [lockRemaining > 0])
+
+  const locked = lockRemaining > 0
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     const key = apiKey.trim()
-    if (!key || loading) return
+    if (!key || loading || locked) return
 
     setLoading(true)
     try {
@@ -34,11 +46,17 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       storage.setApiKey(key)
       onLogin(key)
     } catch (error) {
-      toast.error(
-        isUnauthorizedError(error)
-          ? t('login.invalidPassword')
-          : extractErrorMessage(error)
-      )
+      if (isRateLimitedError(error)) {
+        const seconds = retryAfterSeconds(error) ?? 60
+        setLockRemaining(seconds)
+        toast.error(t('login.tooManyAttempts', { seconds }))
+      } else {
+        toast.error(
+          isUnauthorizedError(error)
+            ? t('login.invalidPassword')
+            : extractErrorMessage(error)
+        )
+      }
     } finally {
       setLoading(false)
     }
@@ -104,10 +122,23 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               )}
             </button>
           </div>
-          <Button type="submit" className="mt-2.5 h-9 w-full rounded-[8px]" disabled={!apiKey.trim() || loading}>
+          <Button
+            type="submit"
+            className="mt-2.5 h-9 w-full rounded-[8px]"
+            disabled={!apiKey.trim() || loading || locked}
+          >
             {loading ? <RefreshCw className="animate-spin" aria-hidden="true" /> : null}
-            {loading ? t('login.verifying') : t('login.loginButton')}
+            {loading
+              ? t('login.verifying')
+              : locked
+                ? t('login.lockedButton', { seconds: lockRemaining })
+                : t('login.loginButton')}
           </Button>
+          {locked && (
+            <p role="status" className="text-center text-[11.5px] leading-relaxed text-danger">
+              {t('login.lockedHint', { seconds: lockRemaining })}
+            </p>
+          )}
         </form>
       </div>
     </div>

@@ -4,6 +4,8 @@ import test from 'node:test'
 
 const {
   isUnauthorizedError,
+  isRateLimitedError,
+  retryAfterSeconds,
   extractSentApiKey,
   createUnauthorizedController,
   runAdminPasswordUpdate,
@@ -26,6 +28,28 @@ test('isUnauthorizedError 仅识别 HTTP 401 错误', () => {
   assert.equal(isUnauthorizedError({ response: { status: 403 } }), false)
   assert.equal(isUnauthorizedError(new Error('Network Error')), false)
   assert.equal(isUnauthorizedError(null), false)
+})
+
+test('isRateLimitedError 与 retryAfterSeconds 识别 429 锁定响应', () => {
+  assert.equal(isRateLimitedError({ response: { status: 429 } }), true)
+  assert.equal(isRateLimitedError({ status: 429 }), true)
+  assert.equal(isRateLimitedError({ response: { status: 401 } }), false)
+  assert.equal(isRateLimitedError(null), false)
+
+  assert.equal(
+    retryAfterSeconds({ response: { headers: { 'Retry-After': '600' } } }),
+    600,
+  )
+  assert.equal(
+    retryAfterSeconds({
+      response: { headers: { get: (name) => (name === 'retry-after' ? '42' : null) } },
+    }),
+    42,
+  )
+  assert.equal(retryAfterSeconds({ response: { headers: {} } }), null)
+  assert.equal(retryAfterSeconds({ response: { headers: { 'retry-after': '0' } } }), null)
+  assert.equal(retryAfterSeconds({ response: { headers: { 'retry-after': 'abc' } } }), null)
+  assert.equal(retryAfterSeconds(null), null)
 })
 
 test('extractSentApiKey 兼容普通 headers 对象与 AxiosHeaders.get()', () => {

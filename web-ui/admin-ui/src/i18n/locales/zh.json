@@ -952,6 +952,9 @@
     "invalidPassword": "管理员密码错误，请检查后重试",
     "showPassword": "显示密码",
     "hidePassword": "隐藏密码",
+    "tooManyAttempts": "连续输错密码次数过多，已暂时锁定，请在 {{seconds}} 秒后再试",
+    "lockedButton": "已锁定（{{seconds}} 秒）",
+    "lockedHint": "连续输错 5 次密码，登录已暂时锁定，请 {{seconds}} 秒后重试",
     "sessionExpired": "管理密码已失效，请重新登录"
   },
   "prompts": {

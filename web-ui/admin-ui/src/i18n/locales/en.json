@@ -954,6 +954,9 @@
     "invalidPassword": "Invalid admin password, please try again",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
+    "tooManyAttempts": "Too many failed attempts. Temporarily locked; try again in {{seconds}}s",
+    "lockedButton": "Locked ({{seconds}}s)",
+    "lockedHint": "5 consecutive wrong passwords. Login is temporarily locked; try again in {{seconds}}s",
     "sessionExpired": "Admin session expired, please log in again"
   },
   "prompts": {

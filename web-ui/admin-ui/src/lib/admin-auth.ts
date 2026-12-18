@@ -29,6 +29,37 @@ export function isUnauthorizedError(error: unknown): boolean {
 }
 
 /**
+ * 判断错误是否为管理密码连续输错触发的锁定（HTTP 429）
+ */
+export function isRateLimitedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const err = error as { response?: { status?: unknown }; status?: unknown }
+  return err.response?.status === 429 || err.status === 429
+}
+
+/**
+ * 从 429 响应头 Retry-After（秒）读取剩余锁定时间；缺失或非法时返回 null
+ */
+export function retryAfterSeconds(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null
+  const headers = (error as { response?: { headers?: unknown } }).response?.headers
+  if (!headers || typeof headers !== 'object') return null
+  let raw: unknown
+  if ('get' in headers && typeof (headers as { get?: unknown }).get === 'function') {
+    raw = (headers as { get: (name: string) => unknown }).get('retry-after')
+  } else {
+    for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+      if (key.toLowerCase() === 'retry-after') {
+        raw = value
+        break
+      }
+    }
+  }
+  const seconds = typeof raw === 'string' ? Number.parseInt(raw, 10) : Number(raw)
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null
+}
+
+/**
  * 从 Axios 错误的请求配置中提取本次请求实际携带的 x-api-key
  */
 export function extractSentApiKey(error: unknown): string | null {

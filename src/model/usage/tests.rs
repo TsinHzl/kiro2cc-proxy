@@ -3077,3 +3077,135 @@ async fn test_usage_stats_days_range_ignores_future_detail_records() {
     assert_eq!(stats.total_requests, 0);
     cleanup_usage_path(&path);
 }
+
+#[tokio::test]
+async fn test_usage_stats_merges_model_aliases_into_single_model_row() {
+    let path = temp_usage_path("usage_stats_model_alias");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let now = usage_stats_now();
+    // 同一上游模型的两个客户端写法：claude-haiku-4-5 与 claude-haiku-4.5
+    // （数据里同样存在 sonnet-4-5 / sonnet-4.5 / 带日期后缀与 opus-4-6 / opus-4.6）
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "claude-haiku-4-5",
+        utc_at("2026-10-19T02:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(4.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "claude-haiku-4.5",
+        utc_at("2026-10-20T02:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(2.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "claude-sonnet-4-5-20250929",
+        utc_at("2026-10-20T03:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(1.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "claude-sonnet-4.5",
+        utc_at("2026-10-20T04:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(1.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+
+    let stats = tracker.get_usage_stats_for_credential_at(7, 30, now);
+    // 两个 haiku 写法合并为一行，两个 sonnet 写法合并为一行
+    assert_eq!(stats.models.len(), 2);
+    let haiku = stats
+        .models
+        .iter()
+        .find(|m| m.model == "claude-haiku-4.5")
+        .expect("应归并为 claude-haiku-4.5");
+    assert_eq!(haiku.requests, 2);
+    assert!((haiku.credits - 6.0).abs() < 1e-9);
+    let sonnet = stats
+        .models
+        .iter()
+        .find(|m| m.model == "claude-sonnet-4.5")
+        .expect("应归并为 claude-sonnet-4.5");
+    assert_eq!(sonnet.requests, 2);
+    assert!((sonnet.credits - 2.0).abs() < 1e-9);
+    // 与归并前的原名列表无关：不再出现连字符 / 带日期后缀的别名
+    assert!(stats.models.iter().all(|m| m.model != "claude-haiku-4-5"));
+    assert!(
+        stats
+            .models
+            .iter()
+            .all(|m| m.model != "claude-sonnet-4-5-20250929")
+    );
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_model_summaries_merges_model_aliases_into_single_model_row() {
+    use crate::model::usage::UsageFilter;
+    let path = temp_usage_path("model_summaries_alias");
+    let tracker = UsageTracker::load(&path).unwrap();
+    inject_model_record_at(
+        &tracker,
+        1,
+        "claude-haiku-4-5",
+        utc_at("2026-10-19T02:00:00Z"),
+        3.0,
+    );
+    inject_model_record_at(
+        &tracker,
+        1,
+        "claude-haiku-4.5",
+        utc_at("2026-10-20T02:00:00Z"),
+        2.0,
+    );
+
+    let all = tracker.get_model_summaries_filtered(None, UsageFilter::default());
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].model, "claude-haiku-4.5");
+    assert_eq!(all[0].requests, 2);
+    assert!((all[0].credits - 5.0).abs() < 1e-9);
+    cleanup_usage_path(&path);
+}

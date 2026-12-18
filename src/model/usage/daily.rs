@@ -2,7 +2,7 @@
 use chrono::FixedOffset;
 use serde::Serialize;
 
-use super::aggregate::{DailyKey, DayTotals, cst_date_of};
+use super::aggregate::{DailyKey, DayTotals, canonical_model_name, cst_date_of};
 use super::pagination::{UsageRecordItem, UsageRecordsPage};
 use super::{ModelUsage, UsageRecord, UsageTracker, get_k_ref};
 
@@ -304,7 +304,9 @@ impl UsageTracker {
             if range.is_some_and(|(from, to)| k.date.as_str() < from || k.date.as_str() > to) {
                 continue;
             }
-            map.entry(k.model.clone()).or_default().merge(t);
+            map.entry(canonical_model_name(&k.model))
+                .or_default()
+                .merge(t);
         }
         let mut result: Vec<ModelUsage> = map
             .into_iter()

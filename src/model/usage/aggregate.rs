@@ -139,6 +139,14 @@ pub(crate) fn cst_date_of(t: &DateTime<Utc>) -> String {
     t.with_timezone(&cst).format("%Y-%m-%d").to_string()
 }
 
+/// 用量统计的模型名归一：与请求路由 `map_model` 同一口径，把客户端别名
+/// （`claude-haiku-4-5` / `claude-haiku-4.5`、`claude-sonnet-4-5-20250929` / `claude-sonnet-4.5`、
+/// `claude-opus-4-6` / `claude-opus-4.6` 等）合并到同一上游 Kiro 模型 ID，
+/// 使同一模型在模型分布 / 按模型分组中只展示一行。未命中内置映射的模型保持原名。
+pub(crate) fn canonical_model_name(model: &str) -> String {
+    crate::anthropic::converter::map_model(model).unwrap_or_else(|| model.to_string())
+}
+
 /// 将 CST（UTC+8）闭区间日期 `[from, to]`（`YYYY-MM-DD`）转为精确的 UTC 闭开区间 `[start, end)`，
 /// 用于过滤阶段零堆分配整型时间戳比较（比逐条 `format("%Y-%m-%d")` 快 ~50x–100x）。
 pub(crate) fn cst_date_range_to_utc(

@@ -742,7 +742,10 @@ impl UsageTracker {
         let mut by_model: HashMap<String, DayTotals> = HashMap::new();
         for (k, t) in self.daily.read().iter_key(api_key_id) {
             total.merge(t);
-            by_model.entry(k.model.clone()).or_default().merge(t);
+            by_model
+                .entry(aggregate::canonical_model_name(&k.model))
+                .or_default()
+                .merge(t);
             if let Some((from, to)) = window
                 && from <= k.date.as_str()
                 && k.date.as_str() <= to

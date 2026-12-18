@@ -56,7 +56,7 @@ The system SHALL 按下述口径聚合：Credits / token / 请求数 / 活跃天
 
 #### Scenario: 按模型与按 Key 聚合
 - **WHEN** 区间内多个模型、多个 API Key 产生记录
-- **THEN** `models` 每项含 `model`、`requests`、`inputTokens`、`outputTokens`、`cacheReadTokens`、`credits`、`creditsSaved`，按 credits 降序、模型名升序；`byApiKey` 每项含 `apiKeyId`、`apiKeyName`、`apiKeyMasked`、`requests`、`inputTokens`、`outputTokens`、`credits`，按请求数降序、`apiKeyId` 升序，`apiKeyId=0` 表示主密钥
+- **THEN** `models` 每项含 `model`、`requests`、`inputTokens`、`outputTokens`、`cacheReadTokens`、`credits`、`creditsSaved`，模型名按请求路由 `map_model` 的同一口径归一为上游模型 ID（如 `claude-haiku-4-5` 与 `claude-haiku-4.5` 合并为 `claude-haiku-4.5`，`claude-sonnet-4-5-20250929` 与 `claude-sonnet-4.5` 合并为 `claude-sonnet-4.5`），按 credits 降序、模型名升序；`byApiKey` 每项含 `apiKeyId`、`apiKeyName`、`apiKeyMasked`、`requests`、`inputTokens`、`outputTokens`、`credits`，按请求数降序、`apiKeyId` 升序，`apiKeyId=0` 表示主密钥
 
 #### Scenario: API Key 名称与脱敏补齐
 - **WHEN** 端点所在的 AdminState 启用了 API Key 管理器且记录中出现某个大于 0 的 `api_key_id`

@@ -9,7 +9,9 @@ use chrono::{FixedOffset, NaiveDate, Utc};
 use serde::Serialize;
 
 use super::UsageTracker;
-use super::aggregate::{DailyStore, DayTotals, cst_date_of, cst_date_range_to_utc};
+use super::aggregate::{
+    DailyStore, DayTotals, canonical_model_name, cst_date_of, cst_date_range_to_utc,
+};
 use super::outcome::{OUTCOME_CLIENT_ABORTED, OUTCOME_FAILED};
 
 /// 区间天数上限（与 `get_range_summary_for_credential` 一致）
@@ -216,7 +218,7 @@ impl DailyAggregate {
             .or_default()
             .merge(totals);
         self.by_model
-            .entry(key.model.clone())
+            .entry(canonical_model_name(&key.model))
             .or_default()
             .merge(totals);
         self.by_key.entry(key.api_key_id).or_default().merge(totals);

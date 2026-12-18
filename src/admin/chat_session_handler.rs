@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -19,7 +19,7 @@ use super::{
     types::{AdminErrorResponse, SuccessResponse},
 };
 use crate::model::chat_session::{
-    ChatSession, ChatSessionError, ChatSessionMeta, ChatSessionStore,
+    ChatSession, ChatSessionError, ChatSessionMeta, ChatSessionSearchHit, ChatSessionStore,
 };
 
 #[derive(Debug, Deserialize)]
@@ -109,6 +109,20 @@ pub async fn list_chat_sessions(
     State(state): State<AdminState>,
 ) -> Result<Json<Vec<ChatSessionMeta>>, ChatApiError> {
     with_store(&state, |s| Ok(s.list())).await.map(Json)
+}
+
+/// GET /api/admin/chat/sessions/search?q=...
+///
+/// 按标题与消息正文搜索会话（大小写不敏感）。关键词为空时返回空数组，
+/// 不报错——前端清空输入框时无需区分「未搜索」与「无结果」。
+pub async fn search_chat_sessions(
+    State(state): State<AdminState>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Vec<ChatSessionSearchHit>>, ChatApiError> {
+    let query = params.get("q").cloned().unwrap_or_default();
+    with_store(&state, move |s| Ok(s.search(&query)))
+        .await
+        .map(Json)
 }
 
 /// POST /api/admin/chat/sessions

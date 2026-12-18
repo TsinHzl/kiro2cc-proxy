@@ -297,6 +297,17 @@ export interface ChatSession<M = unknown> extends Omit<ChatSessionMeta, 'message
   messages: M[]
 }
 
+/** 会话搜索结果（后端 ChatSessionSearchHit）：元数据 + 命中位置 */
+export interface ChatSessionSearchHit extends ChatSessionMeta {
+  matched: 'title' | 'content'
+  /** 命中片段；标题命中时为空字符串 */
+  snippet: string
+  /** 片段内命中词起始下标（字符数），标题命中为 null */
+  snippetStart: number | null
+  /** 片段内命中词长度（字符数），标题命中为 null */
+  snippetLen: number | null
+}
+
 // 更新日志（字段名与后端 AdminReleaseNote 结构体保持一致，非 camelCase）
 export interface BilingualText {
   zh: string

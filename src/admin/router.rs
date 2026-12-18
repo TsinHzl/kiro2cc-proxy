@@ -21,7 +21,7 @@ use super::{
     changelog::get_changelog,
     chat_session_handler::{
         clear_chat_sessions, create_chat_session, delete_chat_session, get_chat_session,
-        list_chat_sessions, update_chat_session,
+        list_chat_sessions, search_chat_sessions, update_chat_session,
     },
     dump_handler::{
         clear_dump_files_handler, download_dump_archive, download_dump_file,
@@ -221,6 +221,9 @@ pub fn create_admin_router(state: AdminState) -> Router {
                 .post(create_chat_session)
                 .delete(clear_chat_sessions),
         )
+        // 必须声明在 /chat/sessions/{id} 之前：axum 0.8 虽能区分静态段与参数段，
+        // 但把静态路径放在前面可避免阅读时误判 /search 会被当作会话 ID
+        .route("/chat/sessions/search", get(search_chat_sessions))
         .route(
             "/chat/sessions/{id}",
             get(get_chat_session)

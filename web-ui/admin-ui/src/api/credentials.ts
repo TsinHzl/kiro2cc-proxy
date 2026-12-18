@@ -39,6 +39,7 @@ import type {
   ModelsResponse,
   ChatSession,
   ChatSessionMeta,
+  ChatSessionSearchHit,
   ReleaseNotesResponse,
   DumpFilesResponse,
   DumpClearResponse,
@@ -572,6 +573,18 @@ export async function streamCredentialTest(
 
 export async function getChatSessions(): Promise<ChatSessionMeta[]> {
   const { data } = await api.get<ChatSessionMeta[]>('/chat/sessions')
+  return data
+}
+
+/** 搜索会话：标题 + 消息正文，大小写不敏感；空关键词返回空数组 */
+export async function searchChatSessions(
+  query: string,
+  signal?: AbortSignal
+): Promise<ChatSessionSearchHit[]> {
+  const { data } = await api.get<ChatSessionSearchHit[]>('/chat/sessions/search', {
+    params: { q: query },
+    signal,
+  })
   return data
 }
 

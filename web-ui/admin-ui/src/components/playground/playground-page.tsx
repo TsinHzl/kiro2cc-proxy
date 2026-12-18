@@ -17,7 +17,8 @@ import { Input } from '@/components/ui/input'
 import { useApiKeys, useChatSessions, useCredentials, usePlaygroundModels, useUiPreferences, useUpdateUiPreferences } from '@/hooks/use-credentials'
 import { toast } from '@/lib/toast'
 import { extractErrorMessage } from '@/lib/utils'
-import type { ChatSessionMeta } from '@/types/api'
+import { searchChatSessions } from '@/api/credentials'
+import type { ChatSessionMeta, ChatSessionSearchHit } from '@/types/api'
 import { Composer } from './composer'
 import { MessageList } from './message-list'
 import { SessionsSidebar } from './sessions-sidebar'
@@ -26,6 +27,9 @@ import { usePlayground } from './use-playground'
 
 /** 与 Tailwind 的 md 断点一致：窄屏下历史列表以浮层形式出现，默认收起 */
 const DESKTOP_QUERY = '(min-width: 768px)'
+
+/** 搜索输入防抖（毫秒）：正文扫描需读会话文件，避免逐字符请求 */
+const SEARCH_DEBOUNCE_MS = 300
 
 /** 对话页：用所选子 API Key 调用本代理的 /v1/messages，在线试用各模型与思考力度；会话保存在后端 */
 export function PlaygroundPage() {
@@ -135,6 +139,56 @@ export function PlaygroundPage() {
     if (!window.matchMedia(DESKTOP_QUERY).matches) setSidebarOpen(false)
   }
 
+  // ---- 会话搜索 ----
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<ChatSessionSearchHit[] | null>(null)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchError, setSearchError] = useState('')
+
+  // 输入防抖后再请求：正文扫描要读磁盘，逐字符发请求会把 IO 放大
+  useEffect(() => {
+    const query = searchQuery.trim()
+    if (!searchOpen || query === '') {
+      setSearchResults(null)
+      setSearchLoading(false)
+      setSearchError('')
+      return
+    }
+    const controller = new AbortController()
+    setSearchLoading(true)
+    const timer = window.setTimeout(() => {
+      searchChatSessions(query, controller.signal)
+        .then((hits) => {
+          if (controller.signal.aborted) return
+          setSearchResults(hits)
+          setSearchError('')
+        })
+        .catch((e) => {
+          if (controller.signal.aborted) return
+          setSearchResults([])
+          setSearchError(extractErrorMessage(e))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchLoading(false)
+        })
+    }, SEARCH_DEBOUNCE_MS)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [searchOpen, searchQuery])
+
+  /** 关闭搜索面板时清空关键词与结果，下次打开是干净状态 */
+  const handleSearchOpenChange = (open: boolean) => {
+    setSearchOpen(open)
+    if (!open) {
+      setSearchQuery('')
+      setSearchResults(null)
+      setSearchError('')
+    }
+  }
+
   const handleSelect = (id: string) => {
     selectSession(id)
     closeOverlay()
@@ -223,6 +277,13 @@ export function PlaygroundPage() {
             onRename={openRenameDialog}
             onDelete={handleDelete}
             onClearAll={handleClearAll}
+            searchOpen={searchOpen}
+            onSearchOpenChange={handleSearchOpenChange}
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            searchResults={searchResults}
+            searchLoading={searchLoading}
+            searchError={searchError}
           />
         </div>
 

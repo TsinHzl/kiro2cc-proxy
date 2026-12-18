@@ -67,6 +67,38 @@ struct SessionHeader {
     messages: Vec<IgnoredAny>,
 }
 
+/// 搜索结果单条命中：会话元数据 + 命中位置说明
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSessionSearchHit {
+    /// 会话元数据（前端沿用列表项渲染）
+    #[serde(flatten)]
+    pub meta: ChatSessionMeta,
+    /// 命中来源：`title` 或 `content`
+    pub matched: SearchMatchKind,
+    /// 命中片段（标题命中时为空）；前后各截取若干字符
+    pub snippet: String,
+    /// 片段内命中词起始下标（字符数，用于前端高亮；标题命中为 None）
+    pub snippet_start: Option<usize>,
+    /// 片段内命中词长度（字符数，用于前端高亮；标题命中为 None）
+    pub snippet_len: Option<usize>,
+}
+
+/// 命中来源
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchMatchKind {
+    Title,
+    Content,
+}
+
+/// 单个会话最多返回的正文命中条数，避免长会话刷屏
+const SEARCH_HITS_PER_SESSION: usize = 3;
+/// 片段在命中词前后各保留的字符数
+const SEARCH_SNIPPET_PADDING: usize = 40;
+/// 搜索关键词最大长度（字符），超出直接截断，避免超长输入放大扫描成本
+pub const MAX_SEARCH_QUERY_CHARS: usize = 100;
+
 #[derive(Debug)]
 pub enum ChatSessionError {
     NotFound,
@@ -201,6 +233,51 @@ impl ChatSessionStore {
                 .then_with(|| a.id.cmp(&b.id))
         });
         items
+    }
+
+    /// 按标题与消息正文搜索（大小写不敏感）
+    ///
+    /// 只读磁盘、不写索引：会话正文不在内存里，逐个读文件并只解析 `messages` 的
+    /// 文本字段。单个会话最多返回 `SEARCH_HITS_PER_SESSION` 条正文命中；
+    /// 标题命中优先于正文命中，同组内沿用 `list` 的排序（置顶 → 最近更新）。
+    /// 空关键词返回空结果，由调用方决定是否短路。
+    pub fn search(&self, query: &str) -> Vec<ChatSessionSearchHit> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let needle: String = needle.chars().take(MAX_SEARCH_QUERY_CHARS).collect();
+
+        let mut hits: Vec<ChatSessionSearchHit> = Vec::new();
+        for meta in self.list() {
+            if meta.title.to_lowercase().contains(&needle) {
+                hits.push(ChatSessionSearchHit {
+                    matched: SearchMatchKind::Title,
+                    snippet: String::new(),
+                    snippet_start: None,
+                    snippet_len: None,
+                    meta,
+                });
+                continue;
+            }
+            // 读盘失败（文件被外部删除 / 损坏）跳过该会话，不中断整体搜索
+            let Ok(bytes) = fs::read(self.path_of(&meta.id)) else {
+                continue;
+            };
+            let Ok(session) = serde_json::from_slice::<ChatSession>(&bytes) else {
+                continue;
+            };
+            for (snippet, start, len) in content_hits(&session.messages, &needle) {
+                hits.push(ChatSessionSearchHit {
+                    meta: meta.clone(),
+                    matched: SearchMatchKind::Content,
+                    snippet,
+                    snippet_start: Some(start),
+                    snippet_len: Some(len),
+                });
+            }
+        }
+        hits
     }
 
     pub fn get(&self, id: &str) -> Result<ChatSession, ChatSessionError> {
@@ -364,6 +441,57 @@ fn meta_of(s: &ChatSession) -> ChatSessionMeta {
     }
 }
 
+/// 在消息数组里找正文命中，返回 `(片段, 片段内命中起点字符下标, 命中词字符长度)`
+///
+/// 消息结构由前端定义，后端只按约定字段取文本：`content` 为可见正文，
+/// `reasoning` 为思考内容；两者都按字符串处理，非字符串（旧数据 / 附件等）跳过。
+/// 每个会话最多返回 `SEARCH_HITS_PER_SESSION` 条，命中词已小写化后传入。
+///
+/// 同一片段（例如正文与思考内容来自同一段上下文）只返回一次：
+/// 同一会话里重复的片段对用户没有信息量，只会挤占列表空间。
+fn content_hits(messages: &[Value], needle: &str) -> Vec<(String, usize, usize)> {
+    let mut hits: Vec<(String, usize, usize)> = Vec::new();
+    for message in messages {
+        for field in ["content", "reasoning"] {
+            let Some(text) = message.get(field).and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if let Some(hit) = snippet_around(text, needle) {
+                if hits.iter().any(|existing| existing.0 == hit.0) {
+                    continue;
+                }
+                hits.push(hit);
+                if hits.len() >= SEARCH_HITS_PER_SESSION {
+                    return hits;
+                }
+            }
+        }
+    }
+    hits
+}
+
+/// 截取命中词前后的片段；返回 `(片段, 命中起点字符下标, 命中词字符长度)`
+fn snippet_around(text: &str, needle: &str) -> Option<(String, usize, usize)> {
+    let lower = text.to_lowercase();
+    let byte_pos = lower.find(needle)?;
+    // 小写化可能改变字节长度（如土耳其语 İ），用字符边界对齐回原串
+    let char_pos = lower[..byte_pos].chars().count();
+    let needle_len = needle.chars().count();
+    let chars: Vec<char> = text.chars().collect();
+    let start = char_pos.saturating_sub(SEARCH_SNIPPET_PADDING);
+    let end = (char_pos + needle_len + SEARCH_SNIPPET_PADDING).min(chars.len());
+    let mut snippet: String = chars[start..end].iter().collect();
+    // 片段被截断时补省略号，便于前端展示「…上下文…」
+    if start > 0 {
+        snippet.insert(0, '…');
+    }
+    if end < chars.len() {
+        snippet.push('…');
+    }
+    let highlight_start = char_pos - start + usize::from(start > 0);
+    Some((snippet, highlight_start, needle_len))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,6 +517,131 @@ mod tests {
         (0..n)
             .map(|i| json!({ "id": i.to_string(), "role": "user", "content": "hi" }))
             .collect()
+    }
+
+    #[test]
+    fn search_matches_title_before_content() {
+        let tmp = TempDir::new();
+        let store = ChatSessionStore::load(&tmp.0).unwrap();
+        let titled = store.create("Flutter 布局问题", msgs(1)).unwrap();
+        let body = store
+            .create(
+                "other",
+                vec![json!({ "role": "user", "content": "请教 flutter 的约束系统" })],
+            )
+            .unwrap();
+
+        let hits = store.search("flutter");
+        assert_eq!(hits.len(), 2, "标题与正文各命中一条");
+        // 跨会话顺序由 list() 的置顶 / 更新时间决定，这里只校验归属与命中类型
+        let titled_hit = hits.iter().find(|h| h.meta.id == titled.id).unwrap();
+        assert_eq!(titled_hit.matched, SearchMatchKind::Title);
+        assert!(titled_hit.snippet.is_empty(), "标题命中不需要片段");
+        let body_hit = hits.iter().find(|h| h.meta.id == body.id).unwrap();
+        assert_eq!(body_hit.matched, SearchMatchKind::Content);
+        assert!(body_hit.snippet.contains("flutter"));
+        assert!(body_hit.snippet_start.is_some());
+    }
+
+    #[test]
+    fn search_is_case_insensitive_and_returns_highlight_offset() {
+        let tmp = TempDir::new();
+        let store = ChatSessionStore::load(&tmp.0).unwrap();
+        store
+            .create(
+                "x",
+                vec![json!({ "role": "user", "content": "前缀 Text 后缀 FLUTTER 结尾" })],
+            )
+            .unwrap();
+
+        let hits = store.search("FlUtTeR");
+        assert_eq!(hits.len(), 1);
+        let hit = &hits[0];
+        let chars: Vec<char> = hit.snippet.chars().collect();
+        let start = hit.snippet_start.expect("正文命中应带高亮起点");
+        let len = hit.snippet_len.expect("正文命中应带高亮长度");
+        let matched: String = chars[start..start + len].iter().collect();
+        assert_eq!(matched.to_lowercase(), "flutter");
+    }
+
+    #[test]
+    fn search_skips_reasoning_absent_and_limits_hits_per_session() {
+        let tmp = TempDir::new();
+        let store = ChatSessionStore::load(&tmp.0).unwrap();
+        // 5 条命中，只应返回前 3 条
+        store
+            .create(
+                "y",
+                (0..5)
+                    .map(|i| json!({ "role": "user", "content": format!("hit {i}") }))
+                    .collect(),
+            )
+            .unwrap();
+        // 只有 reasoning 命中
+        store
+            .create(
+                "z",
+                vec![
+                    json!({ "role": "assistant", "content": "", "reasoning": "hit in reasoning" }),
+                ],
+            )
+            .unwrap();
+        // 非字符串 content 不应 panic
+        store
+            .create("w", vec![json!({ "role": "user", "content": ["hit"] })])
+            .unwrap();
+
+        let hits = store.search("hit");
+        assert_eq!(
+            hits.iter()
+                .filter(|h| h.matched == SearchMatchKind::Content)
+                .count(),
+            SEARCH_HITS_PER_SESSION + 1,
+            "单个会话最多 3 条正文命中，reasoning 命中算 1 条"
+        );
+    }
+
+    #[test]
+    fn search_dedupes_identical_snippets_within_session() {
+        let tmp = TempDir::new();
+        let store = ChatSessionStore::load(&tmp.0).unwrap();
+        // 正文与思考内容来自同一段上下文时片段相同，只应返回一条
+        store
+            .create(
+                "dup",
+                vec![
+                    json!({ "role": "user", "content": "flutter 布局" }),
+                    json!({ "role": "assistant", "content": "", "reasoning": "flutter 布局" }),
+                ],
+            )
+            .unwrap();
+
+        let hits = store.search("flutter");
+        assert_eq!(hits.len(), 1, "相同片段应去重");
+    }
+
+    #[test]
+    fn search_returns_empty_for_blank_query() {
+        let tmp = TempDir::new();
+        let store = ChatSessionStore::load(&tmp.0).unwrap();
+        store.create("hello", msgs(1)).unwrap();
+
+        assert!(store.search("   ").is_empty());
+        assert!(store.search("").is_empty());
+    }
+
+    #[test]
+    fn snippet_around_truncates_long_text_with_ellipsis() {
+        let long = "a".repeat(200) + "needle" + &"b".repeat(200);
+        let (snippet, start, len) = snippet_around(&long, "needle").unwrap();
+        assert!(snippet.starts_with('…') && snippet.ends_with('…'));
+        let chars: Vec<char> = snippet.chars().collect();
+        assert_eq!(len, 6);
+        assert_eq!(
+            chars[start..start + len].iter().collect::<String>(),
+            "needle",
+            "高亮起点应指向片段内的命中词"
+        );
     }
 
     #[test]

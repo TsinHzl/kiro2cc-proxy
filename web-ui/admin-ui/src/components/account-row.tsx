@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
-import { Boxes, FileText, Lightbulb, LightbulbOff, MoreHorizontal, Pencil, Plug, Power, RefreshCw, Trash2, Wallet } from 'lucide-react'
+import { BarChart3, Boxes, FileText, Lightbulb, LightbulbOff, MoreHorizontal, Pencil, Plug, Power, RefreshCw, Trash2, Wallet } from 'lucide-react'
 import { EditCredentialDialog } from '@/components/edit-credential-dialog'
 import { CELL, DataCheckbox, ICON_BTN, ROW_HOVER } from '@/components/table-kit'
 import { Button } from '@/components/ui/button'
@@ -74,6 +74,8 @@ export interface AccountRowProps {
   onViewModels: (id: number) => void
   /** 打开「测试连接」弹窗 */
   onTestConnection: (id: number) => void
+  /** 打开「使用详情」用量弹窗 */
+  onViewUsage: (id: number) => void
   onViewBalance: (id: number) => void
   onViewDetail: (id: number) => void
   /** 单账号重新查询余额（dashboard 持有 balanceMap，故由其执行） */
@@ -94,6 +96,7 @@ export function AccountRow({
   onViewThrottleLog,
   onViewModels,
   onTestConnection,
+  onViewUsage,
   onViewBalance,
   onViewDetail,
   onRefetchBalance,
@@ -483,6 +486,15 @@ export function AccountRow({
             ) : (
               <LightbulbOff className="size-[14px]" strokeWidth={1.75} />
             )}
+          </button>
+          <button
+            type="button"
+            className={ICON_BTN}
+            title={t('credentials.viewUsage')}
+            aria-label={t('credentials.viewUsage')}
+            onClick={() => onViewUsage(credential.id)}
+          >
+            <BarChart3 className="size-[15px]" strokeWidth={1.7} />
           </button>
           <button
             type="button"

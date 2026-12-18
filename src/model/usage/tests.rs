@@ -2487,3 +2487,426 @@ async fn concurrent_successes_and_failures_keep_record_order_monotonic() {
     tracker.flush().await.unwrap();
     cleanup_usage_path(&path);
 }
+
+// ---- 单账号用量详情统计（get_usage_stats_for_credential） ----
+
+/// 构造带完整质量字段的用量记录并同时写入日汇总与明细
+#[allow(clippy::too_many_arguments)]
+fn push_full_record(
+    tracker: &UsageTracker,
+    api_key_id: u32,
+    credential_id: Option<u64>,
+    model: &str,
+    created_at: chrono::DateTime<chrono::Utc>,
+    input_tokens: i32,
+    output_tokens: i32,
+    cache_read: Option<i32>,
+    cost: f64,
+    credits_used: Option<f64>,
+    duration_ms: Option<u64>,
+    first_token_ms: Option<u64>,
+    thinking_token_count: Option<i32>,
+    is_stream: Option<bool>,
+    outcome: Option<&str>,
+) {
+    let record = crate::model::usage::UsageRecord {
+        api_key_id,
+        credential_id,
+        model: model.to_string(),
+        input_tokens,
+        output_tokens,
+        estimated_cost: cost,
+        credits_used,
+        cache_read_input_tokens: cache_read,
+        cache_creation_input_tokens: None,
+        cache_creation_5m_input_tokens: 0,
+        cache_creation_1h_input_tokens: 0,
+        created_at,
+        client_ip: None,
+        effort: None,
+        first_token_ms,
+        duration_ms,
+        thinking_token_count,
+        is_stream,
+        user_agent: None,
+        outcome: outcome.map(str::to_string),
+        error_message: None,
+        protocol: None,
+    };
+    if outcome.is_none() {
+        tracker.daily.write().add(&record);
+    }
+    tracker.records.write().push(record);
+}
+
+fn usage_stats_now() -> chrono::DateTime<chrono::Utc> {
+    // 固定基准：2026-10-20 04:00 UTC = 12:00 CST
+    utc_at("2026-10-20T04:00:00Z")
+}
+
+#[tokio::test]
+async fn test_usage_stats_default_range_aggregates_days_models_keys_and_quality() {
+    let path = temp_usage_path("usage_stats_full");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let now = usage_stats_now(); // CST 2026-10-20
+    // 2026-10-20 CST（今日）: key1 / model A / 1000 in / 100 out / 250 cache / cost 1.0 / credits 2.0
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-20T02:00:00Z"),
+        1000,
+        100,
+        Some(250),
+        1.0,
+        Some(2.0),
+        Some(1000),
+        Some(200),
+        Some(30),
+        Some(true),
+        None,
+    );
+    // 2026-10-19 CST: key2 / model B / 500 in / 50 out / cost 3.0 / credits 1.0 / 非流式 / 无思考
+    push_full_record(
+        &tracker,
+        2,
+        Some(7),
+        "model-b",
+        utc_at("2026-10-19T02:00:00Z"),
+        500,
+        50,
+        None,
+        3.0,
+        Some(1.0),
+        Some(3000),
+        Some(900),
+        None,
+        Some(false),
+        None,
+    );
+    // 2026-10-18 CST: key1 / model A / 500 in / 50 out / cost 1.0 / credits 0.5
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-18T02:00:00Z"),
+        500,
+        50,
+        None,
+        1.0,
+        Some(0.5),
+        Some(2000),
+        None,
+        None,
+        Some(true),
+        None,
+    );
+    // 区间外（31 天前 CST 2026-09-19）不计入
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-09-19T02:00:00Z"),
+        999,
+        99,
+        None,
+        99.0,
+        Some(99.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    // 另一账号 8 的记录不计入
+    push_full_record(
+        &tracker,
+        1,
+        Some(8),
+        "model-a",
+        utc_at("2026-10-20T03:00:00Z"),
+        100,
+        10,
+        None,
+        5.0,
+        Some(5.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    // credential_id=None 的旧明细不计入质量样本
+    push_full_record(
+        &tracker,
+        1,
+        None,
+        "model-a",
+        utc_at("2026-10-20T03:00:00Z"),
+        100,
+        10,
+        None,
+        0.5,
+        Some(0.5),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    // 失败与客户端取消（只进明细）
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-20T03:10:00Z"),
+        0,
+        0,
+        None,
+        0.0,
+        None,
+        Some(500),
+        None,
+        None,
+        None,
+        Some(OUTCOME_FAILED),
+    );
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-20T03:20:00Z"),
+        0,
+        0,
+        None,
+        0.0,
+        None,
+        Some(700),
+        None,
+        None,
+        None,
+        Some(OUTCOME_CLIENT_ABORTED),
+    );
+
+    let stats = tracker.get_usage_stats_for_credential_at(7, 30, now);
+    assert_eq!(stats.credential_id, 7);
+    assert_eq!(stats.period_days, 30);
+    assert_eq!(stats.from_date, "2026-09-21");
+    assert_eq!(stats.to_date, "2026-10-20");
+    assert_eq!(stats.active_days, 3);
+    assert_eq!(stats.total_requests, 3);
+    assert_eq!(stats.total_input_tokens, 2000);
+    assert_eq!(stats.total_output_tokens, 200);
+    assert_eq!(stats.total_cache_read_tokens, 250);
+    assert!((stats.total_cost - 5.0).abs() < 1e-9);
+    assert!((stats.total_credits - 3.5).abs() < 1e-9);
+    assert!((stats.cache_hit_rate - 12.5).abs() < 1e-9);
+    assert!((stats.avg_daily_requests - 1.0).abs() < 1e-9);
+    assert!((stats.avg_daily_tokens - (2200.0 / 3.0)).abs() < 1e-9);
+    assert!((stats.avg_daily_cost - (5.0 / 3.0)).abs() < 1e-9);
+
+    // 今日（CST 2026-10-20）
+    assert_eq!(stats.today.date, "2026-10-20");
+    assert_eq!(stats.today.requests, 1);
+    assert_eq!(stats.today.input_tokens, 1000);
+    assert_eq!(stats.today.output_tokens, 100);
+    assert!((stats.today.cost - 1.0).abs() < 1e-9);
+    assert!((stats.today.credits - 2.0).abs() < 1e-9);
+
+    // 最高费用日 = 10-19（3.0）；最高请求日每项请求数均为 1，并列取费用更高者 10-19
+    assert_eq!(stats.highest_cost_day.as_ref().unwrap().date, "2026-10-19");
+    assert_eq!(
+        stats.highest_request_day.as_ref().unwrap().date,
+        "2026-10-19"
+    );
+
+    // 历史升序
+    let dates: Vec<&str> = stats.history.iter().map(|d| d.date.as_str()).collect();
+    assert_eq!(dates, vec!["2026-10-18", "2026-10-19", "2026-10-20"]);
+
+    // 模型按 credits 降序：model-a 2.5 > model-b 1.0
+    assert_eq!(stats.models.len(), 2);
+    assert_eq!(stats.models[0].model, "model-a");
+    assert!((stats.models[0].credits - 2.5).abs() < 1e-9);
+    assert_eq!(stats.models[1].model, "model-b");
+
+    // Key 按请求数降序再按 apiKeyId 升序：key1 请求 2、key2 请求 1
+    assert_eq!(stats.by_api_key.len(), 2);
+    assert_eq!(stats.by_api_key[0].api_key_id, 1);
+    assert_eq!(stats.by_api_key[0].requests, 2);
+    assert!(stats.by_api_key[0].api_key_name.is_none());
+    assert_eq!(stats.by_api_key[1].api_key_id, 2);
+    assert_eq!(stats.by_api_key[1].requests, 1);
+
+    // 质量：完成 3（10-20 1 条 + 10-19 1 条 + 10-18 1 条）+ 失败 1 + 取消 1，credential_id=None 不计入
+    let q = &stats.quality;
+    assert_eq!(q.completed_requests, 3);
+    assert_eq!(q.failed_requests, 1);
+    assert_eq!(q.client_aborted_requests, 1);
+    assert!((q.error_rate - (1.0 / 5.0 * 100.0)).abs() < 1e-9);
+    assert_eq!(q.duration_samples, 3); // 1000 / 3000 / 2000
+    assert!((q.avg_duration_ms - 2000.0).abs() < 1e-9);
+    assert!((q.p95_duration_ms - 3000.0).abs() < 1e-9);
+    assert_eq!(q.first_token_samples, 2); // 200 / 900
+    assert!((q.avg_first_token_ms - 550.0).abs() < 1e-9);
+    assert_eq!(q.stream_requests, 2);
+    assert!((q.stream_rate - (2.0 / 3.0 * 100.0)).abs() < 1e-9);
+    assert_eq!(q.thinking_tokens, 30);
+    assert!((q.thinking_token_rate - 15.0).abs() < 1e-9); // 30 / 200 output
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_usage_stats_empty_account_returns_zero_shape() {
+    let path = temp_usage_path("usage_stats_empty");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let now = usage_stats_now();
+    let stats = tracker.get_usage_stats_for_credential_at(99, 30, now);
+    assert_eq!(stats.period_days, 30);
+    assert_eq!(stats.from_date, "2026-09-21");
+    assert_eq!(stats.to_date, "2026-10-20");
+    assert_eq!(stats.active_days, 0);
+    assert_eq!(stats.total_requests, 0);
+    assert_eq!(stats.total_cost, 0.0);
+    assert_eq!(stats.cache_hit_rate, 0.0);
+    assert!(stats.highest_cost_day.is_none());
+    assert!(stats.highest_request_day.is_none());
+    assert!(stats.history.is_empty());
+    assert!(stats.models.is_empty());
+    assert!(stats.by_api_key.is_empty());
+    assert_eq!(stats.quality.completed_requests, 0);
+    assert_eq!(stats.quality.error_rate, 0.0);
+    assert_eq!(stats.quality.p95_duration_ms, 0.0);
+    assert_eq!(stats.quality.thinking_token_rate, 0.0);
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_usage_stats_all_range_and_days_clamp() {
+    let path = temp_usage_path("usage_stats_range");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let now = usage_stats_now();
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-01-01T02:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(1.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-20T02:00:00Z"),
+        100,
+        10,
+        None,
+        2.0,
+        Some(2.0),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+
+    // days=0 全部：periodDays=0，fromDate 取最早日期，toDate 恒今日
+    let all = tracker.get_usage_stats_for_credential_at(7, 0, now);
+    assert_eq!(all.period_days, 0);
+    assert_eq!(all.from_date, "2026-01-01");
+    assert_eq!(all.to_date, "2026-10-20");
+    assert_eq!(all.total_requests, 2);
+    assert_eq!(all.active_days, 2);
+
+    // days=999 钳制为 366（今日减 365 天）
+    let clamped = tracker.get_usage_stats_for_credential_at(7, 999, now);
+    assert_eq!(clamped.period_days, 366);
+    assert_eq!(clamped.from_date, "2025-10-20");
+    assert_eq!(clamped.total_requests, 2);
+
+    // days=1 仅今日
+    let one = tracker.get_usage_stats_for_credential_at(7, 1, now);
+    assert_eq!(one.period_days, 1);
+    assert_eq!(one.from_date, "2026-10-20");
+    assert_eq!(one.to_date, "2026-10-20");
+    assert_eq!(one.total_requests, 1);
+    assert_eq!(one.active_days, 1);
+
+    // 无记录账号 days=0：fromDate 回退今日
+    let empty_all = tracker.get_usage_stats_for_credential_at(123, 0, now);
+    assert_eq!(empty_all.from_date, "2026-10-20");
+    assert_eq!(empty_all.to_date, "2026-10-20");
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_usage_stats_quality_excludes_out_of_range_and_handles_none_samples() {
+    let path = temp_usage_path("usage_stats_quality");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let now = usage_stats_now();
+    // 区间内完成记录：只有 1 条有 duration_ms，无 first_token_ms / is_stream / thinking
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-20T02:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(1.0),
+        Some(1500),
+        None,
+        None,
+        None,
+        None,
+    );
+    // 区间外失败记录：不计入 failed_requests
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-08-01T02:00:00Z"),
+        0,
+        0,
+        None,
+        0.0,
+        None,
+        Some(100),
+        None,
+        None,
+        None,
+        Some(OUTCOME_FAILED),
+    );
+    let stats = tracker.get_usage_stats_for_credential_at(7, 30, now);
+    let q = &stats.quality;
+    assert_eq!(q.completed_requests, 1);
+    assert_eq!(q.failed_requests, 0);
+    assert_eq!(q.error_rate, 0.0);
+    assert_eq!(q.duration_samples, 1);
+    assert!((q.avg_duration_ms - 1500.0).abs() < 1e-9);
+    assert!((q.p95_duration_ms - 1500.0).abs() < 1e-9);
+    assert_eq!(q.first_token_samples, 0);
+    assert_eq!(q.avg_first_token_ms, 0.0);
+    assert_eq!(q.stream_requests, 0);
+    assert_eq!(q.thinking_tokens, 0);
+    cleanup_usage_path(&path);
+}

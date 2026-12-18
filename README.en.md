@@ -1065,6 +1065,7 @@ Features:
 | `/api/admin/credentials/:id` | DELETE | Delete an account |
 | `/api/admin/credentials/:id/balance` | GET | Query balance |
 | `/api/admin/credentials/:id/test-connection` | GET | Test a single account's connectivity (SSE stream; optional `?model=`) |
+| `/api/admin/credentials/:id/usage/stats` | GET | Per-account usage detail stats (`?days=` defaults to 30, `0` = all-time) |
 
 ---
 

@@ -436,6 +436,98 @@ export interface CredentialRangeSummary {
   totalCreditsSaved?: number
 }
 
+// 单账号用量详情统计（后端 /credentials/:id/usage/stats）
+export interface CredentialUsageDayStat {
+  date: string
+  requests: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cost: number
+  credits: number
+  creditsSaved: number
+}
+
+export interface CredentialUsageTodayStat {
+  date: string
+  requests: number
+  inputTokens: number
+  outputTokens: number
+  cost: number
+  credits: number
+}
+
+export interface CredentialUsageHighlightDay {
+  date: string
+  requests: number
+  cost: number
+  credits: number
+}
+
+export interface CredentialUsageModelStat {
+  model: string
+  requests: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cost: number
+  credits: number
+  creditsSaved: number
+}
+
+export interface CredentialUsageKeyStat {
+  apiKeyId: number
+  apiKeyName: string | null
+  apiKeyMasked: string | null
+  requests: number
+  inputTokens: number
+  outputTokens: number
+  cost: number
+  credits: number
+}
+
+export interface UsageQualityStats {
+  completedRequests: number
+  failedRequests: number
+  clientAbortedRequests: number
+  errorRate: number
+  avgDurationMs: number
+  avgFirstTokenMs: number
+  p95DurationMs: number
+  durationSamples: number
+  firstTokenSamples: number
+  streamRequests: number
+  streamRate: number
+  thinkingTokens: number
+  thinkingTokenRate: number
+}
+
+export interface CredentialUsageStats {
+  credentialId: number
+  periodDays: number
+  fromDate: string
+  toDate: string
+  activeDays: number
+  totalRequests: number
+  totalInputTokens: number
+  totalOutputTokens: number
+  totalCacheReadTokens: number
+  totalCost: number
+  totalCredits: number
+  totalCreditsSaved: number
+  cacheHitRate: number
+  avgDailyRequests: number
+  avgDailyTokens: number
+  avgDailyCost: number
+  today: CredentialUsageTodayStat
+  highestCostDay: CredentialUsageHighlightDay | null
+  highestRequestDay: CredentialUsageHighlightDay | null
+  history: CredentialUsageDayStat[]
+  models: CredentialUsageModelStat[]
+  byApiKey: CredentialUsageKeyStat[]
+  quality: UsageQualityStats
+}
+
 // 单条限流日志记录
 export interface ThrottleLogRecord {
   credentialId: number

@@ -133,6 +133,119 @@ pub struct CredentialUsageSummary {
     pub total_cache_read_tokens: u64,
 }
 
+/// 单账号用量统计的按日历史项（仅含请求数大于 0 的 CST 日期）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialUsageDayStat {
+    pub date: String,
+    pub requests: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cost: f64,
+    pub credits: f64,
+    pub credits_saved: f64,
+}
+
+/// 单账号用量统计的今日概览
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialUsageTodayStat {
+    pub date: String,
+    pub requests: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost: f64,
+    pub credits: f64,
+}
+
+/// 单账号用量统计的最高费用日 / 最高请求日摘要
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialUsageHighlightDay {
+    pub date: String,
+    pub requests: u64,
+    pub cost: f64,
+    pub credits: f64,
+}
+
+/// 单账号用量统计的按模型聚合项
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialUsageModelStat {
+    pub model: String,
+    pub requests: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cost: f64,
+    pub credits: f64,
+    pub credits_saved: f64,
+}
+
+/// 单账号用量统计的按 API Key 聚合项（名称与脱敏由 admin 层补齐）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialUsageKeyStat {
+    pub api_key_id: u32,
+    pub api_key_name: Option<String>,
+    pub api_key_masked: Option<String>,
+    pub requests: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost: f64,
+    pub credits: f64,
+}
+
+/// 单账号响应质量指标（基于留存明细记录）
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageQualityStats {
+    pub completed_requests: u64,
+    pub failed_requests: u64,
+    pub client_aborted_requests: u64,
+    pub error_rate: f64,
+    pub avg_duration_ms: f64,
+    pub avg_first_token_ms: f64,
+    pub p95_duration_ms: f64,
+    pub duration_samples: u64,
+    pub first_token_samples: u64,
+    pub stream_requests: u64,
+    pub stream_rate: f64,
+    pub thinking_tokens: u64,
+    pub thinking_token_rate: f64,
+}
+
+/// 单账号用量详情统计（`GET /api/admin/credentials/:id/usage/stats` 响应体）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialUsageStats {
+    pub credential_id: u64,
+    /// 区间天数；0 表示全部区间
+    pub period_days: u32,
+    pub from_date: String,
+    pub to_date: String,
+    pub active_days: u64,
+    pub total_requests: u64,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+    pub total_cache_read_tokens: u64,
+    pub total_cost: f64,
+    pub total_credits: f64,
+    pub total_credits_saved: f64,
+    pub cache_hit_rate: f64,
+    pub avg_daily_requests: f64,
+    pub avg_daily_tokens: f64,
+    pub avg_daily_cost: f64,
+    pub today: CredentialUsageTodayStat,
+    pub highest_cost_day: Option<CredentialUsageHighlightDay>,
+    pub highest_request_day: Option<CredentialUsageHighlightDay>,
+    pub history: Vec<CredentialUsageDayStat>,
+    pub models: Vec<CredentialUsageModelStat>,
+    pub by_api_key: Vec<CredentialUsageKeyStat>,
+    pub quality: UsageQualityStats,
+}
+
 impl UsageTracker {
     /// 汇总指定账号满足 `keep` 条件的日汇总行
     fn sum_credential(&self, credential_id: u64, keep: impl Fn(&DailyKey) -> bool) -> DayTotals {
@@ -553,5 +666,328 @@ impl UsageTracker {
             page_size,
             total_pages,
         }
+    }
+
+    /// 单账号用量详情统计（`days` 语义与 `get_range_summary_for_credential` 一致：
+    /// 非零钳制到 1..=366，0 表示全部留存日期；「今日」取当前 UTC 转换的 CST 日期）。
+    pub fn get_usage_stats_for_credential(
+        &self,
+        credential_id: u64,
+        days: u32,
+    ) -> CredentialUsageStats {
+        self.get_usage_stats_for_credential_at(credential_id, days, chrono::Utc::now())
+    }
+
+    /// 同上，基准时间可注入（测试固定 `now`，避免 CST 午夜边界抖动）。
+    pub fn get_usage_stats_for_credential_at(
+        &self,
+        credential_id: u64,
+        days: u32,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> CredentialUsageStats {
+        const MAX_RANGE_DAYS: u32 = 366;
+        let cst = FixedOffset::east_opt(8 * 3600).unwrap();
+        let today = now.with_timezone(&cst).date_naive();
+        let today_s = today.format("%Y-%m-%d").to_string();
+        let (period_days, from_s) = if days == 0 {
+            (0u32, today_s.clone())
+        } else {
+            let clamped = days.clamp(1, MAX_RANGE_DAYS);
+            let from = today - chrono::Duration::days((clamped - 1) as i64);
+            (clamped, from.format("%Y-%m-%d").to_string())
+        };
+        let to_s = today_s.clone();
+
+        // 按 CST 日期合并该账号区间内全部日汇总行
+        let mut by_date: std::collections::BTreeMap<String, DayTotals> =
+            std::collections::BTreeMap::new();
+        let mut by_model: std::collections::BTreeMap<String, DayTotals> =
+            std::collections::BTreeMap::new();
+        let mut by_key: std::collections::BTreeMap<u32, DayTotals> =
+            std::collections::BTreeMap::new();
+        let mut total = DayTotals::default();
+        let mut today_totals = DayTotals::default();
+        let mut earliest_date: Option<String> = None;
+        {
+            let daily = self.daily.read();
+            for (k, t) in daily.iter() {
+                if k.credential_id != Some(credential_id) {
+                    continue;
+                }
+                let all_range = days == 0;
+                let in_range = all_range
+                    || (from_s.as_str() <= k.date.as_str() && k.date.as_str() <= to_s.as_str());
+                if !in_range {
+                    continue;
+                }
+                total.merge(t);
+                by_date.entry(k.date.clone()).or_default().merge(t);
+                by_model.entry(k.model.clone()).or_default().merge(t);
+                by_key.entry(k.api_key_id).or_default().merge(t);
+                if k.date == to_s {
+                    today_totals.merge(t);
+                }
+                if earliest_date.as_ref().is_none_or(|d| k.date < *d) {
+                    earliest_date = Some(k.date.clone());
+                }
+            }
+        }
+
+        // 全部区间：fromDate 取日汇总最早日期（无记录为今日）；否则保持计算出的起点
+        let from_s = if days == 0 {
+            earliest_date.unwrap_or(today_s.clone())
+        } else {
+            from_s
+        };
+
+        let active_days = by_date.len() as u64;
+        let total_tokens = total.input_tokens + total.output_tokens;
+        let cache_hit_rate = if total.input_tokens > 0 {
+            total.cache_read_tokens as f64 / total.input_tokens as f64 * 100.0
+        } else {
+            0.0
+        };
+
+        let history: Vec<CredentialUsageDayStat> = by_date
+            .iter()
+            .filter(|(_, t)| t.requests > 0)
+            .map(|(date, t)| CredentialUsageDayStat {
+                date: date.clone(),
+                requests: t.requests,
+                input_tokens: t.input_tokens,
+                output_tokens: t.output_tokens,
+                cache_read_tokens: t.cache_read_tokens,
+                cost: t.cost,
+                credits: t.credits,
+                credits_saved: t.credits_saved,
+            })
+            .collect();
+
+        let to_highlight = |date: &str, t: &DayTotals| CredentialUsageHighlightDay {
+            date: date.to_string(),
+            requests: t.requests,
+            cost: t.cost,
+            credits: t.credits,
+        };
+
+        // 最高费用日：费用高者胜；并列取请求数多者；仍并列取更早日期（BTreeMap 已按日期升序）
+        let mut highest_cost_day: Option<CredentialUsageHighlightDay> = None;
+        let mut highest_request_day: Option<CredentialUsageHighlightDay> = None;
+        for (date, t) in &by_date {
+            if t.requests == 0 {
+                continue;
+            }
+            let better_cost = match &highest_cost_day {
+                None => true,
+                Some(h) => t.cost > h.cost || (t.cost == h.cost && t.requests > h.requests),
+            };
+            if better_cost {
+                highest_cost_day = Some(to_highlight(date, t));
+            }
+            let better_req = match &highest_request_day {
+                None => true,
+                Some(h) => t.requests > h.requests || (t.requests == h.requests && t.cost > h.cost),
+            };
+            if better_req {
+                highest_request_day = Some(to_highlight(date, t));
+            }
+        }
+
+        let mut models: Vec<CredentialUsageModelStat> = by_model
+            .into_iter()
+            .map(|(model, t)| CredentialUsageModelStat {
+                model,
+                requests: t.requests,
+                input_tokens: t.input_tokens,
+                output_tokens: t.output_tokens,
+                cache_read_tokens: t.cache_read_tokens,
+                cost: t.cost,
+                credits: t.credits,
+                credits_saved: t.credits_saved,
+            })
+            .collect();
+        models.sort_by(|a, b| {
+            b.credits
+                .total_cmp(&a.credits)
+                .then_with(|| a.model.cmp(&b.model))
+        });
+
+        let mut by_api_key: Vec<CredentialUsageKeyStat> = by_key
+            .into_iter()
+            .map(|(api_key_id, t)| CredentialUsageKeyStat {
+                api_key_id,
+                api_key_name: None,
+                api_key_masked: None,
+                requests: t.requests,
+                input_tokens: t.input_tokens,
+                output_tokens: t.output_tokens,
+                cost: t.cost,
+                credits: t.credits,
+            })
+            .collect();
+        by_api_key.sort_by(|a, b| {
+            b.requests
+                .cmp(&a.requests)
+                .then_with(|| a.api_key_id.cmp(&b.api_key_id))
+        });
+
+        let quality = self.quality_stats_for_credential(
+            credential_id,
+            &from_s,
+            &to_s,
+            &cst,
+            total.output_tokens,
+        );
+
+        CredentialUsageStats {
+            credential_id,
+            period_days,
+            from_date: from_s,
+            to_date: to_s.clone(),
+            active_days,
+            total_requests: total.requests,
+            total_input_tokens: total.input_tokens,
+            total_output_tokens: total.output_tokens,
+            total_cache_read_tokens: total.cache_read_tokens,
+            total_cost: total.cost,
+            total_credits: total.credits,
+            total_credits_saved: total.credits_saved,
+            cache_hit_rate,
+            avg_daily_requests: if active_days > 0 {
+                total.requests as f64 / active_days as f64
+            } else {
+                0.0
+            },
+            avg_daily_tokens: if active_days > 0 {
+                total_tokens as f64 / active_days as f64
+            } else {
+                0.0
+            },
+            avg_daily_cost: if active_days > 0 {
+                total.cost / active_days as f64
+            } else {
+                0.0
+            },
+            today: CredentialUsageTodayStat {
+                date: today_s,
+                requests: today_totals.requests,
+                input_tokens: today_totals.input_tokens,
+                output_tokens: today_totals.output_tokens,
+                cost: today_totals.cost,
+                credits: today_totals.credits,
+            },
+            highest_cost_day,
+            highest_request_day,
+            history,
+            models,
+            by_api_key,
+            quality,
+        }
+    }
+
+    /// 基于留存明细计算单账号质量指标（只读索引迭代器，不克隆记录）
+    fn quality_stats_for_credential(
+        &self,
+        credential_id: u64,
+        from_s: &str,
+        to_s: &str,
+        cst: &FixedOffset,
+        total_output_tokens: u64,
+    ) -> UsageQualityStats {
+        let mut stats = UsageQualityStats::default();
+        let mut durations: Vec<u64> = Vec::new();
+        let mut duration_sum: f64 = 0.0;
+        let mut first_token_sum: f64 = 0.0;
+        let mut first_token_samples: u64 = 0;
+        let mut completed: u64 = 0;
+        let mut failed: u64 = 0;
+        let mut aborted: u64 = 0;
+        let mut stream: u64 = 0;
+        let mut thinking: u64 = 0;
+
+        {
+            let store = self.records.read();
+            for r in store.iter_by_credential(credential_id) {
+                let date = r
+                    .created_at
+                    .with_timezone(cst)
+                    .format("%Y-%m-%d")
+                    .to_string();
+                if date.as_str() < from_s || date.as_str() > to_s {
+                    continue;
+                }
+                match r.outcome.as_deref() {
+                    Some(super::outcome::OUTCOME_FAILED) => {
+                        failed += 1;
+                        continue;
+                    }
+                    Some(super::outcome::OUTCOME_CLIENT_ABORTED) => {
+                        aborted += 1;
+                        continue;
+                    }
+                    Some(_) => continue,
+                    None => completed += 1,
+                }
+                if let Some(d) = r.duration_ms.filter(|d| *d > 0) {
+                    durations.push(d);
+                    duration_sum += d as f64;
+                }
+                if let Some(ft) = r.first_token_ms.filter(|ft| *ft > 0) {
+                    first_token_samples += 1;
+                    first_token_sum += ft as f64;
+                }
+                if r.is_stream == Some(true) {
+                    stream += 1;
+                }
+                thinking += r.thinking_token_count.unwrap_or(0).max(0) as u64;
+            }
+        }
+
+        let duration_samples = durations.len() as u64;
+        let avg_duration_ms = if duration_samples > 0 {
+            duration_sum / duration_samples as f64
+        } else {
+            0.0
+        };
+        let p95_duration_ms = if duration_samples > 0 {
+            durations.sort_unstable();
+            let idx = ((duration_samples as f64) * 0.95).ceil() as usize;
+            let idx = idx.saturating_sub(1).min(durations.len() - 1);
+            durations[idx] as f64
+        } else {
+            0.0
+        };
+        let attempts = completed + failed + aborted;
+        let avg_first_token_ms = if first_token_samples > 0 {
+            first_token_sum / first_token_samples as f64
+        } else {
+            0.0
+        };
+        stats.completed_requests = completed;
+        stats.failed_requests = failed;
+        stats.client_aborted_requests = aborted;
+        stats.error_rate = if attempts > 0 {
+            failed as f64 / attempts as f64 * 100.0
+        } else {
+            0.0
+        };
+        stats.avg_duration_ms = avg_duration_ms;
+        stats.avg_first_token_ms = avg_first_token_ms;
+        stats.p95_duration_ms = p95_duration_ms;
+        stats.duration_samples = duration_samples;
+        stats.first_token_samples = first_token_samples;
+        stats.stream_requests = stream;
+        stats.stream_rate = if completed > 0 {
+            stream as f64 / completed as f64 * 100.0
+        } else {
+            0.0
+        };
+        stats.thinking_tokens = thinking;
+        stats.thinking_token_rate = if total_output_tokens > 0 {
+            thinking as f64 / total_output_tokens as f64 * 100.0
+        } else {
+            0.0
+        };
+        stats
     }
 }

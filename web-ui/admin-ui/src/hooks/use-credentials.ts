@@ -56,6 +56,7 @@ import {
   getCredentialUsageSummary,
   getCredentialTodaySummary,
   getCredentialRangeSummary,
+  getCredentialUsageStats,
   getDailyUsage,
   getDailyUsageRecords,
   getUsageRecordsByRange,
@@ -552,6 +553,16 @@ export function useCredential30DaysSummary(id: number, enabled = true) {
     queryKey: ['credential30DaysSummary', id],
     queryFn: () => getCredentialRangeSummary(id, '30days'),
     enabled: enabled && id > 0,
+    refetchInterval: 60000,
+  })
+}
+
+// 查询单账号用量详情统计（60s 自动刷新；days=0 表示全部；id 为 null 时停止请求）
+export function useCredentialUsageStats(id: number | null, days: number, enabled = true) {
+  return useQuery({
+    queryKey: ['credentialUsageStats', id, days],
+    queryFn: () => getCredentialUsageStats(id!, days),
+    enabled: enabled && id !== null && id > 0,
     refetchInterval: 60000,
   })
 }

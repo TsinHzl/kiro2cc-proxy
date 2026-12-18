@@ -13,10 +13,11 @@ use super::{
         create_api_key, delete_api_key, download_credential_usage_records,
         download_key_usage_records, download_usage_records, get_admin_models, get_all_usage,
         get_credential_7days_summary, get_credential_30days_summary, get_credential_models,
-        get_credential_today_summary, get_credential_usage_records, get_credential_usage_summary,
-        get_daily_usage, get_daily_usage_records, get_failure_logs, get_key_usage,
-        get_key_usage_range, get_key_usage_records, get_rpm, get_server_info, get_throttle_logs,
-        get_usage_by_model, get_usage_records, list_api_keys, reset_key_usage, update_api_key,
+        get_credential_today_summary, get_credential_usage_records, get_credential_usage_stats,
+        get_credential_usage_summary, get_daily_usage, get_daily_usage_records, get_failure_logs,
+        get_key_usage, get_key_usage_range, get_key_usage_records, get_rpm, get_server_info,
+        get_throttle_logs, get_usage_by_model, get_usage_records, list_api_keys, reset_key_usage,
+        update_api_key,
     },
     changelog::get_changelog,
     chat_session_handler::{
@@ -110,6 +111,10 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route(
             "/credentials/{id}/usage/summary",
             get(get_credential_usage_summary),
+        )
+        .route(
+            "/credentials/{id}/usage/stats",
+            get(get_credential_usage_stats),
         )
         .route("/credentials/{id}/throttle-logs", get(get_throttle_logs))
         .route("/credentials/{id}/failure-logs", get(get_failure_logs))

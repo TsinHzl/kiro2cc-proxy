@@ -33,6 +33,7 @@ import type {
   DailySummary,
   CredentialDaySummary,
   CredentialRangeSummary,
+  CredentialUsageStats,
   CredentialUsageSummary,
   ThrottleLogsResponse,
   FailureLogsResponse,
@@ -477,6 +478,18 @@ export async function getCredentialRangeSummary(
 ): Promise<CredentialRangeSummary> {
   const { data } = await api.get<CredentialRangeSummary>(
     `/credentials/${id}/usage/${range}`
+  )
+  return data
+}
+
+// 获取单账号用量详情统计（days：0 表示全部）
+export async function getCredentialUsageStats(
+  id: number,
+  days: number
+): Promise<CredentialUsageStats> {
+  const { data } = await api.get<CredentialUsageStats>(
+    `/credentials/${id}/usage/stats`,
+    { params: { days } }
   )
   return data
 }

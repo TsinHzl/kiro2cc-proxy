@@ -529,6 +529,18 @@ impl UsageRecordStore {
             .unwrap_or_default()
     }
 
+    /// 指定账号的只读明细迭代器（按索引取引用，不克隆记录；供只读聚合使用）
+    pub(crate) fn iter_by_credential(
+        &self,
+        credential_id: u64,
+    ) -> impl Iterator<Item = &UsageRecord> {
+        self.cred_indices
+            .get(&credential_id)
+            .into_iter()
+            .flat_map(|indices| indices.iter())
+            .filter_map(|&idx| self.get(idx))
+    }
+
     pub(crate) fn max_api_key_id(&self) -> u32 {
         self.key_live
             .iter()
@@ -834,6 +846,12 @@ mod pricing;
 mod tests;
 
 pub use daily::UsageFilter;
+// 用量详情统计结构：供 admin 层按名引用，当前仅由返回类型推断使用
+#[allow(unused_imports)]
+pub use daily::{
+    CredentialUsageDayStat, CredentialUsageHighlightDay, CredentialUsageKeyStat,
+    CredentialUsageModelStat, CredentialUsageStats, CredentialUsageTodayStat, UsageQualityStats,
+};
 pub use export::{ExportAudience, ExportScope};
 pub use outcome::RequestGuard;
 pub(crate) use pricing::{

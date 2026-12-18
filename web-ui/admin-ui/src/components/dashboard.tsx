@@ -25,6 +25,8 @@ import { DailyStatsPage, type RangeKey } from '@/components/daily-stats-page'
 import { DailySummaryPage, type SummaryRangeKey } from '@/components/daily-summary-page'
 import { ModelListPage } from '@/components/model-list-page'
 import { TestConnectionDialog } from '@/components/test-connection-dialog'
+import { AccountUsageDialog } from '@/components/account-usage-dialog'
+import type { LogJumpRange } from '@/lib/account-usage'
 import { PlaygroundPage } from '@/components/playground/playground-page'
 import { ChangelogPage } from '@/components/changelog-page'
 import { SystemPromptsPage } from '@/components/system-prompts-page'
@@ -97,6 +99,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [modelsDialogOpen, setModelsDialogOpen] = useState(false)
   const [modelsCredentialId, setModelsCredentialId] = useState<number | null>(null)
   const [testConnectionCredentialId, setTestConnectionCredentialId] = useState<number | null>(null)
+  const [usageCredentialId, setUsageCredentialId] = useState<number | null>(null)
   const [kiroSocialDialogOpen, setKiroSocialDialogOpen] = useState(false)
   const [kiroDeviceDialogOpen, setKiroDeviceDialogOpen] = useState(false)
   const [kiroLoginChoiceOpen, setKiroLoginChoiceOpen] = useState(false)
@@ -374,6 +377,27 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const handleViewBalance = (id: number) => {
     setSelectedCredentialId(id)
     setBalanceDialogOpen(true)
+  }
+
+  // 使用详情弹窗「查看日志」：跳转到使用日志页并带上该账号筛选与对应区间
+  const handleUsageViewLogs = (credentialId: number, jump: LogJumpRange) => {
+    setUsageCredentialId(null)
+    setActiveTab('credentials')
+    setDetailKeyId(null)
+    setDetailCredentialId(null)
+    setDailyApiKeyId(null)
+    setDailyCredentialId(credentialId)
+    setDailyFromSidebar(true)
+    setDailyDetailFromSummary(false)
+    if (jump.kind === 'preset') {
+      setDailyCustomRange(null)
+      setDailyRange(jump.range)
+    } else {
+      setDailyCustomRange({ from: jump.from, to: jump.to })
+      setDailyRange('custom')
+    }
+    setDailyView('list')
+    setDailyStatsRemountKey((k) => k + 1)
   }
 
   // 单账号重查余额（行内「更多 → 重新查询余额」）：与批量查询共用 loadingBalanceIds / balanceMap，
@@ -1043,6 +1067,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
             setModelsDialogOpen(true)
           }}
           onTestConnection={setTestConnectionCredentialId}
+          onViewUsage={setUsageCredentialId}
           handleViewBalance={handleViewBalance}
           setDetailCredentialId={setDetailCredentialId}
           handleRefetchBalance={handleRefetchBalance}
@@ -1091,6 +1116,19 @@ export function Dashboard({ onLogout }: DashboardProps) {
         onOpenChange={(open) => {
           if (!open) setTestConnectionCredentialId(null)
         }}
+      />
+
+      {/* 使用详情：按账号换 key 让 Tab / 范围等状态随账号隔离 */}
+      <AccountUsageDialog
+        key={usageCredentialId ?? 'closed'}
+        credentialId={usageCredentialId}
+        credential={data?.credentials.find((c) => c.id === usageCredentialId) ?? null}
+        stateFor={stateFor}
+        open={usageCredentialId !== null}
+        onOpenChange={(open) => {
+          if (!open) setUsageCredentialId(null)
+        }}
+        onViewLogs={handleUsageViewLogs}
       />
     </div>
   )

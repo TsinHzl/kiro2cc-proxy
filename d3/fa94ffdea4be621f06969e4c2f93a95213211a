@@ -1,0 +1,70 @@
+web-ui/admin-ui/src/lib/admin-auth.ts
+  dfad740e8d83ae73 32-61
+src/admin/middleware.rs
+  dfad740e8d83ae73 6,10-11,17,69-70,93,163-268,275-287,289,291-307,309-323,325-340,342-422
+src/admin/auth_throttle.rs
+  dfad740e8d83ae73 1-206
+src/admin/mod.rs
+  dfad740e8d83ae73 22
+web-ui/admin-ui/src/components/login-page.tsx
+  dfad740e8d83ae73 2,6,25-26,28-36,41,49-59,125-129,131-135,137-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d3fa94ffdea4be621f06969e4c2f93a95213211a",
+  "prompts": {
+    "0c0a1d25ce413822": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b45b5dd-7c21-4910-ad45-216e150bd661",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 69,
+      "overriden_lines": 0
+    },
+    "b5d92687c0003cd5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66b33464-e41d-40c2-912e-ae67312b285c",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 144,
+      "overriden_lines": 0
+    },
+    "bd8b72f32f855313": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7eba7bbe-3447-4b9d-a02f-aa8072fa76f2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 143,
+      "overriden_lines": 0
+    },
+    "dfad740e8d83ae73": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e1b59b75-b287-48a4-a4ab-cc56e75b6b33",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 578,
+      "total_deletions": 59,
+      "accepted_lines": 541,
+      "overriden_lines": 0
+    }
+  }
+}

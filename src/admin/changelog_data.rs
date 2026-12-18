@@ -69,6 +69,34 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.13".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "新增隐私脱敏：开启后在请求发往上游前，把密钥与个人信息（API Key、私钥、Token、邮箱、身份证、银行卡等）替换为占位符，响应中自动还原；redactSecrets / redactPersonal 默认关闭，可在设置页热切换",
+                        "New privacy redaction: when enabled, secrets and personal data (API keys, private keys, tokens, emails, ID and bank card numbers) are replaced with placeholders before requests go upstream and restored in responses; redactSecrets / redactPersonal are off by default and can be toggled on the Settings page",
+                    ),
+                    Bilingual::new(
+                        "对话页支持将 mermaid 代码块渲染为流程图",
+                        "The playground page now renders mermaid code blocks as flowcharts",
+                    ),
+                    Bilingual::new(
+                        "系统提示词预设模板扩充至 16 套并统一为五段结构，新增技术调研、数据分析、重构迁移、数据库、运维部署、代码解读 6 套场景模板",
+                        "System prompt presets expand to 16 templates with a unified five-part structure, adding 6 scenario templates for technical research, data analysis, refactoring and migration, databases, operations and deployment, and code reading",
+                    ),
+                ]),
+                improve_group(vec![Bilingual::new(
+                    "macOS 构建脚本复用未变更的前端产物并启用增量编译，二次构建大幅加快",
+                    "The macOS build script reuses unchanged frontend output and enables incremental compilation, making rebuilds much faster",
+                )]),
+                fix_group(vec![Bilingual::new(
+                    "修复余额弹窗内层卡片泛白残留的问题",
+                    "Fixed inner cards in the balance dialog remaining tinted white",
+                )]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.12".to_string(),
             is_latest: false,
             groups: vec![

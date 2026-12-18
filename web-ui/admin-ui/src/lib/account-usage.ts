@@ -32,28 +32,28 @@ export function rangeSummaryText(
   return t('usageDetail.rangeSummaryDays', { days })
 }
 
-export type UsageMetricKey = 'requests' | 'tokens' | 'cost'
+export type UsageMetricKey = 'requests' | 'tokens' | 'credits'
 
 export const USAGE_METRIC_OPTIONS: Array<{ key: UsageMetricKey; labelKey: string }> = [
   { key: 'requests', labelKey: 'usageDetail.metricRequests' },
   { key: 'tokens', labelKey: 'usageDetail.metricTokens' },
-  { key: 'cost', labelKey: 'usageDetail.metricCost' },
+  { key: 'credits', labelKey: 'usageDetail.metricCredits' },
 ]
 
 interface MetricCarrier {
   requests: number
   inputTokens: number
   outputTokens: number
-  cost: number
+  credits: number
 }
 
-/** 指标取值：tokens = 输入 + 输出（输入已含缓存命中） */
+/** 指标取值：tokens = 输入 + 输出（输入已含缓存命中）；credits = 真实 Credits 消耗 */
 export function usageMetricValue(item: MetricCarrier, metric: UsageMetricKey): number {
   switch (metric) {
     case 'tokens':
       return item.inputTokens + item.outputTokens
-    case 'cost':
-      return item.cost
+    case 'credits':
+      return item.credits
     default:
       return item.requests
   }

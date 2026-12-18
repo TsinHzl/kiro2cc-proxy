@@ -443,7 +443,6 @@ export interface CredentialUsageDayStat {
   inputTokens: number
   outputTokens: number
   cacheReadTokens: number
-  cost: number
   credits: number
   creditsSaved: number
 }
@@ -453,14 +452,12 @@ export interface CredentialUsageTodayStat {
   requests: number
   inputTokens: number
   outputTokens: number
-  cost: number
   credits: number
 }
 
 export interface CredentialUsageHighlightDay {
   date: string
   requests: number
-  cost: number
   credits: number
 }
 
@@ -470,7 +467,6 @@ export interface CredentialUsageModelStat {
   inputTokens: number
   outputTokens: number
   cacheReadTokens: number
-  cost: number
   credits: number
   creditsSaved: number
 }
@@ -482,7 +478,6 @@ export interface CredentialUsageKeyStat {
   requests: number
   inputTokens: number
   outputTokens: number
-  cost: number
   credits: number
 }
 
@@ -512,15 +507,14 @@ export interface CredentialUsageStats {
   totalInputTokens: number
   totalOutputTokens: number
   totalCacheReadTokens: number
-  totalCost: number
   totalCredits: number
   totalCreditsSaved: number
   cacheHitRate: number
   avgDailyRequests: number
   avgDailyTokens: number
-  avgDailyCost: number
+  avgDailyCredits: number
   today: CredentialUsageTodayStat
-  highestCostDay: CredentialUsageHighlightDay | null
+  highestCreditsDay: CredentialUsageHighlightDay | null
   highestRequestDay: CredentialUsageHighlightDay | null
   history: CredentialUsageDayStat[]
   models: CredentialUsageModelStat[]

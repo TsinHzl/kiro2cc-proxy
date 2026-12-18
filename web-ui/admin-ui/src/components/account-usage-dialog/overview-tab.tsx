@@ -10,7 +10,7 @@ import {
   type UsageRangeKey,
 } from '@/lib/account-usage'
 import type { CredentialUsageStats } from '@/types/api'
-import { fmtAvg, fmtCost, fmtCostExact, fmtInt, type Translate } from './format'
+import { fmtAvg, fmtCredits, fmtCreditsExact, fmtInt, type Translate } from './format'
 import { CompactMetric, HighlightStrip, SignalRow } from './primitives'
 
 /** 区间天数：优先服务端 periodDays，缺失时回落前端范围映射 */
@@ -18,7 +18,7 @@ function effectiveDays(range: UsageRangeKey, periodDays: number): number {
   return periodDays > 0 ? periodDays : usageRangeToDays(range)
 }
 
-/** 左侧：总费用大数 + 三张指标卡 + 积分趋势图 */
+/** 左侧：总 Credits 大数 + 三张指标卡 + 积分趋势图 */
 function OverviewSummarySection({
   stats,
   range,
@@ -31,21 +31,21 @@ function OverviewSummarySection({
   t: Translate
 }) {
   const totalTokens = stats.totalInputTokens + stats.totalOutputTokens
-  const totalCostLabel =
+  const totalCreditsLabel =
     range === 'all'
-      ? t('usageDetail.totalCostAll')
-      : t('usageDetail.totalCostDays', { days: effectiveDays(range, stats.periodDays) })
+      ? t('usageDetail.totalCreditsAll')
+      : t('usageDetail.totalCreditsDays', { days: effectiveDays(range, stats.periodDays) })
   const showEmpty = shouldShowTrendEmpty(trendPoints, stats.totalRequests)
   return (
     <section className="rounded-xl border border-transparent bg-surface-2 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[11.5px] font-medium text-ink-3">{totalCostLabel}</div>
+          <div className="text-[11.5px] font-medium text-ink-3">{totalCreditsLabel}</div>
           <div
             className="mt-1.5 font-mono text-[36px] font-semibold leading-none tracking-[-.02em] tabular-nums text-ink"
-            title={fmtCostExact(stats.totalCost)}
+            title={fmtCreditsExact(stats.totalCredits)}
           >
-            {fmtCost(stats.totalCost)}
+            {fmtCredits(stats.totalCredits)}
           </div>
         </div>
         <div className="flex gap-2">
@@ -120,7 +120,7 @@ function OverviewBaselineSection({
             label={t('usageDetail.tokens')}
             value={formatCompactToken(stats.today.inputTokens + stats.today.outputTokens)}
           />
-          <SignalRow label={t('usageDetail.todayCost')} value={fmtCost(stats.today.cost)} />
+          <SignalRow label={t('usageDetail.todayCredits')} value={fmtCredits(stats.today.credits)} />
         </div>
       </div>
       <div className="rounded-xl border border-transparent bg-surface-2 p-4">
@@ -131,7 +131,7 @@ function OverviewBaselineSection({
           <h4 className="text-[12.5px] font-semibold text-ink">{t('usageDetail.dailyBaseline')}</h4>
         </div>
         <div className="space-y-2">
-          <SignalRow label={t('usageDetail.avgDailyCost')} value={fmtCost(stats.avgDailyCost)} />
+          <SignalRow label={t('usageDetail.avgDailyCredits')} value={fmtCredits(stats.avgDailyCredits)} />
           <SignalRow label={t('usageDetail.avgDailyRequests')} value={fmtAvg(stats.avgDailyRequests)} />
           <SignalRow label={t('usageDetail.activeDays')} value={activeDaysText} />
         </div>
@@ -140,7 +140,7 @@ function OverviewBaselineSection({
   )
 }
 
-/** 三张摘要卡：最高费用日 / 最高请求日 / 最高模型（完整日期含年份） */
+/** 三张摘要卡：最高 Credits 日 / 最高请求日 / 最高模型（完整日期含年份） */
 function OverviewHighlights({
   stats,
   topModel,
@@ -153,11 +153,11 @@ function OverviewHighlights({
   return (
     <div className="grid gap-3 md:grid-cols-3">
       <HighlightStrip
-        label={t('usageDetail.highestCostDay')}
-        value={stats.highestCostDay?.date ?? '-'}
+        label={t('usageDetail.highestCreditsDay')}
+        value={stats.highestCreditsDay?.date ?? '-'}
         detail={
-          stats.highestCostDay
-            ? `${fmtCostExact(stats.highestCostDay.cost)} · ${fmtInt(stats.highestCostDay.requests)} ${t('usageDetail.reqUnit')}`
+          stats.highestCreditsDay
+            ? `${fmtCreditsExact(stats.highestCreditsDay.credits)} ${t('usageDetail.creditsUnit')} · ${fmtInt(stats.highestCreditsDay.requests)} ${t('usageDetail.reqUnit')}`
             : '-'
         }
       />
@@ -166,7 +166,7 @@ function OverviewHighlights({
         value={stats.highestRequestDay?.date ?? '-'}
         detail={
           stats.highestRequestDay
-            ? `${fmtInt(stats.highestRequestDay.requests)} ${t('usageDetail.reqUnit')} · ${fmtCostExact(stats.highestRequestDay.cost)}`
+            ? `${fmtInt(stats.highestRequestDay.requests)} ${t('usageDetail.reqUnit')} · ${fmtCreditsExact(stats.highestRequestDay.credits)} ${t('usageDetail.creditsUnit')}`
             : '-'
         }
       />

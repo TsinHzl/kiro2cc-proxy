@@ -2703,26 +2703,27 @@ async fn test_usage_stats_default_range_aggregates_days_models_keys_and_quality(
     assert_eq!(stats.total_input_tokens, 2000);
     assert_eq!(stats.total_output_tokens, 200);
     assert_eq!(stats.total_cache_read_tokens, 250);
-    assert!((stats.total_cost - 5.0).abs() < 1e-9);
     assert!((stats.total_credits - 3.5).abs() < 1e-9);
     assert!((stats.cache_hit_rate - 12.5).abs() < 1e-9);
     assert!((stats.avg_daily_requests - 1.0).abs() < 1e-9);
     assert!((stats.avg_daily_tokens - (2200.0 / 3.0)).abs() < 1e-9);
-    assert!((stats.avg_daily_cost - (5.0 / 3.0)).abs() < 1e-9);
+    assert!((stats.avg_daily_credits - (3.5 / 3.0)).abs() < 1e-9);
 
     // 今日（CST 2026-10-20）
     assert_eq!(stats.today.date, "2026-10-20");
     assert_eq!(stats.today.requests, 1);
     assert_eq!(stats.today.input_tokens, 1000);
     assert_eq!(stats.today.output_tokens, 100);
-    assert!((stats.today.cost - 1.0).abs() < 1e-9);
     assert!((stats.today.credits - 2.0).abs() < 1e-9);
 
-    // 最高费用日 = 10-19（3.0）；最高请求日每项请求数均为 1，并列取费用更高者 10-19
-    assert_eq!(stats.highest_cost_day.as_ref().unwrap().date, "2026-10-19");
+    // 最高 Credits 日：10-18 为 0.5、10-19 为 1.0、10-20 为 2.0 → 10-20；最高请求日每项请求数均为 1，并列取 credits 更高者 10-20
+    assert_eq!(
+        stats.highest_credits_day.as_ref().unwrap().date,
+        "2026-10-20"
+    );
     assert_eq!(
         stats.highest_request_day.as_ref().unwrap().date,
-        "2026-10-19"
+        "2026-10-20"
     );
 
     // 历史升序
@@ -2772,9 +2773,8 @@ async fn test_usage_stats_empty_account_returns_zero_shape() {
     assert_eq!(stats.to_date, "2026-10-20");
     assert_eq!(stats.active_days, 0);
     assert_eq!(stats.total_requests, 0);
-    assert_eq!(stats.total_cost, 0.0);
     assert_eq!(stats.cache_hit_rate, 0.0);
-    assert!(stats.highest_cost_day.is_none());
+    assert!(stats.highest_credits_day.is_none());
     assert!(stats.highest_request_day.is_none());
     assert!(stats.history.is_empty());
     assert!(stats.models.is_empty());

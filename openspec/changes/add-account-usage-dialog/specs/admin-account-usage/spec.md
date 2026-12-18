@@ -26,37 +26,37 @@ The system SHALL 提供 `GET /api/admin/credentials/{id}/usage/stats?days=N` 只
 
 #### Scenario: 响应字段完整
 - **WHEN** 端点成功返回
-- **THEN** 响应包含 `credentialId`、`periodDays`、`fromDate`、`toDate`、`activeDays`、`totalRequests`、`totalInputTokens`、`totalOutputTokens`、`totalCacheReadTokens`、`totalCost`、`totalCredits`、`totalCreditsSaved`、`cacheHitRate`、`avgDailyRequests`、`avgDailyTokens`、`avgDailyCost`、`today`、`highestCostDay`、`highestRequestDay`、`history[]`、`models[]`、`byApiKey[]` 与 `quality` 对象
-- **AND** `today` 结构为 `{date, requests, inputTokens, outputTokens, cost, credits}`；`highestCostDay` 与 `highestRequestDay` 为 `{date, requests, cost, credits}` 或 `null`；`history[]` 每项为 `{date, requests, inputTokens, outputTokens, cacheReadTokens, cost, credits, creditsSaved}`；`models[]` 每项为 `{model, requests, inputTokens, outputTokens, cacheReadTokens, cost, credits, creditsSaved}`；`byApiKey[]` 每项为 `{apiKeyId, apiKeyName, apiKeyMasked, requests, inputTokens, outputTokens, cost, credits}`（`apiKeyName`/`apiKeyMasked` 为可空字符串，`apiKeyId=0` 时为 `null`）
+- **THEN** 响应包含 `credentialId`、`periodDays`、`fromDate`、`toDate`、`activeDays`、`totalRequests`、`totalInputTokens`、`totalOutputTokens`、`totalCacheReadTokens`、`totalCredits`、`totalCreditsSaved`、`cacheHitRate`、`avgDailyRequests`、`avgDailyTokens`、`avgDailyCredits`、`today`、`highestCreditsDay`、`highestRequestDay`、`history[]`、`models[]`、`byApiKey[]` 与 `quality` 对象
+- **AND** `today` 结构为 `{date, requests, inputTokens, outputTokens, credits}`；`highestCreditsDay` 与 `highestRequestDay` 为 `{date, requests, credits}` 或 `null`；`history[]` 每项为 `{date, requests, inputTokens, outputTokens, cacheReadTokens, credits, creditsSaved}`；`models[]` 每项为 `{model, requests, inputTokens, outputTokens, cacheReadTokens, credits, creditsSaved}`；`byApiKey[]` 每项为 `{apiKeyId, apiKeyName, apiKeyMasked, requests, inputTokens, outputTokens, credits}`（`apiKeyName`/`apiKeyMasked` 为可空字符串，`apiKeyId=0` 时为 `null`）
 - **AND** `quality` 对象含 `completedRequests`、`failedRequests`、`clientAbortedRequests`、`errorRate`、`avgDurationMs`、`avgFirstTokenMs`、`p95DurationMs`、`durationSamples`、`firstTokenSamples`、`streamRequests`、`streamRate`、`thinkingTokens`、`thinkingTokenRate`（均为数值，样本不足时为 0）
 
 #### Scenario: 区间内无记录
 - **WHEN** 账号在所选区间没有任何记录
-- **THEN** 返回零值汇总（各数值为 0、`history`/`models`/`byApiKey` 为空数组、`highestCostDay`/`highestRequestDay` 为 null），不报错
+- **THEN** 返回零值汇总（各数值为 0、`history`/`models`/`byApiKey` 为空数组、`highestCreditsDay`/`highestRequestDay` 为 null），不报错
 
 ### Requirement: 用量聚合口径
 
-The system SHALL 按下述口径聚合：费用 / token / credits / 请求数 / 活跃天数 / 今日 / 最高日 / 历史 / 模型 / 按 Key 读不裁剪的日汇总（仅正常完成请求）；质量指标读留存明细记录（按 `credential_id` 与 CST 日期闭区间过滤）。
+The system SHALL 按下述口径聚合：Credits / token / 请求数 / 活跃天数 / 今日 / 最高日 / 历史 / 模型 / 按 Key 读不裁剪的日汇总（仅正常完成请求）；质量指标读留存明细记录（按 `credential_id` 与 CST 日期闭区间过滤）。
 
 #### Scenario: 活跃天数与日均基线
-- **WHEN** 区间内该账号在 3 个 CST 日期有请求，总请求 30、总输入 token 2000、总输出 token 1000、总费用 3.0
-- **THEN** `activeDays` 为 3，`avgDailyRequests` 为 10，`avgDailyTokens` 为 1000（分子为 `totalInputTokens + totalOutputTokens`，不另计 `totalCacheReadTokens`，因 `totalInputTokens` 已含 cache 命中部分），`avgDailyCost` 为 1.0（日均按实际活跃天数计算）
+- **WHEN** 区间内该账号在 3 个 CST 日期有请求，总请求 30、总输入 token 2000、总输出 token 1000、总 Credits 3.5
+- **THEN** `activeDays` 为 3，`avgDailyRequests` 为 10，`avgDailyTokens` 为 1000（分子为 `totalInputTokens + totalOutputTokens`，不另计 `totalCacheReadTokens`，因 `totalInputTokens` 已含 cache 命中部分），`avgDailyCredits` 为总 Credits / 活跃天数（日均按实际活跃天数计算）
 
 #### Scenario: 缓存命中率
 - **WHEN** 区间总输入 token 为 1000、总缓存读取 token 为 250
 - **THEN** `cacheHitRate` 为 25.0；总输入为 0 时为 0
 
-#### Scenario: 最高费用日与最高请求日
+#### Scenario: 最高 Credits 日与最高请求日
 - **WHEN** 区间内存在多天记录
-- **THEN** `highestCostDay` 为费用最高的日期（费用并列取请求数更多者，请求数也并列取更早日期），`highestRequestDay` 为请求数最多的日期（请求数并列取费用更高者，费用也并列取更早日期）
+- **THEN** `highestCreditsDay` 为 Credits 最高的日期（Credits 并列取请求数更多者，请求数也并列取更早日期），`highestRequestDay` 为请求数最多的日期（请求数并列取 Credits 更高者，Credits 也并列取更早日期）
 
 #### Scenario: 历史按日期升序
 - **WHEN** 区间内有多天记录
-- **THEN** `history` 仅含请求数大于 0 的 CST 日期，按日期升序排列，每项含 `date`、`requests`、`inputTokens`、`outputTokens`、`cacheReadTokens`、`cost`、`credits`、`creditsSaved`
+- **THEN** `history` 仅含请求数大于 0 的 CST 日期，按日期升序排列，每项含 `date`、`requests`、`inputTokens`、`outputTokens`、`cacheReadTokens`、`credits`、`creditsSaved`
 
 #### Scenario: 按模型与按 Key 聚合
 - **WHEN** 区间内多个模型、多个 API Key 产生记录
-- **THEN** `models` 每项含 `model`、`requests`、`inputTokens`、`outputTokens`、`cacheReadTokens`、`cost`、`credits`、`creditsSaved`，按 credits 降序、模型名升序；`byApiKey` 每项含 `apiKeyId`、`apiKeyName`、`apiKeyMasked`、`requests`、`inputTokens`、`outputTokens`、`cost`、`credits`，按请求数降序、`apiKeyId` 升序，`apiKeyId=0` 表示主密钥
+- **THEN** `models` 每项含 `model`、`requests`、`inputTokens`、`outputTokens`、`cacheReadTokens`、`credits`、`creditsSaved`，按 credits 降序、模型名升序；`byApiKey` 每项含 `apiKeyId`、`apiKeyName`、`apiKeyMasked`、`requests`、`inputTokens`、`outputTokens`、`credits`，按请求数降序、`apiKeyId` 升序，`apiKeyId=0` 表示主密钥
 
 #### Scenario: API Key 名称与脱敏补齐
 - **WHEN** 端点所在的 AdminState 启用了 API Key 管理器且记录中出现某个大于 0 的 `api_key_id`
@@ -89,11 +89,11 @@ The system SHALL 在弹窗内提供顶部账号信息（显示名、范围说明
 
 #### Scenario: 概览 Tab 内容
 - **WHEN** 弹窗打开并处于概览 Tab
-- **THEN** 展示区间总费用大数卡片、总请求 / 总 Token / 平均响应三张紧凑指标卡、积分消耗趋势图（基于历史零填充的 credits 点列）、今日概览卡片（请求 / Token / 今日费用）、日均基线卡片（日均费用 / 日均请求 / 活跃天数）、以及最高费用日 / 最高请求日 / 最高模型三张摘要卡；最高模型按请求数最高（并列取 credits 更高者）
+- **THEN** 展示区间总 Credits 大数卡片、总请求 / 总 Token / 平均响应三张紧凑指标卡、积分消耗趋势图（基于历史零填充的 credits 点列）、今日概览卡片（请求 / Token / 今日 Credits）、日均基线卡片（日均 Credits / 日均请求 / 活跃天数）、以及最高 Credits 日 / 最高请求日 / 最高模型三张摘要卡；最高模型按请求数最高（并列取 credits 更高者）
 
 #### Scenario: 明细 Tab 内容
 - **WHEN** 用户切换到明细 Tab
-- **THEN** 展示模型分布卡片（请求 / Token / 费用指标切换、总计徽标、按所选指标降序的模型列表及占比进度条）、Token 构成卡片（输入 / 输出 / 缓存读取 / 思考 tokens 进度条）、按 Key 分解卡片（请求 / Token / 费用指标切换、Key 名称与脱敏徽章、占比进度条，无记录时显示空态）、以及活跃天数 / 日均 Token / 缓存命中率 / 平均响应四张 KPI 卡
+- **THEN** 展示模型分布卡片（请求 / Token / Credits 指标切换、总计徽标、按所选指标降序的模型列表及占比进度条）、Token 构成卡片（输入 / 输出 / 缓存读取 / 思考 tokens 进度条）、按 Key 分解卡片（请求 / Token / Credits 指标切换、Key 名称与脱敏徽章、占比进度条，无记录时显示空态）、以及活跃天数 / 日均 Token / 缓存命中率 / 平均响应四张 KPI 卡
 
 #### Scenario: 质量 Tab 内容
 - **WHEN** 用户切换到质量 Tab

@@ -16,7 +16,7 @@ import {
 import type { CredentialUsageStats } from '@/types/api'
 import {
   METRIC_LABEL_KEY,
-  fmtCostExact,
+  fmtCreditsExact,
   fmtInt,
   formatMetricValue,
   metricPercent,
@@ -28,11 +28,10 @@ interface MetricCarrierItem {
   requests: number
   inputTokens: number
   outputTokens: number
-  cost: number
   credits: number
 }
 
-/** 指标值的展示文本（tokens 紧凑 / 费用 / 整数） */
+/** 指标值的展示文本（tokens 紧凑 / credits / 整数） */
 function metricValueText(item: MetricCarrierItem, metric: UsageMetricKey): string {
   return formatMetricValue(usageMetricValue(item, metric), metric)
 }
@@ -41,10 +40,10 @@ function metricValueText(item: MetricCarrierItem, metric: UsageMetricKey): strin
 function metricDetailText(item: MetricCarrierItem, metric: UsageMetricKey, t: Translate): string {
   const req = `${fmtInt(item.requests)} ${t('usageDetail.reqUnit')}`
   const tok = `${formatCompactToken(item.inputTokens + item.outputTokens)} ${t('usageDetail.tokUnit')}`
-  const cost = fmtCostExact(item.cost)
-  if (metric === 'tokens') return `${req} · ${cost}`
-  if (metric === 'cost') return `${req} · ${tok}`
-  return `${tok} · ${cost}`
+  const credits = `${fmtCreditsExact(item.credits)} ${t('usageDetail.creditsUnit')}`
+  if (metric === 'tokens') return `${req} · ${credits}`
+  if (metric === 'credits') return `${req} · ${tok}`
+  return `${tok} · ${credits}`
 }
 
 /** 模型分布 section */

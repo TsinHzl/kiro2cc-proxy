@@ -43,7 +43,7 @@ export function CompactMetric({
   )
 }
 
-/** 摘要条（最高费用日 / 最高请求日 / 最高模型） */
+/** 摘要条（最高 Credits 日 / 最高请求日 / 最高模型） */
 export function HighlightStrip({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="rounded-xl border border-transparent bg-surface-2 px-3.5 py-3">

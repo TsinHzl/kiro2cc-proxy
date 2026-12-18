@@ -24,7 +24,6 @@ pub struct CredentialUsageDayStat {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
-    pub cost: f64,
     pub credits: f64,
     pub credits_saved: f64,
 }
@@ -37,7 +36,6 @@ impl CredentialUsageDayStat {
             input_tokens: t.input_tokens,
             output_tokens: t.output_tokens,
             cache_read_tokens: t.cache_read_tokens,
-            cost: t.cost,
             credits: t.credits,
             credits_saved: t.credits_saved,
         }
@@ -52,17 +50,15 @@ pub struct CredentialUsageTodayStat {
     pub requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
-    pub cost: f64,
     pub credits: f64,
 }
 
-/// 单账号用量统计的最高费用日 / 最高请求日摘要
+/// 单账号用量统计的最高 Credits 日 / 最高请求日摘要
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CredentialUsageHighlightDay {
     pub date: String,
     pub requests: u64,
-    pub cost: f64,
     pub credits: f64,
 }
 
@@ -75,7 +71,6 @@ pub struct CredentialUsageModelStat {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
-    pub cost: f64,
     pub credits: f64,
     pub credits_saved: f64,
 }
@@ -88,7 +83,6 @@ impl CredentialUsageModelStat {
             input_tokens: t.input_tokens,
             output_tokens: t.output_tokens,
             cache_read_tokens: t.cache_read_tokens,
-            cost: t.cost,
             credits: t.credits,
             credits_saved: t.credits_saved,
         }
@@ -105,7 +99,6 @@ pub struct CredentialUsageKeyStat {
     pub requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
-    pub cost: f64,
     pub credits: f64,
 }
 
@@ -118,7 +111,6 @@ impl CredentialUsageKeyStat {
             requests: t.requests,
             input_tokens: t.input_tokens,
             output_tokens: t.output_tokens,
-            cost: t.cost,
             credits: t.credits,
         }
     }
@@ -157,15 +149,14 @@ pub struct CredentialUsageStats {
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
     pub total_cache_read_tokens: u64,
-    pub total_cost: f64,
     pub total_credits: f64,
     pub total_credits_saved: f64,
     pub cache_hit_rate: f64,
     pub avg_daily_requests: f64,
     pub avg_daily_tokens: f64,
-    pub avg_daily_cost: f64,
+    pub avg_daily_credits: f64,
     pub today: CredentialUsageTodayStat,
-    pub highest_cost_day: Option<CredentialUsageHighlightDay>,
+    pub highest_credits_day: Option<CredentialUsageHighlightDay>,
     pub highest_request_day: Option<CredentialUsageHighlightDay>,
     pub history: Vec<CredentialUsageDayStat>,
     pub models: Vec<CredentialUsageModelStat>,
@@ -451,7 +442,7 @@ fn assemble_stats(
         .map(|(date, t)| CredentialUsageDayStat::from_totals(date, t))
         .collect();
     let active_days = history.len() as u64;
-    let (highest_cost_day, highest_request_day) = highlight_days(&agg.by_date);
+    let (highest_credits_day, highest_request_day) = highlight_days(&agg.by_date);
     let models = sorted_models(agg.by_model);
     let by_api_key = sorted_keys(agg.by_key);
     let total = agg.total;
@@ -473,22 +464,20 @@ fn assemble_stats(
         total_input_tokens: total.input_tokens,
         total_output_tokens: total.output_tokens,
         total_cache_read_tokens: total.cache_read_tokens,
-        total_cost: total.cost,
         total_credits: total.credits,
         total_credits_saved: total.credits_saved,
         cache_hit_rate: ratio_percent(total.cache_read_tokens, total.input_tokens),
         avg_daily_requests: per_active(total.requests as f64),
         avg_daily_tokens: per_active(total_tokens as f64),
-        avg_daily_cost: per_active(total.cost),
+        avg_daily_credits: per_active(total.credits),
         today: CredentialUsageTodayStat {
             date: range.to_s.clone(),
             requests: agg.today_totals.requests,
             input_tokens: agg.today_totals.input_tokens,
             output_tokens: agg.today_totals.output_tokens,
-            cost: agg.today_totals.cost,
             credits: agg.today_totals.credits,
         },
-        highest_cost_day,
+        highest_credits_day,
         highest_request_day,
         history,
         models,
@@ -497,7 +486,7 @@ fn assemble_stats(
     }
 }
 
-/// 最高费用日 / 最高请求日（并列规则见 spec；BTreeMap 已按日期升序，先到者胜）
+/// 最高 Credits 日 / 最高请求日（并列规则见 spec；BTreeMap 已按日期升序，先到者胜）
 fn highlight_days(
     by_date: &BTreeMap<String, DayTotals>,
 ) -> (
@@ -507,10 +496,9 @@ fn highlight_days(
     let to_highlight = |date: &str, t: &DayTotals| CredentialUsageHighlightDay {
         date: date.to_string(),
         requests: t.requests,
-        cost: t.cost,
         credits: t.credits,
     };
-    let (mut best_cost, mut best_req): (
+    let (mut best_credits, mut best_req): (
         Option<CredentialUsageHighlightDay>,
         Option<CredentialUsageHighlightDay>,
     ) = (None, None);
@@ -518,22 +506,24 @@ fn highlight_days(
         if t.requests == 0 {
             continue;
         }
-        let better_cost = match &best_cost {
+        let better_credits = match &best_credits {
             None => true,
-            Some(h) => t.cost > h.cost || (t.cost == h.cost && t.requests > h.requests),
+            Some(h) => t.credits > h.credits || (t.credits == h.credits && t.requests > h.requests),
         };
-        if better_cost {
-            best_cost = Some(to_highlight(date, t));
+        if better_credits {
+            best_credits = Some(to_highlight(date, t));
         }
         let better_req = match &best_req {
             None => true,
-            Some(h) => t.requests > h.requests || (t.requests == h.requests && t.cost > h.cost),
+            Some(h) => {
+                t.requests > h.requests || (t.requests == h.requests && t.credits > h.credits)
+            }
         };
         if better_req {
             best_req = Some(to_highlight(date, t));
         }
     }
-    (best_cost, best_req)
+    (best_credits, best_req)
 }
 
 fn sorted_models(by_model: BTreeMap<String, DayTotals>) -> Vec<CredentialUsageModelStat> {

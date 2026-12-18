@@ -60,31 +60,33 @@ test('区间选项与 days 映射', () => {
 })
 
 test('模型指标取值与排序（含并列规则）', () => {
-  const a = { model: 'b', requests: 10, inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cost: 1, credits: 5, creditsSaved: 0 }
-  const b = { model: 'a', requests: 10, inputTokens: 200, outputTokens: 50, cacheReadTokens: 0, cost: 2, credits: 2, creditsSaved: 0 }
-  const c = { model: 'c', requests: 20, inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cost: 0.5, credits: 9, creditsSaved: 0 }
+  const a = { model: 'b', requests: 10, inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, credits: 5, creditsSaved: 0 }
+  const b = { model: 'a', requests: 10, inputTokens: 200, outputTokens: 50, cacheReadTokens: 0, credits: 5, creditsSaved: 0 }
+  const c = { model: 'c', requests: 20, inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, credits: 9, creditsSaved: 0 }
   assert.equal(usageMetricValue(a, 'tokens'), 150)
   assert.equal(usageMetricValue(a, 'requests'), 10)
-  assert.equal(usageMetricValue(a, 'cost'), 1)
+  assert.equal(usageMetricValue(a, 'credits'), 5)
+  // requests 并列 (10=10) 取 model 名升序：a 在 b 前
   assert.deepEqual(sortUsageModels([a, b, c], 'requests').map((m) => m.model), ['c', 'a', 'b'])
   assert.deepEqual(sortUsageModels([a, b, c], 'tokens').map((m) => m.model), ['a', 'b', 'c'])
-  assert.deepEqual(sortUsageModels([a, b, c], 'cost').map((m) => m.model), ['a', 'b', 'c'])
+  // credits 9 > 5 = 5（并列取模型名升序）
+  assert.deepEqual(sortUsageModels([a, b, c], 'credits').map((m) => m.model), ['c', 'a', 'b'])
 })
 
 test('按 Key 排序、显示名与最高模型并列规则', () => {
-  const k1 = { apiKeyId: 3, apiKeyName: '主', apiKeyMasked: null, requests: 5, inputTokens: 10, outputTokens: 10, cost: 1, credits: 1 }
-  const k2 = { apiKeyId: 1, apiKeyName: null, apiKeyMasked: null, requests: 5, inputTokens: 10, outputTokens: 10, cost: 2, credits: 1 }
-  const k0 = { apiKeyId: 0, apiKeyName: null, apiKeyMasked: null, requests: 1, inputTokens: 10, outputTokens: 10, cost: 9, credits: 1 }
+  const k1 = { apiKeyId: 3, apiKeyName: '主', apiKeyMasked: null, requests: 5, inputTokens: 10, outputTokens: 10, credits: 1 }
+  const k2 = { apiKeyId: 1, apiKeyName: null, apiKeyMasked: null, requests: 5, inputTokens: 10, outputTokens: 10, credits: 4 }
+  const k0 = { apiKeyId: 0, apiKeyName: null, apiKeyMasked: null, requests: 1, inputTokens: 10, outputTokens: 10, credits: 9 }
   assert.deepEqual(sortUsageKeys([k1, k2, k0], 'requests').map((k) => k.apiKeyId), [1, 3, 0])
-  assert.deepEqual(sortUsageKeys([k1, k2, k0], 'cost').map((k) => k.apiKeyId), [0, 1, 3])
+  assert.deepEqual(sortUsageKeys([k1, k2, k0], 'credits').map((k) => k.apiKeyId), [0, 1, 3])
   const t = (key) => key
   assert.equal(keyDisplayName({ ...k0 }, t), 'usageDetail.mainKey')
   assert.equal(keyDisplayName({ ...k2 }, t), 'Key #1')
   assert.equal(keyDisplayName({ ...k1 }, t), '主')
 
-  const m1 = { model: 'm1', requests: 5, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cost: 0, credits: 2, creditsSaved: 0 }
-  const m2 = { model: 'm2', requests: 5, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cost: 0, credits: 4, creditsSaved: 0 }
-  const m3 = { model: 'm3', requests: 9, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cost: 0, credits: 1, creditsSaved: 0 }
+  const m1 = { model: 'm1', requests: 5, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, credits: 2, creditsSaved: 0 }
+  const m2 = { model: 'm2', requests: 5, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, credits: 4, creditsSaved: 0 }
+  const m3 = { model: 'm3', requests: 9, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, credits: 1, creditsSaved: 0 }
   assert.equal(pickTopModel([m1, m2, m3]).model, 'm3')
   assert.equal(pickTopModel([m1, m2]).model, 'm2')
   assert.equal(pickTopModel([]), null)
@@ -92,8 +94,8 @@ test('按 Key 排序、显示名与最高模型并列规则', () => {
 
 test('趋势零填充、全部范围点列与空态判定', () => {
   const history = [
-    { date: '2026-10-18', requests: 1, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cost: 1, credits: 3, creditsSaved: 0 },
-    { date: '2026-10-20', requests: 1, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cost: 1, credits: 5, creditsSaved: 0 },
+    { date: '2026-10-18', requests: 1, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, credits: 3, creditsSaved: 0 },
+    { date: '2026-10-20', requests: 1, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, credits: 5, creditsSaved: 0 },
   ]
   const win = buildUsageDayWindow(history, 3, '2026-10-18')
   assert.deepEqual(win, [

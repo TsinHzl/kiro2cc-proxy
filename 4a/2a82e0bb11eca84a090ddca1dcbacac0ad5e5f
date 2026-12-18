@@ -1,0 +1,65 @@
+web-ui/admin-ui/src/types/api.ts
+  dfad740e8d83ae73 439-530
+openspec/changes/add-account-usage-dialog/design.md
+  dfad740e8d83ae73 1-59
+web-ui/admin-ui/scripts/account-usage.test.mjs
+  dfad740e8d83ae73 1-166
+README.md
+  dfad740e8d83ae73 1103
+src/admin/api_keys.rs
+  dfad740e8d83ae73 308-377,1448-1623
+web-ui/admin-ui/src/lib/account-usage.ts
+  dfad740e8d83ae73 1-200
+web-ui/admin-ui/src/components/dashboard.tsx
+  dfad740e8d83ae73 28-29,102,382-402,1070,1120-1132
+openspec/changes/add-account-usage-dialog/specs/admin-account-usage/spec.md
+  dfad740e8d83ae73 1-134
+web-ui/admin-ui/src/i18n/locales/en.json
+  dfad740e8d83ae73 242,1363-1428
+web-ui/admin-ui/src/components/account-row.tsx
+  dfad740e8d83ae73 6,77-78,99,493-498
+src/model/usage/daily.rs
+  dfad740e8d83ae73 136-248,670-992
+web-ui/admin-ui/src/components/dashboard/credential-list.tsx
+  dfad740e8d83ae73 65,118,219
+openspec/changes/add-account-usage-dialog/proposal.md
+  dfad740e8d83ae73 1-44
+web-ui/admin-ui/src/api/credentials.ts
+  dfad740e8d83ae73 36,485-496
+src/admin/router.rs
+  dfad740e8d83ae73 16-20,115-118
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  dfad740e8d83ae73 59,560-569
+web-ui/admin-ui/src/i18n/locales/zh.json
+  dfad740e8d83ae73 242,1361-1426
+openspec/changes/add-account-usage-dialog/tasks.md
+  dfad740e8d83ae73 1-24
+src/model/usage/tests.rs
+  dfad740e8d83ae73 2490-2912
+README.en.md
+  dfad740e8d83ae73 1068
+web-ui/admin-ui/src/components/account-usage-dialog.tsx
+  dfad740e8d83ae73 1-831
+src/model/usage/mod.rs
+  dfad740e8d83ae73 532-543,849-854
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4a2a82e0bb11eca84a090ddca1dcbacac0ad5e5f",
+  "prompts": {
+    "dfad740e8d83ae73": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e1b59b75-b287-48a4-a4ab-cc56e75b6b33",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 3016,
+      "total_deletions": 125,
+      "accepted_lines": 2897,
+      "overriden_lines": 0
+    }
+  }
+}

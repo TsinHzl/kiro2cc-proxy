@@ -328,28 +328,10 @@ pub async fn get_credential_usage_stats(
     match tokio::task::spawn_blocking(move || tracker.get_usage_stats_for_credential(id, days))
         .await
     {
-        Ok(mut stats) => {
+        Ok(stats) => {
             // 补齐 API Key 名称与脱敏串；apiKeyId=0（主密钥）或查不到时保持 None
-            let keys: std::collections::HashMap<u32, (String, String)> = state
-                .api_key_manager
-                .as_ref()
-                .map(|manager| {
-                    manager
-                        .list()
-                        .into_iter()
-                        .map(|k| (k.id, (k.name, mask_api_key_for_stats(&k.key))))
-                        .collect()
-                })
-                .unwrap_or_default();
-            for item in &mut stats.by_api_key {
-                if item.api_key_id == 0 {
-                    continue;
-                }
-                if let Some((name, masked)) = keys.get(&item.api_key_id) {
-                    item.api_key_name = Some(name.clone());
-                    item.api_key_masked = Some(masked.clone());
-                }
-            }
+            let mut stats = stats;
+            fill_api_key_metadata(&mut stats, state.api_key_manager.as_deref());
             Json(stats).into_response()
         }
         Err(e) => (
@@ -363,12 +345,32 @@ pub async fn get_credential_usage_stats(
     }
 }
 
-/// 与前端 `formatMaskedApiKey` 同口径：长度 ≤ 14 原样返回，否则前 7 位 + `...` + 末 4 位。
-/// 按字符截取以避免切断多字节字符。
+/// 补齐 byApiKey 的名称与脱敏串：逐条按 `api_key_id` 查询（`get_by_id` O(1)），
+/// 不克隆全站 Key；`apiKeyId=0`（主密钥）或已删除 / 未启用 Key 管理器时保持 None。
+fn fill_api_key_metadata(
+    stats: &mut crate::model::usage::CredentialUsageStats,
+    manager: Option<&crate::model::api_key::ApiKeyManager>,
+) {
+    let Some(manager) = manager else {
+        return;
+    };
+    for item in stats.by_api_key.iter_mut() {
+        if item.api_key_id == 0 {
+            continue;
+        }
+        if let Some(key) = manager.get_by_id(item.api_key_id) {
+            item.api_key_name = Some(key.name);
+            item.api_key_masked = Some(mask_api_key_for_stats(&key.key));
+        }
+    }
+}
+
+/// API Key 脱敏串：长度 ≤ 14 也一律掩码（短 Key 原样展示会泄露有效密钥）；
+/// 长 Key 保留前 7 位 + `...` + 末 4 位（按字符截取，避免切断多字节字符）。
 fn mask_api_key_for_stats(key: &str) -> String {
     let chars: Vec<char> = key.chars().collect();
     if chars.len() <= 14 {
-        return key.to_string();
+        return "****".to_string();
     }
     let head: String = chars.iter().take(7).collect();
     let tail: String = chars.iter().skip(chars.len() - 4).collect();
@@ -825,6 +827,9 @@ pub async fn get_throttle_logs(
 }
 
 #[cfg(test)]
+mod usage_stats_tests;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
@@ -836,7 +841,7 @@ mod tests {
     use crate::kiro::token_manager::MultiTokenManager;
     use crate::model::config::Config;
 
-    fn empty_admin_state() -> AdminState {
+    pub(super) fn empty_admin_state() -> AdminState {
         let token_manager =
             MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
         let service = AdminService::new(Arc::new(token_manager));
@@ -890,10 +895,10 @@ mod tests {
 
     /// 测试专用临时目录：Drop 时清理，即使中途 assert! panic 也不残留
     /// （标准库 unwind 会执行 Drop），避免 CI 机器上堆积垂悬目录。
-    struct TempDirGuard(std::path::PathBuf);
+    pub(super) struct TempDirGuard(pub(super) std::path::PathBuf);
 
     impl TempDirGuard {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let dir = std::env::temp_dir().join(format!(
                 "kiro2cc_admin_usage_records_{}",
                 uuid::Uuid::new_v4()
@@ -910,7 +915,7 @@ mod tests {
     }
 
     /// 构造带用量追踪器的 AdminState（临时目录隔离明细与累计文件）
-    fn admin_state_with_usage_tracker() -> (
+    pub(super) fn admin_state_with_usage_tracker() -> (
         AdminState,
         std::sync::Arc<crate::model::usage::UsageTracker>,
         TempDirGuard,
@@ -1020,13 +1025,13 @@ mod tests {
         });
     }
 
-    fn utc_at(s: &str) -> chrono::DateTime<chrono::Utc> {
+    pub(super) fn utc_at(s: &str) -> chrono::DateTime<chrono::Utc> {
         chrono::DateTime::parse_from_rfc3339(s)
             .unwrap()
             .with_timezone(&chrono::Utc)
     }
 
-    fn parse_test_query(query: &str) -> std::collections::HashMap<String, String> {
+    pub(super) fn parse_test_query(query: &str) -> std::collections::HashMap<String, String> {
         query
             .split('&')
             .filter(|kv| !kv.is_empty())
@@ -1444,181 +1449,5 @@ mod tests {
             2,
             "表头 + 匹配的 1 条"
         );
-    }
-
-    async fn call_credential_usage_stats(
-        state: AdminState,
-        id: u64,
-        query: &str,
-    ) -> (axum::http::StatusCode, serde_json::Value) {
-        let params = parse_test_query(query);
-        let response =
-            get_credential_usage_stats(State(state), Path(id), axum::extract::Query(params))
-                .await
-                .into_response();
-        let status = response.status();
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("读取响应体失败");
-        (
-            status,
-            serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null),
-        )
-    }
-
-    #[tokio::test]
-    async fn test_credential_usage_stats_days_validation_and_503() {
-        let (state, tracker, _guard) = admin_state_with_usage_tracker();
-        let rec = crate::model::usage::UsageRecord {
-            api_key_id: 1,
-            credential_id: Some(7),
-            model: "claude-opus-4.6".to_string(),
-            input_tokens: 100,
-            output_tokens: 20,
-            estimated_cost: 1.0,
-            credits_used: Some(1.0),
-            cache_read_input_tokens: None,
-            cache_creation_input_tokens: None,
-            cache_creation_5m_input_tokens: 0,
-            cache_creation_1h_input_tokens: 0,
-            created_at: utc_at("2026-10-01T02:00:00Z"),
-            client_ip: None,
-            effort: None,
-            first_token_ms: None,
-            duration_ms: None,
-            thinking_token_count: None,
-            is_stream: Some(true),
-            user_agent: None,
-            outcome: None,
-            error_message: None,
-            protocol: None,
-        };
-        tracker.daily.write().add(&rec);
-        tracker.records.write().push(rec);
-
-        // 非法 days → 400
-        let (status, _) = call_credential_usage_stats(state.clone(), 7, "days=-1").await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        let (status, _) = call_credential_usage_stats(state.clone(), 7, "days=abc").await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-
-        // 缺省 days=30
-        let (status, body) = call_credential_usage_stats(state.clone(), 7, "").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["periodDays"], 30);
-        assert_eq!(body["credentialId"], 7);
-        assert!(body["quality"].is_object());
-        assert!(body["history"].is_array());
-        assert!(body["models"].is_array());
-        assert!(body["byApiKey"].is_array());
-
-        // days=0 全部
-        let (status, body) = call_credential_usage_stats(state.clone(), 7, "days=0").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["periodDays"], 0);
-        assert_eq!(body["fromDate"], "2026-10-01");
-
-        // days=999 钳制 366
-        let (status, body) = call_credential_usage_stats(state.clone(), 7, "days=999").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["periodDays"], 366);
-
-        // 未启用用量追踪 → 503
-        let response = get_credential_usage_stats(
-            State(empty_admin_state()),
-            Path(7),
-            axum::extract::Query(std::collections::HashMap::new()),
-        )
-        .await
-        .into_response();
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    }
-
-    #[tokio::test]
-    async fn test_credential_usage_stats_fills_api_key_name_and_masking() {
-        use crate::model::api_key::ApiKeyManager;
-        use crate::model::usage::UsageRecord;
-
-        let guard = TempDirGuard::new();
-        let tracker = std::sync::Arc::new(
-            crate::model::usage::UsageTracker::load(guard.0.join("api_key_usage.json")).unwrap(),
-        );
-        let keys_path = guard.0.join("keys.json");
-        let long_key = "sk-0123456789abcdefghijklmnop";
-        let short_key = "sk-short";
-        let bytes = serde_json::to_vec(&[
-            serde_json::from_value::<crate::model::api_key::ApiKey>(serde_json::json!({
-                "id": 1, "key": long_key, "name": "长 Key", "enabled": true,
-                "createdAt": "2026-01-01T00:00:00Z"
-            }))
-            .unwrap(),
-            serde_json::from_value::<crate::model::api_key::ApiKey>(serde_json::json!({
-                "id": 2, "key": short_key, "name": "短 Key", "enabled": true,
-                "createdAt": "2026-01-01T00:00:00Z"
-            }))
-            .unwrap(),
-        ])
-        .unwrap();
-        std::fs::write(&keys_path, &bytes).unwrap();
-        let manager = Arc::new(ApiKeyManager::load(keys_path).unwrap());
-        let state = empty_admin_state()
-            .with_usage_tracker(tracker.clone())
-            .with_api_key_manager(manager);
-
-        for (api_key_id, created_at) in [
-            (0u32, "2026-10-02T02:00:00Z"),
-            (1, "2026-10-02T03:00:00Z"),
-            (2, "2026-10-02T04:00:00Z"),
-            (99, "2026-10-02T05:00:00Z"),
-        ] {
-            let rec = UsageRecord {
-                api_key_id,
-                credential_id: Some(7),
-                model: "claude-opus-4.6".to_string(),
-                input_tokens: 100,
-                output_tokens: 20,
-                estimated_cost: 1.0,
-                credits_used: Some(1.0),
-                cache_read_input_tokens: None,
-                cache_creation_input_tokens: None,
-                cache_creation_5m_input_tokens: 0,
-                cache_creation_1h_input_tokens: 0,
-                created_at: utc_at(created_at),
-                client_ip: None,
-                effort: None,
-                first_token_ms: None,
-                duration_ms: None,
-                thinking_token_count: None,
-                is_stream: Some(true),
-                user_agent: None,
-                outcome: None,
-                error_message: None,
-                protocol: None,
-            };
-            tracker.daily.write().add(&rec);
-            tracker.records.write().push(rec);
-        }
-
-        let (status, body) = call_credential_usage_stats(state, 7, "days=0").await;
-        assert_eq!(status, StatusCode::OK);
-        let keys = body["byApiKey"].as_array().unwrap();
-        assert_eq!(keys.len(), 4);
-        let by_id = |id: u64| {
-            keys.iter()
-                .find(|k| k["apiKeyId"] == id)
-                .unwrap_or_else(|| panic!("缺少 apiKeyId={id}"))
-        };
-        // 主密钥：名称为 null
-        assert!(by_id(0)["apiKeyName"].is_null());
-        assert!(by_id(0)["apiKeyMasked"].is_null());
-        // 长 Key：名称 + 前 7 + ... + 末 4
-        assert_eq!(by_id(1)["apiKeyName"], "长 Key");
-        assert_eq!(by_id(1)["apiKeyMasked"], "sk-0123...mnop");
-        // 短 Key（≤ 14）原样返回
-        assert_eq!(by_id(2)["apiKeyName"], "短 Key");
-        assert_eq!(by_id(2)["apiKeyMasked"], "sk-short");
-        // 已删除 Key：名称与脱敏均为 null
-        assert!(by_id(99)["apiKeyName"].is_null());
-        assert!(by_id(99)["apiKeyMasked"].is_null());
     }
 }

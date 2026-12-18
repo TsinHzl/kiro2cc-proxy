@@ -561,7 +561,10 @@ export function useCredential30DaysSummary(id: number, enabled = true) {
 export function useCredentialUsageStats(id: number | null, days: number, enabled = true) {
   return useQuery({
     queryKey: ['credentialUsageStats', id, days],
-    queryFn: () => getCredentialUsageStats(id!, days),
+    queryFn: () => {
+      if (id === null) throw new Error('credentialUsageStats: credential id is null')
+      return getCredentialUsageStats(id, days)
+    },
     enabled: enabled && id !== null && id > 0,
     refetchInterval: 60000,
   })

@@ -48,18 +48,21 @@ interface MetricCarrier {
 }
 
 /** 指标取值：tokens = 输入 + 输出（输入已含缓存命中） */
-export function usageMetricValue(
-  item: Pick<MetricCarrier, 'requests' | 'inputTokens' | 'outputTokens' | 'cost'>,
-  metric: UsageMetricKey,
-): number {
+export function usageMetricValue(item: MetricCarrier, metric: UsageMetricKey): number {
   switch (metric) {
     case 'tokens':
-      return (item.inputTokens ?? 0) + (item.outputTokens ?? 0)
+      return item.inputTokens + item.outputTokens
     case 'cost':
-      return item.cost ?? 0
+      return item.cost
     default:
-      return item.requests ?? 0
+      return item.requests
   }
+}
+
+/** 共享比较器：所选指标降序，并列保持请求数降序（0 表示相等，交由调用方 tiebreak） */
+function compareUsageByMetric(a: MetricCarrier, b: MetricCarrier, metric: UsageMetricKey): number {
+  const diff = usageMetricValue(b, metric) - usageMetricValue(a, metric)
+  return diff !== 0 ? diff : b.requests - a.requests
 }
 
 /** 模型分布排序：按所选指标降序，并列保持请求数降序，再按模型名升序 */
@@ -67,13 +70,9 @@ export function sortUsageModels(
   models: CredentialUsageModelStat[],
   metric: UsageMetricKey,
 ): CredentialUsageModelStat[] {
-  return [...models].sort((a, b) => {
-    const diff = usageMetricValue(b, metric) - usageMetricValue(a, metric)
-    if (diff !== 0) return diff
-    const reqDiff = b.requests - a.requests
-    if (reqDiff !== 0) return reqDiff
-    return a.model.localeCompare(b.model)
-  })
+  return [...models].sort(
+    (a, b) => compareUsageByMetric(a, b, metric) || a.model.localeCompare(b.model),
+  )
 }
 
 /** 按 Key 分解排序：按所选指标降序，并列请求数降序，再按 apiKeyId 升序 */
@@ -81,13 +80,9 @@ export function sortUsageKeys(
   keys: CredentialUsageKeyStat[],
   metric: UsageMetricKey,
 ): CredentialUsageKeyStat[] {
-  return [...keys].sort((a, b) => {
-    const diff = usageMetricValue(b, metric) - usageMetricValue(a, metric)
-    if (diff !== 0) return diff
-    const reqDiff = b.requests - a.requests
-    if (reqDiff !== 0) return reqDiff
-    return a.apiKeyId - b.apiKeyId
-  })
+  return [...keys].sort(
+    (a, b) => compareUsageByMetric(a, b, metric) || a.apiKeyId - b.apiKeyId,
+  )
 }
 
 /** 最高模型：按请求数最高，并列取 credits 更高者，再按模型名升序 */
@@ -114,10 +109,10 @@ export function buildUsageDayWindow(
   days: number,
   fromDate: string,
 ): Array<{ date: string; credits: number }> {
-  if (days <= 0 || !fromDate) return []
+  if (days <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) return []
   const byDate = new Map(history.map((d) => [d.date, d]))
   const [y, m, d] = fromDate.split('-').map(Number)
-  const startMs = Date.UTC(y, (m || 1) - 1, d || 1)
+  const startMs = Date.UTC(y, m - 1, d)
   const DAY_MS = 86_400_000
   return Array.from({ length: days }, (_, i) => {
     const date = new Date(startMs + i * DAY_MS).toISOString().slice(0, 10)

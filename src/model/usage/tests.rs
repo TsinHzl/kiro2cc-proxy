@@ -2910,3 +2910,170 @@ async fn test_usage_stats_quality_excludes_out_of_range_and_handles_none_samples
     assert_eq!(q.thinking_tokens, 0);
     cleanup_usage_path(&path);
 }
+
+#[tokio::test]
+async fn test_usage_stats_all_range_uses_earliest_detail_and_keeps_failures_before_first_success() {
+    let path = temp_usage_path("usage_stats_all_failures");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let now = usage_stats_now(); // CST 2026-10-20
+    // 首次成功之前（2026-10-17）的失败与取消：只进明细
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-17T02:00:00Z"),
+        0,
+        0,
+        None,
+        0.0,
+        None,
+        Some(100),
+        None,
+        None,
+        None,
+        Some(OUTCOME_FAILED),
+    );
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-16T02:00:00Z"),
+        0,
+        0,
+        None,
+        0.0,
+        None,
+        Some(100),
+        None,
+        None,
+        None,
+        Some(OUTCOME_CLIENT_ABORTED),
+    );
+    // 唯一一次成功（2026-10-20）
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-20T02:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(1.0),
+        Some(1000),
+        None,
+        None,
+        Some(true),
+        None,
+    );
+
+    // days=0 全部：fromDate 取日汇总与明细最早日期（2026-10-16），失败/取消均计入
+    let all = tracker.get_usage_stats_for_credential_at(7, 0, now);
+    assert_eq!(all.from_date, "2026-10-16");
+    assert_eq!(all.quality.completed_requests, 1);
+    assert_eq!(all.quality.failed_requests, 1);
+    assert_eq!(all.quality.client_aborted_requests, 1);
+    assert!((all.quality.error_rate - (1.0 / 3.0 * 100.0)).abs() < 1e-9);
+    // 费用/活跃天数仍只统计完成请求
+    assert_eq!(all.active_days, 1);
+    assert_eq!(all.total_requests, 1);
+
+    // 近 7 天（from 2026-10-14）：包含全部三条
+    let week = tracker.get_usage_stats_for_credential_at(7, 7, now);
+    assert_eq!(week.quality.failed_requests, 1);
+    assert_eq!(week.quality.client_aborted_requests, 1);
+    assert_eq!(week.from_date, "2026-10-14");
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_usage_stats_all_range_ignores_future_rows_and_thinking_rate_uses_detail_output() {
+    let path = temp_usage_path("usage_stats_all_bounds");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let now = usage_stats_now(); // CST 2026-10-20
+    // 未来日期（时钟回拨场景）：仅日汇总行，不应计入，避免 fromDate > toDate
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-21T02:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(1.0),
+        Some(500),
+        None,
+        None,
+        None,
+        None,
+    );
+    // 今日完成：output=100、thinking=50，detail 输出 token 合计 100
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-20T02:00:00Z"),
+        100,
+        100,
+        None,
+        1.0,
+        Some(1.0),
+        Some(500),
+        None,
+        Some(50),
+        Some(true),
+        None,
+    );
+
+    let all = tracker.get_usage_stats_for_credential_at(7, 0, now);
+    // 未来行整段排除
+    assert_eq!(all.total_requests, 1);
+    assert_eq!(all.total_output_tokens, 100);
+    assert!(
+        all.from_date <= all.to_date,
+        "{} <= {}",
+        all.from_date,
+        all.to_date
+    );
+    assert_eq!(all.from_date, "2026-10-20");
+    assert_eq!(all.to_date, "2026-10-20");
+    // 思考 Token 占比分母为同一批明细完成记录的输出 token：50 / 100 = 50%
+    assert_eq!(all.quality.thinking_tokens, 50);
+    assert!((all.quality.thinking_token_rate - 50.0).abs() < 1e-9);
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_usage_stats_days_range_ignores_future_detail_records() {
+    let path = temp_usage_path("usage_stats_future_detail");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let now = usage_stats_now(); // CST 2026-10-20
+    // 未来日期的明细（时钟回拨）：不应计入 30 天区间质量
+    push_full_record(
+        &tracker,
+        1,
+        Some(7),
+        "model-a",
+        utc_at("2026-10-21T02:00:00Z"),
+        100,
+        10,
+        None,
+        1.0,
+        Some(1.0),
+        Some(500),
+        None,
+        None,
+        Some(true),
+        Some(OUTCOME_FAILED),
+    );
+    let stats = tracker.get_usage_stats_for_credential_at(7, 30, now);
+    assert_eq!(stats.quality.failed_requests, 0);
+    assert_eq!(stats.total_requests, 0);
+    cleanup_usage_path(&path);
+}

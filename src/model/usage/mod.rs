@@ -836,6 +836,7 @@ impl UsageTracker {
 }
 
 mod aggregate;
+mod credential_stats;
 mod daily;
 mod export;
 mod outcome;
@@ -846,12 +847,8 @@ mod pricing;
 mod tests;
 
 pub use daily::UsageFilter;
-// 用量详情统计结构：供 admin 层按名引用，当前仅由返回类型推断使用
-#[allow(unused_imports)]
-pub use daily::{
-    CredentialUsageDayStat, CredentialUsageHighlightDay, CredentialUsageKeyStat,
-    CredentialUsageModelStat, CredentialUsageStats, CredentialUsageTodayStat, UsageQualityStats,
-};
+// admin 层按名引用 CredentialUsageStats（fill_api_key_metadata 辅助函数参数类型）
+pub use credential_stats::CredentialUsageStats;
 pub use export::{ExportAudience, ExportScope};
 pub use outcome::RequestGuard;
 pub(crate) use pricing::{

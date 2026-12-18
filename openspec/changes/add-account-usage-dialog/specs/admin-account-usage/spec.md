@@ -14,7 +14,7 @@ The system SHALL 提供 `GET /api/admin/credentials/{id}/usage/stats?days=N` 只
 
 #### Scenario: 全部区间
 - **WHEN** 客户端请求 `?days=0`
-- **THEN** 不按日期下限过滤，`periodDays` 为 0，`fromDate` 为该账号日汇总中最早的日期（无记录时为今日），`toDate` 恒为今日 CST 日期
+- **THEN** 不按日期下限过滤（仅排除晚于今日的日期），`periodDays` 为 0，`fromDate` 取该账号日汇总与留存明细两种数据源中最早的 CST 日期（无任何记录时为今日），`toDate` 恒为今日 CST 日期
 
 #### Scenario: days 默认、全部、钳制与非法值
 - **WHEN** 客户端未传 `days`，或传 `days=0` / `days=1` / `days=366` / `days=999` / `days=-1` / `days=abc`
@@ -60,12 +60,12 @@ The system SHALL 按下述口径聚合：费用 / token / credits / 请求数 / 
 
 #### Scenario: API Key 名称与脱敏补齐
 - **WHEN** 端点所在的 AdminState 启用了 API Key 管理器且记录中出现某个大于 0 的 `api_key_id`
-- **THEN** 响应该项的 `apiKeyName` 为该 Key 名称，`apiKeyMasked` 与前端编辑弹窗 `formatMaskedApiKey` 同口径：Key 长度 ≤ 14 时原样返回，否则前 7 位 + `...` + 末 4 位
+- **THEN** 响应该项的 `apiKeyName` 为该 Key 名称，`apiKeyMasked` 为脱敏串：Key 长度 > 14 时保留前 7 位 + `...` + 末 4 位；长度 ≤ 14 时一律返回 `****`（不原样展示短 Key，避免泄露有效密钥）
 - **AND** `apiKeyId=0`（主密钥）或 `apiKeyId > 0` 但该 Key 已删除 / `api_key_manager` 未启用导致查不到名称时，`apiKeyName` 与 `apiKeyMasked` 均为 `null`；`apiKeyId=0` 前端显示「主密钥」，`apiKeyId > 0` 且无名称时前端回退显示 `Key #<id>`
 
 #### Scenario: 质量指标口径
 - **WHEN** 留存明细中存在完成、失败（`outcome=failed`）与客户端取消（`outcome=client_aborted`）记录
-- **THEN** 质量样本仅取 `credential_id` 等于目标账号且在 CST 区间内的留存明细（`credential_id` 为 `None` 的旧记录不计入）；`completedRequests` 为 `outcome` 为空的记录数，`failedRequests` 与 `clientAbortedRequests` 按 outcome 计数，`errorRate = failedRequests / (completedRequests + failedRequests + clientAbortedRequests) * 100`（分母为 0 时取 0）；`avgDurationMs` 与 `p95DurationMs` 取完成记录中 `duration_ms > 0` 的样本（P95 为最近秩法第 `ceil(n*0.95)` 个值的升序结果），`durationSamples` 为其样本数；`avgFirstTokenMs` 取完成记录中 `first_token_ms > 0` 的样本，`firstTokenSamples` 为其样本数；`streamRequests` 为完成记录中 `is_stream=true` 的条数，`streamRate = streamRequests / completedRequests * 100`；`thinkingTokens` 为完成记录 `thinking_token_count` 之和（缺失按 0），`thinkingTokenRate = thinkingTokens / totalOutputTokens * 100`（分母为日汇总区间输出 token，不受明细裁剪影响，区间输出 token 为 0 时取 0；明细裁剪时该比率可能偏低）
+- **THEN** 质量样本仅取 `credential_id` 等于目标账号且在 CST 区间内的留存明细（`credential_id` 为 `None` 的旧记录不计入；全部区间无日期下限，仅排除晚于今日的记录）；`completedRequests` 为 `outcome` 为空的记录数，`failedRequests` 与 `clientAbortedRequests` 按 outcome 计数，`errorRate = failedRequests / (completedRequests + failedRequests + clientAbortedRequests) * 100`（分母为 0 时取 0）；`avgDurationMs` 与 `p95DurationMs` 取完成记录中 `duration_ms > 0` 的样本（P95 为最近秩法第 `ceil(n*0.95)` 个值的升序结果），`durationSamples` 为其样本数；`avgFirstTokenMs` 取完成记录中 `first_token_ms > 0` 的样本，`firstTokenSamples` 为其样本数；`streamRequests` 为完成记录中 `is_stream=true` 的条数，`streamRate = streamRequests / completedRequests * 100`；`thinkingTokens` 为完成记录 `thinking_token_count` 之和（缺失按 0），`thinkingTokenRate = thinkingTokens / 同一批区间内完成记录的输出 token 之和 * 100`（分子分母取自同一批明细样本，分母为 0 时取 0）
 
 ### Requirement: 账号行新增使用详情入口
 

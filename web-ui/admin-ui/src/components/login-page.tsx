@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Eye, EyeOff, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { storage } from '@/lib/storage'
 import { isUnauthorizedError } from '@/lib/admin-auth'
@@ -21,6 +21,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
   const { t } = useTranslation()
   const [apiKey, setApiKey] = useState('')
   const [loading, setLoading] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -77,15 +78,32 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           <label htmlFor="admin-psw" className={LABEL}>
             {t('settings.adminPassword')}
           </label>
-          <Input
-            id="admin-psw"
-            type="password"
-            autoComplete="current-password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            disabled={loading}
-            className="h-9 rounded-[8px] text-[12.5px]"
-          />
+          <div className="relative">
+            <Input
+              id="admin-psw"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              disabled={loading}
+              className="h-9 rounded-[8px] pr-9 text-[12.5px]"
+            />
+            <button
+              type="button"
+              aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
+              aria-pressed={showPassword}
+              title={showPassword ? t('login.hidePassword') : t('login.showPassword')}
+              onClick={() => setShowPassword((v) => !v)}
+              disabled={loading}
+              className="absolute right-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-[6px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {showPassword ? (
+                <EyeOff className="size-[15px]" strokeWidth={1.7} aria-hidden="true" />
+              ) : (
+                <Eye className="size-[15px]" strokeWidth={1.7} aria-hidden="true" />
+              )}
+            </button>
+          </div>
           <Button type="submit" className="mt-2.5 h-9 w-full rounded-[8px]" disabled={!apiKey.trim() || loading}>
             {loading ? <RefreshCw className="animate-spin" aria-hidden="true" /> : null}
             {loading ? t('login.verifying') : t('login.loginButton')}

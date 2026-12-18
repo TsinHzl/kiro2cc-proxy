@@ -952,6 +952,8 @@
     "loginButton": "Log In",
     "verifying": "Verifying...",
     "invalidPassword": "Invalid admin password, please try again",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
     "sessionExpired": "Admin session expired, please log in again"
   },
   "prompts": {

@@ -1064,6 +1064,7 @@ Features:
 | `/api/admin/credentials` | POST | Add an account |
 | `/api/admin/credentials/:id` | DELETE | Delete an account |
 | `/api/admin/credentials/:id/balance` | GET | Query balance |
+| `/api/admin/credentials/:id/test-connection` | GET | Test a single account's connectivity (SSE stream; optional `?model=`) |
 
 ---
 

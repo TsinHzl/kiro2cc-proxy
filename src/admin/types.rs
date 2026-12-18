@@ -199,8 +199,34 @@ fn default_auth_method() -> String {
 mod tests {
     use super::{
         AddCredentialRequest, BalanceDetail, BalanceResponse, CredentialStatusItem,
-        DumpFilesResponse,
+        DumpFilesResponse, TestConnectionEvent,
     };
+
+    #[test]
+    fn test_connection_event_omits_absent_fields() {
+        // SSE 事件只带本次事件用到的字段，其余字段不应序列化成 null
+        let event = TestConnectionEvent {
+            text: Some("pong".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(serde_json::to_string(&event).unwrap(), r#"{"text":"pong"}"#);
+    }
+
+    #[test]
+    fn test_connection_event_uses_camel_case() {
+        let event = TestConnectionEvent {
+            duration_ms: Some(123),
+            first_token_ms: Some(45),
+            credits: Some(0.5),
+            ok: Some(true),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&event).unwrap();
+        assert!(json.contains(r#""durationMs":123"#), "{json}");
+        assert!(json.contains(r#""firstTokenMs":45"#), "{json}");
+        assert!(json.contains(r#""credits":0.5"#), "{json}");
+        assert!(json.contains(r#""ok":true"#), "{json}");
+    }
     use crate::common::dump::DumpFileMeta;
 
     /// 构造仅填充必填字段的状态项，其余用默认值
@@ -964,6 +990,35 @@ pub struct AdminModelItem {
 pub struct AdminModelsResponse {
     pub object: String,
     pub data: Vec<AdminModelItem>,
+}
+
+// ============ 测试连接 ============
+
+/// `GET /api/admin/credentials/{id}/test-connection` 的 SSE 事件负载
+///
+/// 事件名由 SSE 的 `event:` 行给出（`start` / `delta` / `usage` / `done` / `error`），
+/// 本结构只承载数据部分，因此不再重复序列化事件名。
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestConnectionEvent {
+    /// 增量可见文本（`delta`）或错误原文（`error`）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// 实际测试的 Kiro 侧模型 ID（`start`）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// 端到端耗时（毫秒，`done`）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// 首字延迟（毫秒，`done`；无可见输出时为 None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_token_ms: Option<u64>,
+    /// 上游 credits（`usage` / `done`）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credits: Option<f64>,
+    /// 是否正常读到上游流末尾（`done`）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
 }
 
 // ============ 更新日志 ============

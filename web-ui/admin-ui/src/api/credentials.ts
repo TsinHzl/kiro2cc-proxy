@@ -3,6 +3,10 @@ import axios from 'axios'
 import { storage } from '@/lib/storage'
 import { createUnauthorizedController, runAdminPasswordUpdate } from '@/lib/admin-auth'
 import { downloadFile } from '@/lib/download'
+import {
+  parseTestConnectionBlock,
+  type TestConnectionEvent,
+} from '@/lib/test-connection'
 import type {
   CredentialsStatusResponse,
   BalanceResponse,
@@ -509,6 +513,55 @@ export async function getModels(): Promise<ModelsResponse> {
 export async function getCredentialModels(id: number): Promise<ModelsResponse> {
   const { data } = await api.get<ModelsResponse>(`/credentials/${id}/models`)
   return data
+}
+
+// ============ 测试连接 ============
+
+export type { TestConnectionEvent }
+
+/**
+ * 测试连接：只发往指定账号，流式返回增量文本与统计。
+ *
+ * EventSource 不支持自定义请求头，故与 playground/stream.ts 一样用 fetch + ReadableStream 解析 SSE。
+ */
+export async function streamCredentialTest(
+  id: number,
+  model: string,
+  handlers: { onEvent: (event: TestConnectionEvent) => void; signal?: AbortSignal }
+): Promise<void> {
+  const res = await fetch(
+    `/api/admin/credentials/${id}/test-connection?model=${encodeURIComponent(model)}`,
+    {
+      headers: {
+        'x-api-key': storage.getApiKey() ?? '',
+        Accept: 'text/event-stream',
+      },
+      signal: handlers.signal,
+    }
+  )
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  if (!res.body) throw new Error('Empty response body')
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    // 对拼接后的整段缓冲做换行归一化，避免 "\r" 与 "\n" 被切到两个 chunk 时漏替换
+    buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n/g, '\n')
+    let sep = buffer.indexOf('\n\n')
+    while (sep !== -1) {
+      const event = parseTestConnectionBlock(buffer.slice(0, sep))
+      if (event) handlers.onEvent(event)
+      buffer = buffer.slice(sep + 2)
+      sep = buffer.indexOf('\n\n')
+    }
+    if (done) break
+  }
+  if (buffer.trim() !== '') {
+    const event = parseTestConnectionBlock(buffer)
+    if (event) handlers.onEvent(event)
+  }
 }
 
 // ============ 对话会话 ============

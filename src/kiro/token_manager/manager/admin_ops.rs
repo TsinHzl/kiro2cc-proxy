@@ -495,7 +495,10 @@ impl MultiTokenManager {
     ///
     /// 封装 token 刷新逻辑（含冷却期、double-check、持久化），供 get_usage_limits_for
     /// 与 list_available_models_for 复用，消除按 id 查询时的刷新逻辑重复。
-    async fn acquire_token_for_id(&self, id: u64) -> anyhow::Result<(KiroCredentials, String)> {
+    pub(crate) async fn acquire_token_for_id(
+        &self,
+        id: u64,
+    ) -> anyhow::Result<(KiroCredentials, String)> {
         let credentials = {
             let entries = self.entries.lock();
             entries

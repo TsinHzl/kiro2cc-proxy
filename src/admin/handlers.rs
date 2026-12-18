@@ -1,20 +1,27 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! Admin 凭据管理端点：凭据列表/启停/优先级调整/重置启用/余额查询等 REST 处理函数。
 
+use std::convert::Infallible;
+
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::{
+        IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
+    },
 };
+use futures::stream::{self, StreamExt};
 
 use super::{
     middleware::AdminState,
     types::{
         AddCredentialRequest, AdminErrorResponse, SetDisabledRequest, SetLoadBalancingModeRequest,
-        SetPriorityRequest, SuccessResponse, UpdateCredentialRequest,
+        SetPriorityRequest, SuccessResponse, TestConnectionEvent, UpdateCredentialRequest,
     },
 };
+use crate::kiro::provider::ProbeOutcome;
 
 /// GET /api/admin/credentials
 /// 获取所有账号状态
@@ -82,6 +89,110 @@ pub async fn get_credential_balance(
         Ok(response) => Json(response).into_response(),
         Err(e) => (e.status_code(), Json(e.into_response())).into_response(),
     }
+}
+
+/// 测试连接未指定模型时的默认模型（与 OpenAI 层默认 GPT 模型无关，这里用 Claude 主力档）
+const DEFAULT_TEST_CONNECTION_MODEL: &str = "claude-sonnet-4.5";
+
+/// 把事件负载序列化成 SSE `Event`
+fn sse_event(name: &str, payload: &TestConnectionEvent) -> Event {
+    // 结构体只含 Option 字段，序列化不会失败；失败时退化为空对象，避免中断流
+    let data = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
+    Event::default().event(name).data(data)
+}
+
+/// GET /api/admin/credentials/:id/test-connection?model=...
+///
+/// SSE 事件顺序：`start`（回显实际模型）→ `delta`（增量文本，可多次）→
+/// `usage`（credits，可多次）→ `done`；任何失败以 `error` 收尾。
+///
+/// 探针只发往被点账号，不写用量、不累加失败次数、不改账号健康状态。
+pub async fn test_connection(
+    State(state): State<AdminState>,
+    Path(id): Path<u64>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let model = params
+        .get("model")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_TEST_CONNECTION_MODEL.to_string());
+
+    let (kiro_model, body) = match state.service.build_test_connection_body(&model) {
+        Ok(value) => value,
+        Err(e) => {
+            let event = TestConnectionEvent {
+                text: Some(e.to_string()),
+                ..Default::default()
+            };
+            let stream =
+                stream::once(async move { Ok::<_, Infallible>(sse_event("error", &event)) });
+            return Sse::new(stream).into_response();
+        }
+    };
+    let probe = match state.service.probe_connection(id, body) {
+        Ok(probe) => probe,
+        Err(e) => {
+            let event = TestConnectionEvent {
+                text: Some(e.to_string()),
+                ..Default::default()
+            };
+            let stream =
+                stream::once(async move { Ok::<_, Infallible>(sse_event("error", &event)) });
+            return Sse::new(stream).into_response();
+        }
+    };
+
+    let start_event = TestConnectionEvent {
+        model: Some(kiro_model),
+        ..Default::default()
+    };
+    let head = stream::once(async move { Ok::<_, Infallible>(sse_event("start", &start_event)) });
+
+    let crate::kiro::provider::TestConnectionProbe { receiver, stats } = probe;
+    let body_stream = stream::unfold(receiver, |mut receiver| async move {
+        match receiver.recv().await {
+            Some(ProbeOutcome::Delta(text)) => {
+                let event = TestConnectionEvent {
+                    text: Some(text),
+                    ..Default::default()
+                };
+                Some((Ok::<_, Infallible>(sse_event("delta", &event)), receiver))
+            }
+            Some(ProbeOutcome::Credits(credits)) => {
+                let event = TestConnectionEvent {
+                    credits: Some(credits),
+                    ..Default::default()
+                };
+                Some((Ok::<_, Infallible>(sse_event("usage", &event)), receiver))
+            }
+            Some(ProbeOutcome::Failed(message)) => {
+                let event = TestConnectionEvent {
+                    text: Some(message),
+                    ..Default::default()
+                };
+                Some((Ok::<_, Infallible>(sse_event("error", &event)), receiver))
+            }
+            None => None,
+        }
+    });
+
+    // 通道关闭即后台任务结束：无论成功或失败都补一条 done 携带耗时统计
+    let tail = stream::once(async move {
+        let stats = stats.await.unwrap_or_default();
+        let event = TestConnectionEvent {
+            duration_ms: Some(stats.duration_ms),
+            first_token_ms: stats.first_token_ms,
+            credits: stats.credits,
+            ok: Some(stats.ok),
+            ..Default::default()
+        };
+        Ok::<_, Infallible>(sse_event("done", &event))
+    });
+
+    Sse::new(head.chain(body_stream).chain(tail))
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
 /// POST /api/admin/credentials

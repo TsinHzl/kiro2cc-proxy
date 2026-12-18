@@ -1,0 +1,161 @@
+// Copyright (c) 2026 Harllan He. Licensed under MIT.
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Loader2, Play, X } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/select'
+import { useCredentialModels } from '@/hooks/use-credentials'
+import { streamCredentialTest } from '@/api/credentials'
+import type { TestConnectionEvent } from '@/lib/test-connection'
+import { AUTO_MODEL_ID } from '@/lib/model-family'
+import { parseError } from '@/lib/utils'
+
+interface TestConnectionDialogProps {
+  credentialId: number | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+/** 账号测连弹窗：模型可切换，输出逐字流式展示，底部给出耗时 / 首字延迟 / credits */
+export function TestConnectionDialog({
+  credentialId,
+  open,
+  onOpenChange,
+}: TestConnectionDialogProps) {
+  const { t } = useTranslation()
+  // 只在打开时拉模型列表，避免列表页对每个账号都打一次上游
+  const { data } = useCredentialModels(open ? credentialId : null)
+  const [model, setModel] = useState('')
+  const [output, setOutput] = useState('')
+  const [running, setRunning] = useState(false)
+  const [error, setError] = useState('')
+  const [metrics, setMetrics] = useState<TestConnectionEvent | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+
+  // 模型列表到达后默认选第一个真实模型（auto 是本代理伪模型，不能用于测连）
+  useEffect(() => {
+    if (model !== '' || !data) return
+    const first = data.data.find((item) => item.id !== AUTO_MODEL_ID) ?? data.data[0]
+    if (first) setModel(first.id)
+  }, [data, model])
+
+  // 关闭弹窗时中止在途请求，避免后台继续消耗 credits
+  useEffect(() => {
+    if (open) return
+    abortRef.current?.abort()
+    abortRef.current = null
+    setRunning(false)
+  }, [open])
+
+  // 卸载时同样中止
+  useEffect(() => () => abortRef.current?.abort(), [])
+
+  const run = async () => {
+    if (credentialId === null || model === '') return
+    setRunning(true)
+    setOutput('')
+    setError('')
+    setMetrics(null)
+    const controller = new AbortController()
+    abortRef.current = controller
+    try {
+      await streamCredentialTest(credentialId, model, {
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (event.event === 'delta') setOutput((prev) => prev + (event.text ?? ''))
+          else if (event.event === 'done') setMetrics(event)
+          else if (event.event === 'error') {
+            setError(event.text ?? t('credentials.testConnectionFailed'))
+          }
+        },
+      })
+    } catch (e) {
+      // 主动中止不是错误，不展示
+      if (!controller.signal.aborted) setError(parseError(e).title)
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null
+      setRunning(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t('credentials.testConnectionTitle', { id: credentialId })}</DialogTitle>
+        </DialogHeader>
+
+        <div className="flex items-center gap-2">
+          <Select
+            className="flex-1"
+            value={model}
+            disabled={running}
+            onChange={(e) => setModel(e.target.value)}
+            aria-label={t('credentials.testConnectionModelLabel')}
+          >
+            {(data?.data ?? []).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.display_name || item.id}
+              </option>
+            ))}
+          </Select>
+          <Button type="button" onClick={() => void run()} disabled={running || model === ''}>
+            {running ? (
+              <Loader2 className="size-[14px] animate-spin" />
+            ) : (
+              <Play className="size-[14px]" />
+            )}
+            {running
+              ? t('credentials.testConnectionRunning')
+              : t('credentials.testConnectionStart')}
+          </Button>
+        </div>
+
+        <div className="max-h-[320px] min-h-[120px] overflow-y-auto whitespace-pre-wrap rounded-[8px] bg-surface-3 p-3 text-[12px] leading-[1.6] text-ink">
+          {output ||
+            (running
+              ? t('credentials.testConnectionWaiting')
+              : t('credentials.testConnectionIdle'))}
+        </div>
+
+        {error !== '' && (
+          <div className="rounded-[8px] bg-danger-soft p-3 text-[12px] text-danger">{error}</div>
+        )}
+
+        {metrics && (
+          <div className="flex flex-wrap gap-3 text-[11px] text-ink-3">
+            <span>{t('credentials.testConnectionDuration', { ms: metrics.durationMs ?? 0 })}</span>
+            {metrics.firstTokenMs != null && (
+              <span>
+                {t('credentials.testConnectionFirstToken', { ms: metrics.firstTokenMs })}
+              </span>
+            )}
+            {metrics.credits != null && (
+              <span>
+                {t('credentials.testConnectionCredits', { credits: metrics.credits.toFixed(4) })}
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2">
+          {running && (
+            <Button type="button" variant="outline" onClick={() => abortRef.current?.abort()}>
+              <X className="size-[14px]" />
+              {t('credentials.testConnectionCancel')}
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            {t('common.close')}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

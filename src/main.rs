@@ -283,10 +283,14 @@ async fn main() {
         throttle_data_dir.join("failure_log.json")
     );
 
-    let kiro_provider = KiroProvider::with_proxy(token_manager.clone(), proxy_config.clone())
-        .with_rpm_tracker(rpm_tracker.clone())
-        .with_throttle_log_store(throttle_log_store.clone())
-        .with_failure_log_store(failure_log_store.clone());
+    // 用 Arc 共享：Admin「测试连接」探针必须与 /v1 链路复用同一 provider
+    // （并发信号量与端点级 429 桶状态），因此先包装再分别交给两边
+    let kiro_provider = std::sync::Arc::new(
+        KiroProvider::with_proxy(token_manager.clone(), proxy_config.clone())
+            .with_rpm_tracker(rpm_tracker.clone())
+            .with_throttle_log_store(throttle_log_store.clone())
+            .with_failure_log_store(failure_log_store.clone()),
+    );
 
     // 初始化 count_tokens 配置
     token::init_config(token::CountTokensConfig {
@@ -416,7 +420,7 @@ async fn main() {
 
     let anthropic_app = anthropic::create_router_with_provider_and_state(
         anthropic_app_state,
-        Some(kiro_provider),
+        Some(kiro_provider.clone()),
         first_credentials.profile_arn.clone(),
     );
 
@@ -431,7 +435,8 @@ async fn main() {
             geo_update = Some(geo_resolver.clone());
 
             let admin_service = admin::AdminService::new(token_manager.clone())
-                .with_throttle_log_store(throttle_log_store.clone());
+                .with_throttle_log_store(throttle_log_store.clone())
+                .with_provider(kiro_provider.clone());
             let admin_psw_shared = Arc::new(parking_lot::RwLock::new(admin_key.clone()));
             let mut admin_state = admin::AdminState::new(admin_psw_shared, admin_service)
                 .with_shutdown(shutdown_rx.clone())

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
-import { Boxes, FileText, Lightbulb, LightbulbOff, MoreHorizontal, Pencil, Power, RefreshCw, Trash2, Wallet } from 'lucide-react'
+import { Boxes, FileText, Lightbulb, LightbulbOff, MoreHorizontal, Pencil, Plug, Power, RefreshCw, Trash2, Wallet } from 'lucide-react'
 import { EditCredentialDialog } from '@/components/edit-credential-dialog'
 import { CELL, DataCheckbox, ICON_BTN, ROW_HOVER } from '@/components/table-kit'
 import { Button } from '@/components/ui/button'
@@ -72,6 +72,8 @@ export interface AccountRowProps {
   onViewFailureLog: (id: number) => void
   onViewThrottleLog: (id: number) => void
   onViewModels: (id: number) => void
+  /** 打开「测试连接」弹窗 */
+  onTestConnection: (id: number) => void
   onViewBalance: (id: number) => void
   onViewDetail: (id: number) => void
   /** 单账号重新查询余额（dashboard 持有 balanceMap，故由其执行） */
@@ -91,6 +93,7 @@ export function AccountRow({
   onViewFailureLog,
   onViewThrottleLog,
   onViewModels,
+  onTestConnection,
   onViewBalance,
   onViewDetail,
   onRefetchBalance,
@@ -535,6 +538,10 @@ export function AccountRow({
               <DropdownMenuItem onSelect={() => onViewModels(credential.id)}>
                 <Boxes className="size-[13px]" strokeWidth={1.7} />
                 {t('credentials.viewModels')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onTestConnection(credential.id)}>
+                <Plug className="size-[13px]" strokeWidth={1.7} />
+                {t('credentials.testConnection')}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               {/* 与旧卡片同条件：失败计数为 0 时不可重置 */}

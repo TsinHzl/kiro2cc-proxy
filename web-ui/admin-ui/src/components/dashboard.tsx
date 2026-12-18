@@ -24,6 +24,7 @@ import type { CustomRange } from '@/components/daily-shared'
 import { DailyStatsPage, type RangeKey } from '@/components/daily-stats-page'
 import { DailySummaryPage, type SummaryRangeKey } from '@/components/daily-summary-page'
 import { ModelListPage } from '@/components/model-list-page'
+import { TestConnectionDialog } from '@/components/test-connection-dialog'
 import { PlaygroundPage } from '@/components/playground/playground-page'
 import { ChangelogPage } from '@/components/changelog-page'
 import { SystemPromptsPage } from '@/components/system-prompts-page'
@@ -95,6 +96,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [balanceDialogOpen, setBalanceDialogOpen] = useState(false)
   const [modelsDialogOpen, setModelsDialogOpen] = useState(false)
   const [modelsCredentialId, setModelsCredentialId] = useState<number | null>(null)
+  const [testConnectionCredentialId, setTestConnectionCredentialId] = useState<number | null>(null)
   const [kiroSocialDialogOpen, setKiroSocialDialogOpen] = useState(false)
   const [kiroDeviceDialogOpen, setKiroDeviceDialogOpen] = useState(false)
   const [kiroLoginChoiceOpen, setKiroLoginChoiceOpen] = useState(false)
@@ -1040,6 +1042,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
             setModelsCredentialId(id)
             setModelsDialogOpen(true)
           }}
+          onTestConnection={setTestConnectionCredentialId}
           handleViewBalance={handleViewBalance}
           setDetailCredentialId={setDetailCredentialId}
           handleRefetchBalance={handleRefetchBalance}
@@ -1077,6 +1080,15 @@ export function Dashboard({ onLogout }: DashboardProps) {
         verifyProgress={verifyProgress}
         verifyResults={verifyResults}
         handleCancelVerify={handleCancelVerify}
+      />
+
+      {/* 测试连接：只发往被点账号，流式展示上游输出与耗时 */}
+      <TestConnectionDialog
+        credentialId={testConnectionCredentialId}
+        open={testConnectionCredentialId !== null}
+        onOpenChange={(open) => {
+          if (!open) setTestConnectionCredentialId(null)
+        }}
       />
     </div>
   )

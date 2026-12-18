@@ -85,8 +85,11 @@ impl AppState {
     }
 
     /// 设置 KiroProvider
-    pub fn with_kiro_provider(mut self, provider: KiroProvider) -> Self {
-        self.kiro_provider = Some(Arc::new(provider));
+    ///
+    /// Admin 的「测试连接」探针与 `/v1` 请求链路必须共用同一个 provider 实例，
+    /// 否则并发信号量与端点级 429 桶会各记一套，探针也会绕开全局限流。
+    pub fn with_kiro_provider_arc(mut self, provider: Arc<KiroProvider>) -> Self {
+        self.kiro_provider = Some(provider);
         self
     }
 

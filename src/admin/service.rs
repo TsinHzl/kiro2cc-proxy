@@ -27,6 +27,11 @@ use super::types::{
 /// 余额缓存过期时间（秒），5 分钟
 const BALANCE_CACHE_TTL_SECS: i64 = 300;
 
+/// 「测试连接」探针的提示词：要求极短输出，降低探针 credits 成本
+const TEST_CONNECTION_PROMPT: &str = "Reply with exactly one word: pong";
+/// 「测试连接」探针的 max_tokens：只需证明模型能正常推理并返回
+const TEST_CONNECTION_MAX_TOKENS: i32 = 64;
+
 /// 缓存的余额条目（含时间戳）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedBalance {
@@ -126,6 +131,8 @@ pub struct AdminService {
     model_release: super::model_release::ModelReleaseTracker,
     /// 账号支持的模型数缓存（id → (缓存时刻 UTC 秒, 数量)），只缓存数量不缓存列表
     model_count_cache: Mutex<HashMap<u64, (f64, u32)>>,
+    /// 「测试连接」探针使用的 provider（与 `/v1` 链路共享同一实例，None = 未接线）
+    provider: Option<Arc<crate::kiro::provider::KiroProvider>>,
 }
 
 /// 模型数缓存有效期：30 分钟（`ListAvailableModels` 是上游实时调用，不宜过频）
@@ -207,7 +214,16 @@ impl AdminService {
             throttle_log_store: None,
             model_release,
             model_count_cache: Mutex::new(HashMap::new()),
+            provider: None,
         }
+    }
+
+    /// 接线「测试连接」探针使用的 provider
+    ///
+    /// 必须与 `/v1` 链路是同一个实例：探针要复用其并发信号量与端点级 429 桶状态。
+    pub fn with_provider(mut self, provider: Arc<crate::kiro::provider::KiroProvider>) -> Self {
+        self.provider = Some(provider);
+        self
     }
 
     /// 读取最近一次成功拉取的模型数（不判过期：TTL 到期后仍展示旧值，待下次模型数刷新覆盖）
@@ -431,6 +447,59 @@ impl AdminService {
     /// 获取账号余额（带缓存）
     pub async fn get_balance(&self, id: u64) -> Result<BalanceResponse, AdminServiceError> {
         self.get_balance_with(id, self.fetch_balance(id)).await
+    }
+
+    /// 构建「测试连接」探针请求体
+    ///
+    /// 用最小单条 user 消息走与真实请求相同的 converter，保证模型映射、
+    /// `additionalModelRequestFields` 与 `history[0]` 形态都和线上链路一致。
+    /// 返回 `(Kiro 侧模型 ID, 请求体 JSON)`。
+    pub fn build_test_connection_body(
+        &self,
+        model: &str,
+    ) -> Result<(String, String), AdminServiceError> {
+        let payload = crate::anthropic::types::MessagesRequest {
+            model: model.to_string(),
+            max_tokens: TEST_CONNECTION_MAX_TOKENS,
+            messages: vec![crate::anthropic::types::Message {
+                role: "user".to_string(),
+                content: serde_json::Value::String(TEST_CONNECTION_PROMPT.to_string()),
+            }],
+            stream: true,
+            system: None,
+            tools: None,
+            thinking: None,
+            output_config: None,
+            metadata: None,
+        };
+        let converted = crate::anthropic::converter::convert_request(&payload)
+            .map_err(|e| AdminServiceError::InvalidCredential(e.to_string()))?;
+        let kiro_model = converted
+            .conversation_state
+            .current_message
+            .user_input_message
+            .model_id
+            .clone();
+        let request = crate::kiro::model::requests::kiro::KiroRequest {
+            conversation_state: converted.conversation_state,
+            profile_arn: None,
+            additional_model_request_fields: converted.additional_model_request_fields,
+        };
+        let body = serde_json::to_string(&request)
+            .map_err(|e| AdminServiceError::InternalError(e.to_string()))?;
+        Ok((kiro_model, body))
+    }
+
+    /// 启动单账号连通性探针（只发往指定账号，不写用量、不改账号状态）
+    pub fn probe_connection(
+        &self,
+        id: u64,
+        request_body: String,
+    ) -> Result<crate::kiro::provider::TestConnectionProbe, AdminServiceError> {
+        let provider = self.provider.as_ref().ok_or_else(|| {
+            AdminServiceError::InternalError("KiroProvider 未配置，无法测试连接".to_string())
+        })?;
+        Ok(provider.probe_account(id, request_body))
     }
 
     async fn get_balance_with(
@@ -1156,6 +1225,35 @@ mod tests {
     use crate::kiro::token_manager::MultiTokenManager;
     use crate::model::config::Config;
     use chrono::Duration;
+
+    #[test]
+    fn test_connection_body_maps_model_and_carries_single_user_message() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let service = AdminService::new(Arc::new(manager));
+
+        let (kiro_model, body) = service
+            .build_test_connection_body("claude-sonnet-4-5-20250929")
+            .expect("模型应可映射");
+        assert_eq!(kiro_model, "claude-sonnet-4.5");
+
+        let value: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let current = &value["conversationState"]["currentMessage"]["userInputMessage"];
+        assert_eq!(current["content"], TEST_CONNECTION_PROMPT);
+        assert_eq!(current["modelId"], "claude-sonnet-4.5");
+        // 探针请求不携带 profileArn（由 provider 层按账号补齐）
+        assert!(value.get("profileArn").is_none());
+    }
+
+    #[test]
+    fn test_connection_body_rejects_unknown_model() {
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let service = AdminService::new(Arc::new(manager));
+
+        // 空模型名无法映射，按 InvalidCredential 上报（HTTP 400）
+        let err = service.build_test_connection_body("").unwrap_err();
+        assert!(matches!(err, AdminServiceError::InvalidCredential(_)));
+        assert_eq!(err.status_code(), axum::http::StatusCode::BAD_REQUEST);
+    }
 
     const EXT_CLIENT_ID: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     const EXT_TENANT_ID: &str = "11111111-2222-4333-8444-555555555555";

@@ -36,7 +36,8 @@ use super::{
         set_auth_keys, set_cli_protocol, set_client_token_passthrough, set_credential_disabled,
         set_credential_priority, set_debug_logs, set_dump_kiro_body, set_load_balancing_mode,
         set_redact_personal, set_redact_secrets, set_runtime_config, set_show_session_credits,
-        set_suggestion_mode, set_thinking_as_text, set_thinking_collapse, update_credential,
+        set_suggestion_mode, set_thinking_as_text, set_thinking_collapse, test_connection,
+        update_credential,
     },
     kiro_login::{
         finish_kiro_social_login, poll_kiro_device_login, start_kiro_device_login,
@@ -84,6 +85,7 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route("/credentials/{id}/priority", post(set_credential_priority))
         .route("/credentials/{id}/reset", post(reset_failure_count))
         .route("/credentials/{id}/balance", get(get_credential_balance))
+        .route("/credentials/{id}/test-connection", get(test_connection))
         .route("/credentials/{id}/models", get(get_credential_models))
         .route(
             "/credentials/{id}/usage/records",

@@ -14,9 +14,11 @@ mod diagnostics;
 mod errors;
 mod headers;
 mod retry;
+mod test_connection;
 
 #[cfg(test)]
 mod tests;
 
 pub use core::KiroProvider;
 pub(crate) use errors::UpstreamThrottled;
+pub use test_connection::{ProbeOutcome, TestConnectionProbe};

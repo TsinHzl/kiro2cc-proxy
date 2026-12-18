@@ -870,6 +870,7 @@
     "searchClose": "收起搜索",
     "searchResults": "搜索结果",
     "searchEmpty": "没有匹配的对话。",
+    "searchTooLong": "关键词最多 {{count}} 个字符",
     "untitled": "未命名对话",
     "editTitle": "编辑对话标题",
     "editTitlePlaceholder": "输入对话标题",

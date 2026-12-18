@@ -6,6 +6,9 @@ import { formatMonthDayTime } from '@/lib/locale'
 import { cn } from '@/lib/utils'
 import type { ChatSessionMeta, ChatSessionSearchHit } from '@/types/api'
 
+/** 头部互斥层 transparency 过渡时长（与 className 里的 duration-150 一致）；收起后等它结束再归还焦点 */
+const SEARCH_VISIBILITY_TRANSITION_MS = 150
+
 interface SessionsSidebarProps {
   sessions: ChatSessionMeta[] | undefined
   isLoading: boolean
@@ -54,14 +57,29 @@ export function SessionsSidebar({
   const { t } = useTranslation()
   const list = sessions ?? []
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const wasSearchOpen = useRef(false)
 
-  // 展开搜索时自动聚焦，收起时清空关键词（清空由父组件在关闭时处理）
+  // 展开搜索时自动聚焦；收起后把焦点还给搜索按钮，避免焦点留在已被隐藏的控件里
   useEffect(() => {
-    if (!searchOpen) return
-    // 等展开动画结束再聚焦：36px 宽度下光标与输入内容会被裁掉
-    const timer = window.setTimeout(() => searchInputRef.current?.focus(), 200)
+    if (searchOpen) {
+      wasSearchOpen.current = true
+      // 等展开动画结束再聚焦：36px 宽度下光标与输入内容会被裁掉
+      const timer = window.setTimeout(() => searchInputRef.current?.focus(), 200)
+      return () => window.clearTimeout(timer)
+    }
+    if (!wasSearchOpen.current) return
+    wasSearchOpen.current = false
+    // 等 visibility 过渡结束（150ms）再聚焦：过渡期间按钮仍是 hidden，focus 会被浏览器忽略
+    const timer = window.setTimeout(
+      () => searchButtonRef.current?.focus(),
+      SEARCH_VISIBILITY_TRANSITION_MS
+    )
     return () => window.clearTimeout(timer)
   }, [searchOpen])
+
+  /** 收起搜索 */
+  const closeSearch = () => onSearchOpenChange(false)
 
   /** 搜索态下列表换为命中项；同一会话多条正文命中时逐条展示片段 */
   const searching = searchOpen && searchQuery.trim() !== ''
@@ -76,8 +94,8 @@ export function SessionsSidebar({
         <div className="relative flex min-w-0 flex-1 items-center">
           <div
             className={cn(
-              'flex w-full items-center gap-2 transition-opacity duration-150',
-              searchOpen && 'pointer-events-none opacity-0'
+              'flex w-full items-center gap-2 transition-[opacity,visibility] duration-150',
+              searchOpen && 'pointer-events-none invisible opacity-0'
             )}
           >
             <button
@@ -90,6 +108,7 @@ export function SessionsSidebar({
               <span className="truncate">{t('playground.newChat')}</span>
             </button>
             <button
+              ref={searchButtonRef}
               type="button"
               onClick={() => onSearchOpenChange(!searchOpen)}
               title={t('playground.searchChats')}
@@ -103,8 +122,8 @@ export function SessionsSidebar({
           {/* 宽度从 36px（按钮尺寸）展开到整行：收起时右对齐，视觉上从按钮原位长出 */}
           <div
             className={cn(
-              'absolute inset-y-0 right-0 overflow-hidden transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none',
-              searchOpen ? 'w-full opacity-100' : 'pointer-events-none w-9 opacity-0'
+              'absolute inset-y-0 right-0 overflow-hidden transition-[width,opacity,visibility] duration-200 ease-out motion-reduce:transition-none',
+              searchOpen ? 'w-full opacity-100' : 'pointer-events-none invisible w-9 opacity-0'
             )}
           >
             <label className="flex h-9 w-full items-center gap-[7px] rounded-lg border-[0.5px] border-hairline-2 bg-transparent px-2.5 text-ink-3 transition-colors focus-within:border-brand">
@@ -114,7 +133,7 @@ export function SessionsSidebar({
                 value={searchQuery}
                 onChange={(e) => onSearchQueryChange(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape') onSearchOpenChange(false)
+                  if (e.key === 'Escape') closeSearch()
                 }}
                 placeholder={t('playground.searchPlaceholder')}
                 aria-label={t('playground.searchPlaceholder')}
@@ -135,7 +154,7 @@ export function SessionsSidebar({
               {/* 收起入口：展开后原搜索按钮被隐藏，必须留一个可见的关闭按钮 */}
               <button
                 type="button"
-                onClick={() => onSearchOpenChange(false)}
+                onClick={closeSearch}
                 title={t('playground.searchClose')}
                 aria-label={t('playground.searchClose')}
                 className="grid size-[18px] shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
@@ -191,22 +210,9 @@ export function SessionsSidebar({
                           : 'hover:bg-[color-mix(in_srgb,var(--brand-soft)_45%,transparent)]'
                       )}
                     >
-                      <div
-                        className={cn(
-                          'flex items-center gap-1.5 text-[13px]',
-                          active || hit.pinned ? 'font-semibold' : '',
-                          hit.pinned ? 'text-brand' : active ? 'text-ink' : 'text-ink-2'
-                        )}
-                      >
-                        {hit.pinned && <Pin className="size-3 shrink-0 text-brand" aria-hidden="true" />}
-                        <span className="truncate">{hit.title || t('playground.untitled')}</span>
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-ink-3">
-                        {formatMonthDayTime(hit.updatedAt)} ·{' '}
-                        {t('playground.messageCount', { count: hit.messageCount })}
-                      </div>
+                      <SessionSummary session={hit} active={active} />
                       {hit.matched === 'content' && hit.snippet !== '' && (
-                        <div className="mt-1 line-clamp-2 text-[11px] leading-[1.5] text-ink-2">
+                        <div className="mt-1 break-words text-[11px] leading-[1.5] text-ink-2">
                           <HighlightedSnippet
                             snippet={hit.snippet}
                             start={hit.snippetStart}
@@ -243,22 +249,7 @@ export function SessionsSidebar({
                       active ? 'bg-brand-soft shadow-[inset_0_0_0_0.5px_var(--brand-line)]' : 'hover:bg-[color-mix(in_srgb,var(--brand-soft)_45%,transparent)]'
                     }`}
                   >
-                    <div
-                      className={`flex items-center gap-1.5 text-[13px] ${
-                        active || session.pinned ? 'font-semibold' : ''
-                      } ${session.pinned ? 'text-brand' : active ? 'text-ink' : 'text-ink-2'}`}
-                    >
-                      {session.pinned && (
-                        <Pin
-                          className="size-3 shrink-0 text-brand"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className="truncate">{session.title || t('playground.untitled')}</span>
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] text-ink-3">
-                      {formatMonthDayTime(session.updatedAt)} · {t('playground.messageCount', { count: session.messageCount })}
-                    </div>
+                    <SessionSummary session={session} active={active} />
                   </button>
                   <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">
                     <button
@@ -300,6 +291,29 @@ export function SessionsSidebar({
         )}
       </div>
     </aside>
+  )
+}
+
+/** 列表项的标题行与元信息行：历史列表与搜索结果共用 */
+function SessionSummary({ session, active }: { session: ChatSessionMeta; active: boolean }) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <div
+        className={cn(
+          'flex items-center gap-1.5 text-[13px]',
+          active || session.pinned ? 'font-semibold' : '',
+          session.pinned ? 'text-brand' : active ? 'text-ink' : 'text-ink-2'
+        )}
+      >
+        {session.pinned && <Pin className="size-3 shrink-0 text-brand" aria-hidden="true" />}
+        <span className="truncate">{session.title || t('playground.untitled')}</span>
+      </div>
+      <div className="mt-0.5 truncate text-[11px] text-ink-3">
+        {formatMonthDayTime(session.updatedAt)} ·{' '}
+        {t('playground.messageCount', { count: session.messageCount })}
+      </div>
+    </>
   )
 }
 

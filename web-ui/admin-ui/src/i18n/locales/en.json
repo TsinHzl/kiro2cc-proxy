@@ -871,6 +871,7 @@
     "searchClose": "Close search",
     "searchResults": "Search results",
     "searchEmpty": "No matching conversations.",
+    "searchTooLong": "Query can be at most {{count}} characters",
     "untitled": "Untitled chat",
     "editTitle": "Edit chat title",
     "editTitlePlaceholder": "Enter chat title",

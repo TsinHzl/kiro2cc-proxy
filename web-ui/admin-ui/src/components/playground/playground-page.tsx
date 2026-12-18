@@ -30,6 +30,8 @@ const DESKTOP_QUERY = '(min-width: 768px)'
 
 /** 搜索输入防抖（毫秒）：正文扫描需读会话文件，避免逐字符请求 */
 const SEARCH_DEBOUNCE_MS = 300
+/** 与后端 MAX_SEARCH_QUERY_CHARS 保持一致（超出部分后端会截断） */
+const MAX_SEARCH_QUERY_CHARS = 100
 
 /** 对话页：用所选子 API Key 调用本代理的 /v1/messages，在线试用各模型与思考力度；会话保存在后端 */
 export function PlaygroundPage() {
@@ -147,18 +149,27 @@ export function PlaygroundPage() {
   const [searchError, setSearchError] = useState('')
 
   // 输入防抖后再请求：正文扫描要读磁盘，逐字符发请求会把 IO 放大
+  const trimmedSearchQuery = searchQuery.trim()
   useEffect(() => {
-    const query = searchQuery.trim()
-    if (!searchOpen || query === '') {
+    if (!searchOpen || trimmedSearchQuery === '') {
       setSearchResults(null)
       setSearchLoading(false)
       setSearchError('')
       return
     }
+    if (Array.from(trimmedSearchQuery).length > MAX_SEARCH_QUERY_CHARS) {
+      setSearchResults([])
+      setSearchLoading(false)
+      setSearchError(t('playground.searchTooLong', { count: MAX_SEARCH_QUERY_CHARS }))
+      return
+    }
     const controller = new AbortController()
+    // 切换关键词时先清空上一轮结果与错误，避免防抖/请求期间展示旧命中
+    setSearchResults(null)
+    setSearchError('')
     setSearchLoading(true)
     const timer = window.setTimeout(() => {
-      searchChatSessions(query, controller.signal)
+      searchChatSessions(trimmedSearchQuery, controller.signal)
         .then((hits) => {
           if (controller.signal.aborted) return
           setSearchResults(hits)
@@ -177,7 +188,9 @@ export function PlaygroundPage() {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [searchOpen, searchQuery])
+    // sessions 在删除 / 清空 / 重命名后引用变化 → 重搜，避免命中列表残留已删除会话；
+    // 只依赖 trim 后的关键词，首尾空白变化不再触发全量扫描
+  }, [searchOpen, trimmedSearchQuery, sessions, t])
 
   /** 关闭搜索面板时清空关键词与结果，下次打开是干净状态 */
   const handleSearchOpenChange = (open: boolean) => {

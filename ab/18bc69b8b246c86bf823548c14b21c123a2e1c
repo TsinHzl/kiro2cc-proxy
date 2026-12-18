@@ -1,0 +1,65 @@
+src/main.rs
+  dfad740e8d83ae73 286-293,423,438-439
+web-ui/admin-ui/src/lib/test-connection.ts
+  dfad740e8d83ae73 1-33
+src/anthropic/middleware.rs
+  dfad740e8d83ae73 88-92
+README.md
+  dfad740e8d83ae73 1102
+web-ui/admin-ui/src/components/dashboard/credential-list.tsx
+  dfad740e8d83ae73 64,116,216
+src/anthropic/router.rs
+  dfad740e8d83ae73 42,46
+src/admin/types.rs
+  dfad740e8d83ae73 202,204-229,995-1023
+web-ui/admin-ui/src/components/test-connection-dialog.tsx
+  dfad740e8d83ae73 1-161
+web-ui/admin-ui/src/components/account-row.tsx
+  dfad740e8d83ae73 6,75-76,96,542-545
+src/kiro/provider/test_connection.rs
+  dfad740e8d83ae73 1-230
+src/anthropic/handlers/tests/error.rs
+  dfad740e8d83ae73 205
+src/admin/router.rs
+  dfad740e8d83ae73 39
+src/admin/handlers.rs
+  dfad740e8d83ae73 4-5,8,11-12,15,21,24,94-197
+src/admin/service.rs
+  dfad740e8d83ae73 30-34,134-135,217,221-223,225-226,452-504,1229-1257
+web-ui/admin-ui/src/api/credentials.ts
+  dfad740e8d83ae73 6-9,518-566
+web-ui/admin-ui/src/components/dashboard.tsx
+  dfad740e8d83ae73 27,99,1045,1084-1092
+web-ui/admin-ui/src/i18n/locales/en.json
+  dfad740e8d83ae73 226-237
+src/kiro/token_manager/manager/admin_ops.rs
+  dfad740e8d83ae73 498-501
+web-ui/admin-ui/scripts/test-connection.test.mjs
+  dfad740e8d83ae73 1-31
+README.en.md
+  dfad740e8d83ae73 1067
+src/kiro/provider/mod.rs
+  dfad740e8d83ae73 17
+web-ui/admin-ui/src/i18n/locales/zh.json
+  dfad740e8d83ae73 226-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "ab18bc69b8b246c86bf823548c14b21c123a2e1c",
+  "prompts": {
+    "dfad740e8d83ae73": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e1b59b75-b287-48a4-a4ab-cc56e75b6b33",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 966,
+      "total_deletions": 129,
+      "accepted_lines": 850,
+      "overriden_lines": 2
+    }
+  }
+}

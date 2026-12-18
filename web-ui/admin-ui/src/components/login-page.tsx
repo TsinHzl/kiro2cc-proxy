@@ -12,28 +12,41 @@ import { Button } from '@/components/ui/button'
 
 interface LoginPageProps {
   onLogin: (apiKey: string) => void
+  /** 打开登录页时的已有锁定剩余秒数（启动校验 / 已登录会话收到 429 时透传） */
+  initialLockSeconds?: number | null
 }
 
 /** 字段标签：与 `.panel-title` / `Metric` 标签同款小型大写字 */
 const LABEL = 'block text-[10.5px] font-semibold uppercase tracking-[.07em] text-ink-3'
 
-export function LoginPage({ onLogin }: LoginPageProps) {
+export function LoginPage({ onLogin, initialLockSeconds = null }: LoginPageProps) {
   const { t } = useTranslation()
   const [apiKey, setApiKey] = useState('')
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  // 连续输错锁定后的剩余等待秒数；>0 时禁用登录按钮并持续倒计时
-  const [lockRemaining, setLockRemaining] = useState(0)
+  // 锁定到期时间戳（0 表示未锁定）；剩余秒数按当前时钟每次重算，
+  // 后台标签页被节流或设备休眠后不会延长禁用时间。
+  const [lockUntil, setLockUntil] = useState(() =>
+    initialLockSeconds && initialLockSeconds > 0 ? Date.now() + initialLockSeconds * 1000 : 0,
+  )
+  const [now, setNow] = useState(() => Date.now())
+
+  // 外部传入的初始锁定（登录页挂载后由 App 透传）同步到截止时间
+  useEffect(() => {
+    if (initialLockSeconds && initialLockSeconds > 0) {
+      setLockUntil(Date.now() + initialLockSeconds * 1000)
+      setNow(Date.now())
+    }
+  }, [initialLockSeconds])
+
+  const lockRemaining = lockUntil > 0 ? Math.max(0, Math.ceil((lockUntil - now) / 1000)) : 0
+  const locked = lockRemaining > 0
 
   useEffect(() => {
-    if (lockRemaining <= 0) return
-    const timer = window.setInterval(() => {
-      setLockRemaining((prev) => Math.max(0, prev - 1))
-    }, 1000)
+    if (lockUntil <= 0) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [lockRemaining > 0])
-
-  const locked = lockRemaining > 0
+  }, [lockUntil])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -48,7 +61,8 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     } catch (error) {
       if (isRateLimitedError(error)) {
         const seconds = retryAfterSeconds(error) ?? 60
-        setLockRemaining(seconds)
+        setLockUntil(Date.now() + seconds * 1000)
+        setNow(Date.now())
         toast.error(t('login.tooManyAttempts', { seconds }))
       } else {
         toast.error(

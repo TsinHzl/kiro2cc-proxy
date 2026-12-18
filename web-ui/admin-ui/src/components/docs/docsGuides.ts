@@ -178,6 +178,10 @@ export function buildGuides(baseUrl: string, locale: DocsLocale): GuideSpec[] {
           '连续 429 时：在账号管理页确认账号余额与启用状态；调整账号优先级让流量优先走健康账号；或降低客户端并发。',
           'On repeated 429s: check account balance and enabled state on the Accounts page; adjust priorities so traffic prefers healthy accounts; or lower client concurrency.',
         ),
+        c(
+          '管理端登录同样会返回 429：同一来源 IP 连续输错 5 次管理密码会被锁定 10 分钟，/api/admin 响应带 Retry-After（剩余秒数）。这与上游限流桶无关，无需调整账号优先级，等待倒计时结束后重试正确密码即可。',
+          'Admin login can also return 429: 5 consecutive wrong admin passwords from the same source IP lock that IP for 10 minutes, and /api/admin responses carry Retry-After (remaining seconds). This is unrelated to upstream rate-limit buckets — no need to adjust account priorities; wait for the countdown and retry with the correct password.',
+        ),
       ],
     },
     {

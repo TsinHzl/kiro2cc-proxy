@@ -11,30 +11,37 @@ export interface WritableAuthStorage extends AuthStorage {
 
 export interface UnauthorizedController {
   register: (nextHandler: (() => void) | null) => void
+  registerRateLimited: (nextHandler: ((seconds: number | null) => void) | null) => void
   reset: () => void
   beginKeyRotation: (key: string) => () => void
   handleError: (error: unknown) => boolean
+  /** 429 锁定：通知回到登录页但不清除本地密码；返回 true 表示已通知 */
+  handleRateLimited: (error: unknown) => boolean
 }
 
 /** 启动期校验遇到跨标签页并发改密时的最大重试次数 */
 const MAX_SESSION_CHECK_ATTEMPTS = 3
+/** Retry-After 允许的最大秒数（1 天）：超过则视为异常值忽略 */
+const MAX_RETRY_AFTER_SECONDS = 86_400
+
+function errorStatus(error: unknown): unknown {
+  if (!error || typeof error !== 'object') return undefined
+  const err = error as { response?: { status?: unknown }; status?: unknown }
+  return err.response?.status ?? err.status
+}
 
 /**
  * 判断错误是否为 HTTP 401 未认证错误（兼容 AxiosError 与带 status 字段的错误）
  */
 export function isUnauthorizedError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const err = error as { response?: { status?: unknown }; status?: unknown }
-  return err.response?.status === 401 || err.status === 401
+  return errorStatus(error) === 401
 }
 
 /**
  * 判断错误是否为管理密码连续输错触发的锁定（HTTP 429）
  */
 export function isRateLimitedError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const err = error as { response?: { status?: unknown }; status?: unknown }
-  return err.response?.status === 429 || err.status === 429
+  return errorStatus(error) === 429
 }
 
 /**
@@ -55,8 +62,12 @@ export function retryAfterSeconds(error: unknown): number | null {
       }
     }
   }
-  const seconds = typeof raw === 'string' ? Number.parseInt(raw, 10) : Number(raw)
-  return Number.isFinite(seconds) && seconds > 0 ? seconds : null
+  if (typeof raw !== 'number' && (typeof raw !== 'string' || !/^\d+$/.test(raw.trim()))) {
+    return null
+  }
+  const seconds = Number(raw)
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return null
+  return Math.min(seconds, MAX_RETRY_AFTER_SECONDS)
 }
 
 /**
@@ -88,7 +99,9 @@ export function extractSentApiKey(error: unknown): string | null {
  */
 export function createUnauthorizedController(authStorage: AuthStorage): UnauthorizedController {
   let handler: (() => void) | null = null
+  let rateLimitedHandler: ((seconds: number | null) => void) | null = null
   let notifiedForKey: string | null = null
+  let notifiedRateLimitAt = 0
   const rotatingKeyCounts = new Map<string, number>()
 
   return {
@@ -98,8 +111,12 @@ export function createUnauthorizedController(authStorage: AuthStorage): Unauthor
         notifiedForKey = null
       }
     },
+    registerRateLimited(nextHandler: ((seconds: number | null) => void) | null) {
+      rateLimitedHandler = nextHandler
+    },
     reset() {
       notifiedForKey = null
+      notifiedRateLimitAt = 0
     },
     beginKeyRotation(key: string) {
       rotatingKeyCounts.set(key, (rotatingKeyCounts.get(key) ?? 0) + 1)
@@ -137,6 +154,20 @@ export function createUnauthorizedController(authStorage: AuthStorage): Unauthor
       handler?.()
       return true
     },
+    handleRateLimited(error: unknown): boolean {
+      if (!isRateLimitedError(error)) return false
+      const currentKey = authStorage.getApiKey()
+      if (!currentKey) return false
+      const sentKey = extractSentApiKey(error)
+      if (sentKey !== currentKey) return false
+      if (rotatingKeyCounts.has(currentKey)) return false
+      // 并发 429 去重：短时间内同一锁定只通知一次（返回登录页并展示倒计时）
+      const now = Date.now()
+      if (notifiedRateLimitAt && now - notifiedRateLimitAt < 2000) return false
+      notifiedRateLimitAt = now
+      rateLimitedHandler?.(retryAfterSeconds(error))
+      return true
+    },
   }
 }
 
@@ -172,39 +203,50 @@ export async function runAdminPasswordUpdate<T extends { success?: boolean }>(
   }
 }
 
+export type StoredSessionResult =
+  | { status: 'authenticated' }
+  | { status: 'invalid' }
+  | { status: 'unauthenticated' }
+  /** 管理密码被连续输错锁定：保留缓存、停留在登录页并展示倒计时 */
+  | { status: 'locked'; seconds: number | null }
+
 /**
  * 启动期校验本地保存的管理员密码：
  * - 校验通过 → 进入主面板
  * - 返回 401 且当前存储仍为该密码 → 清除失效缓存，停留在登录页并提示
+ * - 返回 429（管理密码连续输错锁定）→ 保留缓存，停留在登录页并展示锁定倒计时
  * - 校验期间另一标签页已更新或清空密码 → 改为按最新凭据重新判断，避免旧结果误删新密码
  * - 网络异常 / 5xx（如冷启动或后端临时不可达）→ 保留缓存并进入主面板，交给页面重试按钮处理
  */
 export async function checkStoredAdminSession(
   authStorage: AuthStorage,
   verify: (apiKey: string) => Promise<void>,
-): Promise<'authenticated' | 'invalid' | 'unauthenticated'> {
+): Promise<StoredSessionResult> {
   for (let attempt = 0; attempt < MAX_SESSION_CHECK_ATTEMPTS; attempt += 1) {
     const savedKey = authStorage.getApiKey()
-    if (!savedKey) return 'unauthenticated'
+    if (!savedKey) return { status: 'unauthenticated' }
 
     try {
       await verify(savedKey)
       const latestKey = authStorage.getApiKey()
-      if (!latestKey) return 'unauthenticated'
+      if (!latestKey) return { status: 'unauthenticated' }
       if (latestKey !== savedKey) continue
-      return 'authenticated'
+      return { status: 'authenticated' }
     } catch (error) {
       const latestKey = authStorage.getApiKey()
-      if (!latestKey) return 'unauthenticated'
+      if (!latestKey) return { status: 'unauthenticated' }
       if (latestKey !== savedKey) continue
 
       if (isUnauthorizedError(error)) {
         authStorage.removeApiKey()
-        return 'invalid'
+        return { status: 'invalid' }
       }
-      return 'authenticated'
+      if (isRateLimitedError(error)) {
+        return { status: 'locked', seconds: retryAfterSeconds(error) }
+      }
+      return { status: 'authenticated' }
     }
   }
 
-  return authStorage.getApiKey() ? 'authenticated' : 'unauthenticated'
+  return { status: authStorage.getApiKey() ? 'authenticated' : 'unauthenticated' }
 }

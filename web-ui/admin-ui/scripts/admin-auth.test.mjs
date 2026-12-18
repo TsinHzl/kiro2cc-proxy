@@ -49,6 +49,18 @@ test('isRateLimitedError 与 retryAfterSeconds 识别 429 锁定响应', () => {
   assert.equal(retryAfterSeconds({ response: { headers: {} } }), null)
   assert.equal(retryAfterSeconds({ response: { headers: { 'retry-after': '0' } } }), null)
   assert.equal(retryAfterSeconds({ response: { headers: { 'retry-after': 'abc' } } }), null)
+  // 非纯数字前缀 / 小数 / 超大数值一律视为非法
+  assert.equal(retryAfterSeconds({ response: { headers: { 'retry-after': '30s' } } }), null)
+  assert.equal(retryAfterSeconds({ response: { headers: { 'retry-after': '1.5' } } }), null)
+  assert.equal(
+    retryAfterSeconds({ response: { headers: { 'retry-after': '99999999999999999999' } } }),
+    null,
+  )
+  // 超上限钳制到 1 天
+  assert.equal(
+    retryAfterSeconds({ response: { headers: { 'retry-after': '999999' } } }),
+    86_400,
+  )
   assert.equal(retryAfterSeconds(null), null)
 })
 
@@ -243,36 +255,46 @@ test('runAdminPasswordUpdate 返回非 401 错误后释放暂缓且保留原密�
 
 test('checkStoredAdminSession 在启动期区分有效、401 失效与临时故障', async () => {
   const emptyStorage = createMemoryStorage(null)
-  assert.equal(
+  assert.deepEqual(
     await checkStoredAdminSession(emptyStorage, async () => {}),
-    'unauthenticated',
+    { status: 'unauthenticated' },
   )
 
   const okStorage = createMemoryStorage('sk-good')
-  assert.equal(
+  assert.deepEqual(
     await checkStoredAdminSession(okStorage, async () => {}),
-    'authenticated',
+    { status: 'authenticated' },
   )
   assert.equal(okStorage.getApiKey(), 'sk-good')
 
   const badStorage = createMemoryStorage('sk-expired')
-  assert.equal(
+  assert.deepEqual(
     await checkStoredAdminSession(badStorage, async () => {
       throw { response: { status: 401 } }
     }),
-    'invalid',
+    { status: 'invalid' },
   )
   assert.equal(badStorage.getApiKey(), null)
 
   // 冷启动 503 / 网络超时不应误删有效密码
   const transientStorage = createMemoryStorage('sk-good')
-  assert.equal(
+  assert.deepEqual(
     await checkStoredAdminSession(transientStorage, async () => {
       throw { response: { status: 503 } }
     }),
-    'authenticated',
+    { status: 'authenticated' },
   )
   assert.equal(transientStorage.getApiKey(), 'sk-good')
+
+  // 管理密码连续输错锁定（429）：保留本地密码并返回 locked + 剩余秒数
+  const lockedStorage = createMemoryStorage('sk-good')
+  assert.deepEqual(
+    await checkStoredAdminSession(lockedStorage, async () => {
+      throw { response: { status: 429, headers: { 'retry-after': '120' } } }
+    }),
+    { status: 'locked', seconds: 120 },
+  )
+  assert.equal(lockedStorage.getApiKey(), 'sk-good')
 })
 
 test('checkStoredAdminSession 校验期间若另一标签页更新或清空密码，不误删新凭据并重验最新值', async () => {
@@ -286,7 +308,7 @@ test('checkStoredAdminSession 校验期间若另一标签页更新或清空密�
       throw { response: { status: 401 } }
     }
   })
-  assert.equal(rotatedResult, 'authenticated')
+  assert.deepEqual(rotatedResult, { status: 'authenticated' })
   assert.deepEqual(verifiedKeys, ['sk-old', 'sk-new'])
   assert.equal(rotatedStorage.getApiKey(), 'sk-new')
 
@@ -296,6 +318,6 @@ test('checkStoredAdminSession 校验期间若另一标签页更新或清空密�
     clearedStorage.removeApiKey()
     throw { response: { status: 401 } }
   })
-  assert.equal(clearedResult, 'unauthenticated')
+  assert.deepEqual(clearedResult, { status: 'unauthenticated' })
   assert.equal(clearedStorage.getApiKey(), null)
 })

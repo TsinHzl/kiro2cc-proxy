@@ -5,6 +5,7 @@ import i18n from '@/i18n'
 import { storage } from '@/lib/storage'
 import { checkStoredAdminSession } from '@/lib/admin-auth'
 import {
+  registerRateLimitedHandler,
   registerUnauthorizedHandler,
   resetUnauthorizedNotice,
   verifyAdminPassword,
@@ -19,6 +20,8 @@ function App() {
   const queryClient = useQueryClient()
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [checking, setChecking] = useState(() => Boolean(storage.getApiKey()))
+  // 管理密码连续输错锁定后的初始剩余秒数（由启动校验或已登录会话的 429 透传给登录页）
+  const [loginLockSeconds, setLoginLockSeconds] = useState<number | null>(null)
 
   const handleSessionExpired = useCallback(() => {
     queryClient.clear()
@@ -26,10 +29,21 @@ function App() {
     toast.error(i18n.t('login.sessionExpired'))
   }, [queryClient])
 
+  const handleRateLimited = useCallback((seconds: number | null) => {
+    queryClient.clear()
+    setIsLoggedIn(false)
+    setLoginLockSeconds(seconds)
+  }, [queryClient])
+
   useEffect(() => {
     registerUnauthorizedHandler(handleSessionExpired)
     return () => registerUnauthorizedHandler(null)
   }, [handleSessionExpired])
+
+  useEffect(() => {
+    registerRateLimitedHandler(handleRateLimited)
+    return () => registerRateLimitedHandler(null)
+  }, [handleRateLimited])
 
   useEffect(() => {
     let cancelled = false
@@ -42,11 +56,13 @@ function App() {
       verifyAdminPassword(apiKey, controller.signal)
     ).then((result) => {
       if (cancelled) return
-      if (result === 'authenticated') {
+      if (result.status === 'authenticated') {
         resetUnauthorizedNotice()
         setIsLoggedIn(true)
-      } else if (result === 'invalid') {
+      } else if (result.status === 'invalid') {
         handleSessionExpired()
+      } else if (result.status === 'locked') {
+        setLoginLockSeconds(result.seconds)
       }
       setChecking(false)
     })
@@ -58,6 +74,7 @@ function App() {
 
   const handleLogin = () => {
     resetUnauthorizedNotice()
+    setLoginLockSeconds(null)
     setIsLoggedIn(true)
   }
 
@@ -71,7 +88,7 @@ function App() {
       {checking ? null : isLoggedIn ? (
         <Dashboard onLogout={handleLogout} />
       ) : (
-        <LoginPage onLogin={handleLogin} />
+        <LoginPage onLogin={handleLogin} initialLockSeconds={loginLockSeconds} />
       )}
       <ConfirmDialogHost />
       <Toaster position="top-right" duration={2000} />

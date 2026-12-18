@@ -1,8 +1,14 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import axios from 'axios'
+import i18n from '@/i18n'
 import { storage } from '@/lib/storage'
-import { createUnauthorizedController, runAdminPasswordUpdate } from '@/lib/admin-auth'
+import {
+  createUnauthorizedController,
+  retryAfterSeconds,
+  runAdminPasswordUpdate,
+} from '@/lib/admin-auth'
 import { downloadFile } from '@/lib/download'
+import { toast } from '@/lib/toast'
 import {
   parseTestConnectionBlock,
   type TestConnectionEvent,
@@ -62,6 +68,10 @@ export function registerUnauthorizedHandler(handler: (() => void) | null): void 
   unauthorizedController.register(handler)
 }
 
+export function registerRateLimitedHandler(handler: ((seconds: number | null) => void) | null): void {
+  unauthorizedController.registerRateLimited(handler)
+}
+
 export function resetUnauthorizedNotice(): void {
   unauthorizedController.reset()
 }
@@ -92,11 +102,20 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-// 响应拦截器：服务端返回 401 时清理失效的本地密码并通知回到登录页
+// 响应拦截器：401 清理失效的本地密码并通知回到登录页；429（管理密码连续输错锁定）
+// 保留本地密码但同样回到登录页展示锁定倒计时，避免面板内所有请求静默失败
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    unauthorizedController.handleError(error)
+    if (!unauthorizedController.handleError(error)) {
+      if (unauthorizedController.handleRateLimited(error)) {
+        toast.error(
+          i18n.t('login.tooManyAttempts', {
+            seconds: retryAfterSeconds(error) ?? 60,
+          })
+        )
+      }
+    }
     return Promise.reject(error)
   }
 )

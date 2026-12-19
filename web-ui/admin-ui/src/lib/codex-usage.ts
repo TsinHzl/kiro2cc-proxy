@@ -1,5 +1,27 @@
 import type { CodexStats, CodexTotals, CodexUsage, OfficialDay, OfficialHistory } from '@/types/codex'
 
+type UsageDay = Pick<OfficialDay, 'credits' | 'tokens' | 'turns'>
+
+export function unpriced(day: UsageDay) {
+  return day.credits === 0 && ((day.tokens ?? 0) > 0 || (day.turns ?? 0) > 0)
+}
+
+export function officialSummary(rows: UsageDay[]) {
+  const credits = rows.reduce((n, row) => n + row.credits, 0)
+  const incomplete = rows.some(unpriced)
+  const metric = credits > 0 || !incomplete ? 'credits'
+    : rows.some(row => (row.tokens ?? 0) > 0) ? 'tokens' : 'turns'
+  return { credits, incomplete, metric } as const
+}
+
+export function officialUsd(value: number) {
+  return value > 0 && value < 0.0001 ? '<$0.0001' : `$${value.toFixed(4)}`
+}
+
+export function officialCredits(value: number) {
+  return value > 0 && value < 0.01 ? '<0.01 credits' : `${value.toFixed(2)} credits`
+}
+
 export function splitTotals(rows: OfficialDay[], key: 'clients' | 'models' | 'modelTurns') {
   const totals = new Map<string, number>()
   for (const day of rows) {
@@ -18,7 +40,7 @@ export function cycleEstimate(history: OfficialHistory, usage: CodexUsage, now: 
   const first = new Date(start).toISOString().slice(0, 10)
   if (history.start > first || history.end !== new Date(now).toISOString().slice(0, 10)) return null
   const days = history.rows.filter(d => d.date >= first)
-  if (!days.some(d => d.date === history.end)) return null
+  if (!days.some(d => d.date === history.end) || days.some(unpriced)) return null
   const used = days.reduce((sum, d) => sum + d.credits, 0) / history.creditsPerUsd
   return used > 0 ? { used, estimate: used * 100 / percent, uncertain: percent < 10 } : null
 }

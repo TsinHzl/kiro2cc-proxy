@@ -1,6 +1,29 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cycleEstimate, rank, splitTotals, summarize } from '../src/lib/codex-usage.ts'
+import { cycleEstimate, officialCredits, officialSummary, officialUsd, rank, splitTotals, summarize, unpriced } from '../src/lib/codex-usage.ts'
+
+test('零积分区分有用量与无用量，优先展示 Token，其次轮次', () => {
+  const day = { credits: 0, tokens: 2340000000, turns: 3700 }
+  assert.deepEqual(officialSummary([day]), { credits: 0, incomplete: true, metric: 'tokens' })
+  assert.equal(officialSummary([{ ...day, tokens: null }]).metric, 'turns')
+  assert.equal(unpriced({ credits: 0, tokens: 0, turns: 0 }), false)
+  assert.equal(officialUsd(0), '$0.0000')
+  assert.equal(officialCredits(0), '0.00 credits')
+  assert.equal(officialUsd(0.001 / 25), '<$0.0001')
+  assert.equal(officialCredits(0.001), '<0.01 credits')
+  assert.equal(officialUsd(25 / 25), '$1.0000')
+})
+
+test('部分日期无积分时保留已知合计，但不按残缺数据推算周期额度', () => {
+  const rows = [
+    { date: '2026-12-09', credits: 25, tokens: 100, turns: 1 },
+    { date: '2026-12-10', credits: 0, tokens: 200, turns: 1 },
+  ]
+  assert.deepEqual(officialSummary(rows), { credits: 25, incomplete: true, metric: 'credits' })
+  const history = { rows, start: '2026-12-01', end: '2026-12-10', creditsPerUsd: 25 }
+  const usage = { reset7dAt: '2026-12-12T00:00:00Z', percent7d: 52 }
+  assert.equal(cycleEstimate(history, usage, Date.parse('2026-12-10T12:00:00Z')), null)
+})
 
 test('官方拆分按日累加，周期估算排除过期窗口和过小百分比', () => {
   const now = Date.parse('2026-12-10T12:00:00Z')

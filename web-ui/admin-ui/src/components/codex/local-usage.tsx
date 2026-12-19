@@ -16,25 +16,30 @@ type Props = { stats: CodexStats }
 const usd = (n: number) => n > 0 && n < 0.01 ? formatCost(n) : `$${n.toFixed(2)}`
 const duration = (q: CodexStats['quality']) => formatAvgDuration(q.avgDurationMs, q.durationSamples)
 
-export function CostTrend({ rows }: { rows: Array<{ date: string; cost: number }> }) {
+export function UsageTrend({ rows, title, format, precise = format }: {
+  rows: Array<{ date: string; value: number }>
+  title: string
+  format: (value: number) => string
+  precise?: (value: number) => string
+}) {
   const { t } = useTranslation()
-  const max = Math.max(0, ...rows.map(r => r.cost))
+  const max = Math.max(0, ...rows.map(r => r.value))
   const [focus, setFocus] = useState<string | null>(null)
   const selected = rows.find(r => r.date === focus) ?? rows[rows.length - 1]
   if (!selected) return <p>{t('usageDetail.trendEmpty')}</p>
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap justify-between gap-1 text-[11.5px]">
-        <strong>{t('codexStats.trend', { n: rows.length })}</strong>
-        <span className="font-mono tabular-nums">{selected.date} · {usd(selected.cost)}</span>
+        <strong>{title}</strong>
+        <span className="font-mono tabular-nums">{selected.date} · {format(selected.value)}</span>
       </div>
       <div className="flex h-24 gap-0.5 overflow-x-auto rounded-lg bg-surface-3 p-2">
         {rows.map(r => (
           <button type="button" key={r.date} className="flex h-full min-w-1 max-w-8 flex-1 items-end focus-visible:ring-1 focus-visible:ring-brand"
-            aria-label={`${r.date} ${formatCost(r.cost)}`} title={`${r.date} · ${formatCost(r.cost)}`}
+            aria-label={`${r.date} ${precise(r.value)}`} title={`${r.date} · ${precise(r.value)}`}
             onMouseEnter={() => setFocus(r.date)} onFocus={() => setFocus(r.date)} onClick={() => setFocus(r.date)}>
             <span className={`w-full rounded-t ${selected.date === r.date ? 'bg-brand' : 'bg-ink-2'}`}
-              style={{ height: `${metricPercent(r.cost, max)}%` }} />
+              style={{ height: `${metricPercent(r.value, max)}%` }} />
           </button>
         ))}
       </div>
@@ -57,7 +62,8 @@ function Overview({ stats, days }: Props & { days: number }) {
           <CompactMetric icon={<Hash />} label={t('usageDetail.totalTokens')} value={formatCompactToken(tokens(stats.total))} />
           <CompactMetric icon={<Clock />} label={t('usageDetail.avgResponse')} value={duration(stats.quality)} />
         </div>
-        <CostTrend rows={s.trend} />
+        <UsageTrend rows={s.trend.map(r => ({ date: r.date, value: r.cost }))}
+          title={t('codexStats.trend', { n: s.trend.length })} format={usd} precise={formatCost} />
       </Card>
       <div className="grid gap-3">
         <Card className="space-y-3 p-4">

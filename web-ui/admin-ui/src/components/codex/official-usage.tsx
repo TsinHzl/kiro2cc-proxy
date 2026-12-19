@@ -6,11 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DistributionRow, HighlightStrip, SignalRow } from '@/components/account-usage-dialog/primitives'
 import { fmtInt, metricPercent } from '@/components/account-usage-dialog/format'
-import { formatCost } from '@/components/usage-log-table'
-import { cycleEstimate, splitTotals } from '@/lib/codex-usage'
+import { cycleEstimate, officialCredits, officialSummary, officialUsd, splitTotals, unpriced } from '@/lib/codex-usage'
 import { formatCompactToken } from '@/lib/locale'
 import type { CodexAccount, OfficialHistory } from '@/types/codex'
-import { CostTrend } from './local-usage'
+import { UsageTrend } from './local-usage'
 
 function Breakdown({ title, items, divisor }: { title: string; items: [string, number][]; divisor?: number }) {
   const { t } = useTranslation()
@@ -19,8 +18,8 @@ function Breakdown({ title, items, divisor }: { title: string; items: [string, n
     <strong>{title}</strong>
     {!items.length && <p>{t('codexStats.unavailable')}</p>}
     {items.map(([label, value]) => <DistributionRow key={label} label={label}
-      valueText={divisor ? formatCost(value / divisor) : fmtInt(value)}
-      detailText={divisor ? `${value.toFixed(2)} credits` : t('codexStats.turns')}
+      valueText={divisor ? officialUsd(value / divisor) : fmtInt(value)}
+      detailText={divisor ? officialCredits(value) : t('codexStats.turns')}
       percent={metricPercent(value, total)} />)}
   </Card>
 }
@@ -30,25 +29,36 @@ function History({ data, account }: { data: OfficialHistory; account: CodexAccou
   const { rows, creditsPerUsd } = data
   if (!rows.length) return <p className="py-8 text-center">{t('codexStats.unavailable')}</p>
   const cycle = cycleEstimate(data, account.usage, Date.now())
-  const credits = rows.reduce((n, r) => n + r.credits, 0)
+  const { credits, incomplete, metric } = officialSummary(rows)
   const sum = (field: 'tokens' | 'turns') => rows.some(r => r[field] == null) ? '—'
     : formatCompactToken(rows.reduce((n, r) => n + (r[field] ?? 0), 0))
   const models = splitTotals(rows, 'models')
-  const active = rows.filter(r => r.credits > 0 || r.turns || r.tokens)
+  const trend = rows.filter(r => (r[metric] ?? 0) > 0).map(r => ({
+    date: r.date, value: metric === 'credits' ? r.credits / creditsPerUsd : r[metric] ?? 0,
+  }))
+  const trendTitle = metric === 'credits' ? 'codexStats.trend'
+    : metric === 'tokens' ? 'codexStats.tokenTrend' : 'codexStats.turnTrend'
   return <>
     <p className="text-xs text-ink-2">{rows[0].date} — {rows[rows.length - 1].date} · UTC · {t('codexStats.days', { n: rows.length })}</p>
     {rows.some(r => !r.settled) && <p className="text-xs text-warn">{t('codexStats.unsettled')}</p>}
     <div className="grid gap-3 sm:grid-cols-3">
-      <HighlightStrip label={t('codexStats.converted')} value={formatCost(credits / creditsPerUsd)} detail={`${credits.toFixed(2)} credits`} />
+      <HighlightStrip label={t('codexStats.converted')}
+        value={incomplete && !credits ? '—' : officialUsd(credits / creditsPerUsd)}
+        detail={officialCredits(credits)} />
       <HighlightStrip label={t('usageDetail.totalTokens')} value={sum('tokens')} detail={t('codexStats.workspace')} />
       <HighlightStrip label={t('codexStats.turns')} value={sum('turns')} detail={t('codexStats.workspace')} />
     </div>
+    {incomplete && <p className="text-xs text-warn">
+      {t(credits > 0 ? 'codexStats.partialCredits' : 'codexStats.noCredits')}
+    </p>}
     <Card className="space-y-3 p-4">
       <SignalRow label={t('codexStats.week')} value={account.usage.percent7d == null ? '—' : `${account.usage.percent7d}%`} />
-      <SignalRow label={t('codexStats.used')} value={cycle ? formatCost(cycle.used) : '—'} />
-      <SignalRow label={t('codexStats.limit')} value={cycle ? formatCost(cycle.estimate) : '—'} />
+      <SignalRow label={t('codexStats.used')} value={cycle ? officialUsd(cycle.used) : '—'} />
+      <SignalRow label={t('codexStats.limit')} value={cycle ? officialUsd(cycle.estimate) : '—'} />
       {cycle?.uncertain && <p className="text-xs text-warn">{t('codexStats.uncertain')}</p>}
-      <CostTrend rows={active.map(r => ({ date: r.date, cost: r.credits / creditsPerUsd }))} />
+      <UsageTrend rows={trend} title={t(trendTitle, { n: trend.length })}
+        format={metric === 'credits' ? officialUsd : metric === 'tokens' ? formatCompactToken : fmtInt}
+        precise={metric === 'credits' ? officialUsd : fmtInt} />
     </Card>
     {rows.some(r => r.credits > 0 && !Object.keys(r.models).length) &&
       <p className="text-xs text-warn">{t('codexStats.partial')}</p>}
@@ -59,7 +69,7 @@ function History({ data, account }: { data: OfficialHistory; account: CodexAccou
     </div>
     <details><summary className="cursor-pointer">{t('codexStats.byDay')}</summary>
       {rows.map(row => <SignalRow key={row.date} label={`${row.date}${row.settled ? '' : ' *'}`}
-        value={`${formatCost(row.credits / creditsPerUsd)} · ${row.tokens == null ? '—' : formatCompactToken(row.tokens)} tok`} />)}
+        value={`${unpriced(row) ? '—' : officialUsd(row.credits / creditsPerUsd)} · ${row.tokens == null ? '—' : formatCompactToken(row.tokens)} tok`} />)}
     </details>
   </>
 }

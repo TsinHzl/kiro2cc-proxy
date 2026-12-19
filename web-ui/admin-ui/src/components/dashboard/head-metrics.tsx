@@ -2,6 +2,7 @@
 // Dashboard 页头 + 指标条区块（自 dashboard.tsx 拆出，纯代码搬移）
 import { useTranslation } from 'react-i18next'
 import { FileText } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { AccountMetrics } from '@/components/account-metrics'
 import { PageHead } from '@/components/page-head'
@@ -29,6 +30,8 @@ interface HeadMetricsProps {
   onTodayClick: () => void
   /** 打开使用文档页（账号管理页头右上角唯一入口） */
   onOpenDocs: () => void
+  /** 注入面包屑行右侧的附加控件（如 Kiro / Codex 切换 Tab） */
+  crumbExtra?: ReactNode
 }
 
 export function DashboardHeadMetrics({
@@ -52,6 +55,7 @@ export function DashboardHeadMetrics({
   cumulativeFailureRate,
   onTodayClick,
   onOpenDocs,
+  crumbExtra,
 }: HeadMetricsProps) {
   const { t } = useTranslation()
 
@@ -61,6 +65,7 @@ export function DashboardHeadMetrics({
         <PageHead
           crumb={[t('dashboard.navMain'), t('dashboard.navCredentials')]}
           title={t('dashboard.navCredentials')}
+          crumbExtra={crumbExtra}
           note={t('dashboard.pageSubtitle')}
           actions={
             <button

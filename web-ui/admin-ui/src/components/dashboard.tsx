@@ -210,6 +210,18 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   // ===== 指标条派生数据（仅用现有接口，缺数据一律降级为 null）=====
   const allCredentials = data?.credentials ?? []
+  // Kiro / Codex 切换 Tab：放进账号管理页头的面包屑行右侧，Kiro 与 Codex 两个分支共用
+  const providerTabs = codexOn ? (
+    <Segmented
+      value={provider}
+      onChange={setProvider}
+      groupLabel={t('codex.providerTabs')}
+      options={[
+        { key: 'kiro', label: 'Kiro', count: allCredentials.length },
+        { key: 'codex', label: 'Codex' },
+      ]}
+    />
+  ) : undefined
   const nowMs = useNowTick()
   const previousTick = useRef(nowMs)
   useEffect(() => {
@@ -988,27 +1000,16 @@ export function Dashboard({ onLogout }: DashboardProps) {
         /* 整页撑满视口的 flex 列：页头/指标条/工具栏自然高度，凭据列表面板吃满剩余空间并在内部滚动。
            56px 补偿 <main> 的 py-7（28px × 2），与使用日志页同口径 */
         <div className="flex h-[calc(100vh-56px)] min-h-[480px] flex-col">
-        {codexOn && (
-          <div className="mb-3 flex shrink-0">
-            <Segmented
-              value={provider}
-              onChange={setProvider}
-              groupLabel={t('codex.providerTabs')}
-              options={[
-                { key: 'kiro', label: 'Kiro', count: allCredentials.length },
-                { key: 'codex', label: 'Codex' },
-              ]}
-            />
-          </div>
-        )}
         {codexOn && provider === 'codex' ? (
           <CodexAccountsPage
+            crumbExtra={providerTabs}
             onOpenDocs={() => { setActiveTab('docs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) }}
           />
         ) : (
         <>
         {/* 页头 + 指标条（自本文件拆出，纯代码搬移） */}
         <DashboardHeadMetrics
+          crumbExtra={providerTabs}
           total={data?.total ?? 0}
           enabledCount={allCredentials.length - disabledCredentialCount}
           disabledCredentialCount={disabledCredentialCount}

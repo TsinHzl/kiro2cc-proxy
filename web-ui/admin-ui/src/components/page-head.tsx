@@ -7,6 +7,8 @@ interface PageHeadProps {
   /** 面包屑层级，末级与 title 同文案 */
   crumb: string[]
   title: string
+  /** 面包屑行右侧附加控件（如页面内切换 Tab），与面包屑同行展示 */
+  crumbExtra?: ReactNode
   /** 与标题同基线的副标题 */
   note?: ReactNode
   /** 右侧动作区 */
@@ -16,7 +18,7 @@ interface PageHeadProps {
 }
 
 /** 页头（设计稿 .head）：面包屑 + 19px 标题 + 同基线副标题 + 右侧动作区 */
-export function PageHead({ crumb, title, note, actions, onBack }: PageHeadProps) {
+export function PageHead({ crumb, title, crumbExtra, note, actions, onBack }: PageHeadProps) {
   const { t } = useTranslation()
 
   return (
@@ -26,17 +28,22 @@ export function PageHead({ crumb, title, note, actions, onBack }: PageHeadProps)
       <div className="md:flex-1">
         {/* 仅当面包屑末级与 h1 同文案时才对读屏隐藏（避免连读两次）；
             末级文案与标题不一致的页面必须保留导航层级可读 */}
-        {crumb.length > 0 && (
-          <div
-            aria-hidden={crumb[crumb.length - 1] === title || undefined}
-            className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium tracking-[.02em] text-ink-3"
-          >
-            {crumb.map((seg, i) => (
-              <span key={i} className="inline-flex items-center gap-1.5">
-                {i > 0 && <span className="text-hairline-2">/</span>}
-                {i === crumb.length - 1 ? <b className="font-semibold text-ink-2">{seg}</b> : seg}
-              </span>
-            ))}
+        {(crumb.length > 0 || crumbExtra) && (
+          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium tracking-[.02em] text-ink-3">
+            {crumb.length > 0 && (
+              <div
+                aria-hidden={crumb[crumb.length - 1] === title || undefined}
+                className="flex items-center gap-1.5"
+              >
+                {crumb.map((seg, i) => (
+                  <span key={i} className="inline-flex items-center gap-1.5">
+                    {i > 0 && <span className="text-hairline-2">/</span>}
+                    {i === crumb.length - 1 ? <b className="font-semibold text-ink-2">{seg}</b> : seg}
+                  </span>
+                ))}
+              </div>
+            )}
+            {crumbExtra && <div className="ml-2 flex shrink-0 items-center">{crumbExtra}</div>}
           </div>
         )}
         <div className="flex items-center gap-2">

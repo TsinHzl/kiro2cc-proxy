@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Activity, FileText, Gauge, Hash, RefreshCw, SearchX, Sparkles, UserRoundPlus } from 'lucide-react'
 import { toast } from '@/lib/toast'
@@ -54,7 +55,14 @@ function usedPercent(account: CodexAccount): number | null {
 }
 
 /** Codex 账号管理：开关开启后挂在「账号管理」页的 Codex 标签下 */
-export function CodexAccountsPage({ onOpenDocs }: { onOpenDocs: () => void }) {
+export function CodexAccountsPage({
+  onOpenDocs,
+  crumbExtra,
+}: {
+  onOpenDocs: () => void
+  /** 注入面包屑行右侧的附加控件（如 Kiro / Codex 切换 Tab） */
+  crumbExtra?: ReactNode
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data, isLoading, isError, error, dataUpdatedAt } = useCodexAccounts(true)
@@ -181,8 +189,9 @@ export function CodexAccountsPage({ onOpenDocs }: { onOpenDocs: () => void }) {
   return (
     <>
       <PageHead
-        crumb={[t('dashboard.navMain'), t('codex.title')]}
+        crumb={[t('dashboard.navMain'), t('dashboard.navCredentials')]}
         title={t('codex.title')}
+        crumbExtra={crumbExtra}
         note={t('codex.subtitle')}
         actions={
           <button

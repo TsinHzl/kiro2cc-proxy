@@ -1,6 +1,6 @@
 # 任务清单：infer-cache-read-from-credits
 
-## 状态：DONE
+## 状态：ARCHIVED
 
 ## 任务
 - [x] 任务 1：在 `src/model/usage/pricing.rs`（及 `src/model/usage/mod.rs` 导出）中实现 Claude 模型计费反推费率查询与 `infer_cache_read_from_credits` / `refine_prefix_cache_read` 纯函数，覆盖 Haiku 5.5（`<= 100K` / `> 100K` 双档）与其余 Claude 模型（`get_model_pricing × get_k_ref`）、非 Claude 模型过滤、`final_input_tokens >= 4096` 阈值及 `min(prefix_estimated_tokens, inferred_read)` 上界融合，并编写单元测试验证各模型档位与边界条件（通过 `cargo test pricing` 验证；参考 `specs/cache/spec.md`）。

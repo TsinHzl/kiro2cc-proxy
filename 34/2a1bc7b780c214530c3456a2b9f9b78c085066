@@ -1,0 +1,106 @@
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  1b6d79ec60b069cd 785
+src/admin/api_keys/usage_stats_tests.rs
+  1b6d79ec60b069cd 38,142
+src/codex/handlers.rs
+  1b6d79ec60b069cd 151,165-168,174,183-184,233,246,270,288
+src/anthropic/handlers/nonstream.rs
+  1b6d79ec60b069cd 819
+web-ui/admin-ui/src/components/codex/local-usage.tsx
+  1b6d79ec60b069cd 1-165
+web-ui/admin-ui/src/components/dashboard.tsx
+  1b6d79ec60b069cd 295,1006
+src/model/usage/mod.rs
+  1b6d79ec60b069cd 31-44,57-58,132,704,723
+web-ui/admin-ui/src/types/api.ts
+  1b6d79ec60b069cd 390
+src/codex/account.rs
+  1b6d79ec60b069cd 110-123
+web-ui/admin-ui/src/i18n/locales/en.json
+  1b6d79ec60b069cd 1462-1488
+src/model/usage/aggregate.rs
+  1b6d79ec60b069cd 28-29,65-66,86-90,113,205,250
+web-ui/admin-ui/src/components/codex/codex-account-row.tsx
+  1b6d79ec60b069cd 6,72,76,179-183,199
+web-ui/admin-ui/src/components/codex/official-usage.tsx
+  1b6d79ec60b069cd 1-87
+src/codex/service/official.rs
+  1b6d79ec60b069cd 1-247
+src/codex/admin.rs
+  1b6d79ec60b069cd 315-340
+src/anthropic/stream/context/mod.rs
+  1b6d79ec60b069cd 1252
+src/model/usage/daily.rs
+  1b6d79ec60b069cd 20,26,35-36
+src/model/usage/credential_stats.rs
+  1b6d79ec60b069cd 17-18
+web-ui/admin-ui/src/api/credentials.ts
+  1b6d79ec60b069cd 123-127,455,685,700,718,737
+src/codex/service/tests/usage.rs
+  1b6d79ec60b069cd 30,48-66
+web-ui/admin-ui/src/components/daily-shared.tsx
+  1b6d79ec60b069cd 33-34,135-139,161-162,194
+src/admin/router.rs
+  1b6d79ec60b069cd 196-203
+src/model/usage/tests.rs
+  1b6d79ec60b069cd 193,247,345,384,430,962,2050,2058,2071,2082,2106,2187,2535
+web-ui/admin-ui/src/components/codex/codex-accounts-page.tsx
+  1b6d79ec60b069cd 20-21,62,66,80-81,401,449
+src/model/usage/export.rs
+  1b6d79ec60b069cd 384
+src/admin/api_keys.rs
+  1b6d79ec60b069cd 350-388,532,553,599,650,665,676-688,692,744,1062,1400
+web-ui/admin-ui/src/types/codex.ts
+  1b6d79ec60b069cd 6-52
+web-ui/admin-ui/src/components/codex/codex-usage-dialog.tsx
+  1b6d79ec60b069cd 1-83
+web-ui/admin-ui/src/i18n/locales/zh.json
+  1b6d79ec60b069cd 1460-1486
+web-ui/admin-ui/scripts/codex-usage.test.mjs
+  1b6d79ec60b069cd 1-43
+src/codex/service.rs
+  1b6d79ec60b069cd 19,48,128-130,132,691,700,708-709
+src/model/usage/credential_stats/codex.rs
+  1b6d79ec60b069cd 1-140
+web-ui/admin-ui/src/lib/codex-usage.ts
+  1b6d79ec60b069cd 1-51
+web-ui/admin-ui/src/api/codex.ts
+  1b6d79ec60b069cd 11,13,16-25
+src/model/usage/outcome.rs
+  1b6d79ec60b069cd 123
+src/user/handlers.rs
+  1b6d79ec60b069cd 173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "342a1bc7b780c214530c3456a2b9f9b78c085066",
+  "prompts": {
+    "1b6d79ec60b069cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf3555c8-2d82-4631-be0a-c304837f35c6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1353,
+      "total_deletions": 210,
+      "accepted_lines": 1204,
+      "overriden_lines": 0
+    },
+    "52ab73ff7c817cf9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dc8fd7e5-4fab-422a-9f37-849c8b5275e8",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 29,
+      "total_deletions": 24,
+      "accepted_lines": 26,
+      "overriden_lines": 8
+    }
+  }
+}

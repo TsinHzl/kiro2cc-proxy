@@ -1,6 +1,6 @@
 # 任务清单：add-account-usage-dialog
 
-## 状态：DONE
+## 状态：ARCHIVED
 
 ## 任务
 - [x] 后端用量统计聚合：在 `src/model/usage/daily.rs` 新增 `CredentialUsageStats`、`CredentialUsageDayStat`、`CredentialUsageModelStat`、`CredentialUsageKeyStat`、`UsageQualityStats` 结构与 `UsageTracker::get_usage_stats_for_credential(credential_id, days)` / `get_usage_stats_for_credential_at(credential_id, days, now)`（日汇总聚合 + 留存明细质量指标），在 `src/model/usage/mod.rs` 通过 `pub use daily::{...}` 导出新结构，并在 `UsageRecordStore`（`src/model/usage/mod.rs`）新增按 `credential_id` 的只读迭代器（不克隆记录）；在 `src/model/usage/tests.rs` 用 `_at` 注入固定 `now` 构造多日 / 多模型 / 多 Key / 失败与取消记录 / `credential_id=None` 旧记录 / 边界（无记录、days=0、days 钳制 999→366、days=1、P95）单元测试；验证：`cargo test usage_stats` 通过

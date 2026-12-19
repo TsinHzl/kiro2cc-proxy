@@ -1,6 +1,6 @@
 # 任务清单：redesign-docs-page-ui
 
-## 状态：DONE
+## 状态：ARCHIVED
 
 ## 任务
 

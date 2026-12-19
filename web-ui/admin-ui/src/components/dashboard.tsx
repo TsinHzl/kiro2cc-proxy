@@ -11,7 +11,7 @@ import { type AccountStatusFilter } from '@/components/account-toolbar'
 import { ApiKeysPanel } from '@/components/api-keys-panel'
 import { CodexAccountsPage } from '@/components/codex/codex-accounts-page'
 import { Segmented } from '@/components/toolbar'
-import { useCodexEnabled } from '@/hooks/use-codex'
+import { useCodexAccounts, useCodexEnabled } from '@/hooks/use-codex'
 import { ApiKeyDetailPage } from '@/components/api-key-detail-page'
 import { CredentialDetailPage } from '@/components/credential-detail-page'
 import { ThrottleLogPage } from '@/components/throttle-log-page'
@@ -156,6 +156,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
   // 账号管理页的数据源：Codex 开关开启时多出一个 Codex 标签，关闭时页面与此前完全一致
   const [provider, setProvider] = useState<'kiro' | 'codex'>('kiro')
   const codexOn = codexEnabledData?.enabled === true
+  // Codex 标签上的账号数：与 CodexAccountsPage 共用同一 queryKey 缓存，切页不重复请求
+  const { data: codexAccountsData } = useCodexAccounts(codexOn)
   const { data: uiPreferences } = useUiPreferences()
   const { mutate: saveUiPreferences } = useUpdateUiPreferences()
   // 余额拉取逻辑群（缓存清理 / 首次拉取 / 返回刷新 / 切 tab 刷新 / 新增账号拉取 / 积分重算）
@@ -210,6 +212,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   // ===== 指标条派生数据（仅用现有接口，缺数据一律降级为 null）=====
   const allCredentials = data?.credentials ?? []
+  const codexAccountCount = codexAccountsData?.accounts.length ?? 0
   // Kiro / Codex 切换 Tab：放进账号管理页头的面包屑行右侧，Kiro 与 Codex 两个分支共用
   const providerTabs = codexOn ? (
     <Segmented
@@ -219,7 +222,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       size="sm"
       options={[
         { key: 'kiro', label: 'Kiro', count: allCredentials.length },
-        { key: 'codex', label: 'Codex' },
+        { key: 'codex', label: 'Codex', count: codexAccountCount },
       ]}
     />
   ) : undefined

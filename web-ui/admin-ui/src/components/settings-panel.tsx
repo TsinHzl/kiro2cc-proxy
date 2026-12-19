@@ -2,7 +2,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { toast } from '@/lib/toast'
 import { useTranslation } from 'react-i18next'
-import { Bug, Download, History, Info, Monitor, Pencil, Palette, Server, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Bug, Cpu, Download, History, Info, Monitor, Pencil, Palette, Server, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -373,19 +373,6 @@ export function SettingsPanel({
               {t('prompts.manage')}
             </Button>
           </Row>
-          <Row label={t('settings.codexEnabled')} desc={codexEnabledError ? t('common.loadFailed') : t('settings.codexEnabledDesc')}>
-            <Sw
-              label={t('settings.codexEnabled')}
-              on={!!codexEnabledData?.enabled}
-              disabled={codexEnabledError || isLoadingCodexEnabled || isSettingCodexEnabled}
-              onToggle={() =>
-                setCodexEnabledMut(!codexEnabledData?.enabled, {
-                  onSuccess: (d) => toast.success(d.message),
-                  onError: (e) => toast.error(extractErrorMessage(e)),
-                })
-              }
-            />
-          </Row>
           <Row label={t('settings.suggestionMode')} desc={suggestionModeError ? t('common.loadFailed') : t('settings.suggestionModeDesc')}>
             <Sw
               label={t('settings.suggestionMode')}
@@ -628,6 +615,22 @@ export function SettingsPanel({
               <Palette aria-hidden="true" />
               {t('dashboard.navTheme')}
             </Button>
+          </Row>
+        </Section>
+
+        <Section icon={Cpu} title={t('settings.capOther')}>
+          <Row label={t('settings.codexEnabled')} desc={codexEnabledError ? t('common.loadFailed') : t('settings.codexEnabledDesc')}>
+            <Sw
+              label={t('settings.codexEnabled')}
+              on={!!codexEnabledData?.enabled}
+              disabled={codexEnabledError || isLoadingCodexEnabled || isSettingCodexEnabled}
+              onToggle={() =>
+                setCodexEnabledMut(!codexEnabledData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
           </Row>
         </Section>
 

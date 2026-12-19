@@ -1,0 +1,37 @@
+web-ui/admin-ui/src/components/codex/codex-account-row.tsx
+  52ab73ff7c817cf9 251-258
+  1b6d79ec60b069cd 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "3cac747ef650366784d60da899656aa690c45914",
+  "prompts": {
+    "1b6d79ec60b069cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf3555c8-2d82-4631-be0a-c304837f35c6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 41,
+      "total_deletions": 32,
+      "accepted_lines": 24,
+      "overriden_lines": 0
+    },
+    "52ab73ff7c817cf9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dc8fd7e5-4fab-422a-9f37-849c8b5275e8",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 27,
+      "total_deletions": 27,
+      "accepted_lines": 42,
+      "overriden_lines": 8
+    }
+  }
+}

@@ -1,0 +1,38 @@
+web-ui/admin-ui/src/components/toolbar.tsx
+  52ab73ff7c817cf9 115-116,123-130,132-138,148-150,157-161
+web-ui/admin-ui/src/components/dashboard.tsx
+  52ab73ff7c817cf9 219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "98dbfdf69c1629667d043aa803b5513638582214",
+  "prompts": {
+    "1b6d79ec60b069cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf3555c8-2d82-4631-be0a-c304837f35c6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 394,
+      "total_deletions": 111,
+      "accepted_lines": 326,
+      "overriden_lines": 0
+    },
+    "52ab73ff7c817cf9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dc8fd7e5-4fab-422a-9f37-849c8b5275e8",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 39,
+      "total_deletions": 17,
+      "accepted_lines": 32,
+      "overriden_lines": 7
+    }
+  }
+}

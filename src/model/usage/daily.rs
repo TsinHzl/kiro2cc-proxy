@@ -17,11 +17,13 @@ const MAX_RANGE_TOTAL: usize = 10_000;
 pub struct UsageFilter {
     pub api_key_id: Option<u32>,
     pub credential_id: Option<u64>,
+    pub codex: Option<super::CodexIdentity>,
 }
 
 impl UsageFilter {
     pub(crate) fn matches_daily_key(&self, k: &DailyKey) -> bool {
         self.api_key_id.is_none_or(|id| k.api_key_id == id)
+            && self.codex.is_none_or(|id| k.codex == Some(id))
             && self
                 .credential_id
                 .is_none_or(|cid| k.credential_id == Some(cid))
@@ -29,6 +31,9 @@ impl UsageFilter {
 
     pub(crate) fn matches_record(&self, r: &UsageRecord) -> bool {
         self.api_key_id.is_none_or(|id| r.api_key_id == id)
+            && self
+                .codex
+                .is_none_or(|id| r.codex.map(|c| c.account) == Some(id))
             && self
                 .credential_id
                 .is_none_or(|cid| r.credential_id == Some(cid))

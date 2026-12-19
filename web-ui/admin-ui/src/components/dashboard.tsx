@@ -292,7 +292,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   }, [apiKeys, dailyApiKeyId])
   useEffect(() => {
     const credentials = data?.credentials
-    if (dailyCredentialId === null || credentials === undefined) return
+    if (dailyCredentialId === null || dailyCredentialId < 0 || credentials === undefined) return
     if (!credentials.some((c) => c.id === dailyCredentialId)) setDailyCredentialId(null)
   }, [data?.credentials, dailyCredentialId])
 
@@ -1003,6 +1003,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
         <div className="flex h-[calc(100vh-56px)] min-h-[480px] flex-col">
         {codexOn && provider === 'codex' ? (
           <CodexAccountsPage
+            onViewLogs={(id, range) => handleUsageViewLogs(-id, range)}
             crumbExtra={providerTabs}
             onOpenDocs={() => { setActiveTab('docs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) }}
           />

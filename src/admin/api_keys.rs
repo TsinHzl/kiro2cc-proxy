@@ -347,6 +347,45 @@ pub async fn get_credential_usage_stats(
     }
 }
 
+/// Codex 本地统计只读取带独立身份的新记录。
+pub async fn get_codex_usage_stats(
+    State(state): State<AdminState>,
+    Path(id): Path<u64>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let Some(tracker) = state.usage_tracker.clone() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Some(account) = state.codex.as_ref().and_then(|svc| svc.store.get(id)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let identity = account.usage_identity();
+    let days = match params.get("days").map(String::as_str) {
+        None | Some("30") => 30,
+        Some("0") => 0,
+        Some("7") => 7,
+        Some("90") => 90,
+        _ => return bad_request("days 仅支持 0、7、30、90"),
+    };
+    let mut stats = match crate::common::blocking_query("codex/usage/stats", move || {
+        tracker.codex_stats(identity, days)
+    })
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return status.into_response(),
+    };
+    if let Some(manager) = &state.api_key_manager {
+        for item in &mut stats.by_api_key {
+            if let Some(key) = manager.get_by_id(item.api_key_id) {
+                item.masked = Some(mask_api_key_for_stats(&key.key));
+                item.name = Some(key.name);
+            }
+        }
+    }
+    Json(stats).into_response()
+}
+
 /// 补齐 byApiKey 的名称与脱敏串：逐条按 `api_key_id` 查询（`get_by_id` O(1)），
 /// 不克隆全站 Key；`apiKeyId=0`（主密钥）或已删除 / 未启用 Key 管理器时保持 None。
 fn fill_api_key_metadata(
@@ -490,7 +529,7 @@ pub async fn get_daily_usage(
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
-    let filter = match parse_usage_filter(&params) {
+    let filter = match parse_usage_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -511,7 +550,7 @@ pub async fn get_daily_usage_records(
     if !is_valid_date(&date) {
         return bad_request("date 须为 YYYY-MM-DD 格式");
     }
-    let filter = match parse_usage_filter(&params) {
+    let filter = match parse_usage_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -557,7 +596,7 @@ pub async fn get_usage_records(
         Ok(range) => (range.0.to_string(), range.1.to_string()),
         Err(message) => return bad_request(message),
     };
-    let filter = match parse_usage_filter(&params) {
+    let filter = match parse_usage_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -608,7 +647,7 @@ pub async fn get_usage_by_model(
     } else {
         None
     };
-    let filter = match parse_usage_filter(&params) {
+    let filter = match parse_usage_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -623,6 +662,7 @@ fn bad_request(message: &str) -> Response {
 
 /// 解析可选的 `api_key_id` 与 `credential_id` 过滤参数（空串视为未传，非法数值返回 400 错误文案）
 fn parse_usage_filter(
+    state: &AdminState,
     params: &std::collections::HashMap<String, String>,
 ) -> Result<UsageFilter, &'static str> {
     let api_key_id = match params.get("api_key_id").map(|s| s.trim()) {
@@ -633,9 +673,23 @@ fn parse_usage_filter(
         None | Some("") => None,
         Some(v) => Some(v.parse::<u64>().map_err(|_| "credential_id 须为非负整数")?),
     };
+    let codex = match params.get("codex_account_id") {
+        None => None,
+        Some(_) if credential_id.is_some() => return Err("不能同时筛选 Kiro 和 Codex 账号"),
+        Some(raw) => {
+            let id = raw.parse::<u64>().map_err(|_| "Codex 账号编号无效")?;
+            let account = state
+                .codex
+                .as_ref()
+                .and_then(|s| s.store.get(id))
+                .ok_or("Codex 账号不存在")?;
+            Some(account.usage_identity())
+        }
+    };
     Ok(UsageFilter {
         api_key_id,
         credential_id,
+        codex,
     })
 }
 
@@ -687,7 +741,7 @@ pub async fn download_usage_records(
         Ok(range) => (range.0.to_string(), range.1.to_string()),
         Err(message) => return bad_request(message),
     };
-    let filter = match parse_usage_filter(&params) {
+    let filter = match parse_usage_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -1005,6 +1059,7 @@ mod tests {
             api_key_id: 1,
             credential_id,
             codex_account_label: None,
+            codex: None,
             model: "claude-opus-4.6".to_string(),
             input_tokens: 100,
             output_tokens: 10,
@@ -1342,6 +1397,7 @@ mod tests {
                 api_key_id,
                 credential_id,
                 codex_account_label: None,
+                codex: None,
                 model: "claude-opus-4.6".to_string(),
                 input_tokens: 100,
                 output_tokens: 20,

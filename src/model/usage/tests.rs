@@ -190,6 +190,7 @@ fn test_usage_record_duration_serde_compat() {
         api_key_id: 1,
         credential_id: None,
         codex_account_label: None,
+        codex: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -243,6 +244,7 @@ fn test_usage_record_thinking_token_serde_compat() {
         api_key_id: 1,
         credential_id: None,
         codex_account_label: None,
+        codex: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -340,6 +342,7 @@ fn inject_record_at_with_protocol(
         api_key_id: 1,
         credential_id: None,
         codex_account_label: None,
+        codex: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -378,6 +381,7 @@ fn inject_key_record_at(
         api_key_id,
         credential_id,
         codex_account_label: None,
+        codex: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -423,6 +427,7 @@ fn inject_credential_record_at(
         api_key_id: 1,
         credential_id: Some(credential_id),
         codex_account_label: None,
+        codex: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -954,6 +959,7 @@ async fn test_daily_aggregate_backfilled_from_records_when_file_missing() {
             api_key_id: 1,
             credential_id: Some(5),
             codex_account_label: None,
+            codex: None,
             model: "claude-opus-4.6".to_string(),
             input_tokens: 100,
             output_tokens: 10,
@@ -2041,6 +2047,7 @@ fn test_usage_filter_matching_semantics() {
         api_key_id,
         date: "2026-10-02".to_string(),
         credential_id,
+        codex: None,
         model: "claude-opus-4.6".to_string(),
     };
 
@@ -2048,6 +2055,7 @@ fn test_usage_filter_matching_semantics() {
     let both = UsageFilter {
         api_key_id: Some(1),
         credential_id: Some(7),
+        codex: None,
     };
     assert!(both.matches_record(&rec(1, Some(7))));
     assert!(!both.matches_record(&rec(1, None)));
@@ -2060,6 +2068,7 @@ fn test_usage_filter_matching_semantics() {
     let key_only = UsageFilter {
         api_key_id: Some(1),
         credential_id: None,
+        codex: None,
     };
     assert!(key_only.matches_record(&rec(1, None)));
     assert!(key_only.matches_record(&rec(1, Some(7))));
@@ -2070,6 +2079,7 @@ fn test_usage_filter_matching_semantics() {
     let acct_only = UsageFilter {
         api_key_id: None,
         credential_id: Some(7),
+        codex: None,
     };
     assert!(acct_only.matches_record(&rec(9, Some(7))));
     assert!(!acct_only.matches_record(&rec(9, None)));
@@ -2093,6 +2103,7 @@ fn inject_model_record_at(
         api_key_id: 1,
         credential_id: Some(credential_id),
         codex_account_label: None,
+        codex: None,
         model: model.to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -2173,6 +2184,7 @@ async fn test_model_summaries_group_range_and_filter() {
         UsageFilter {
             api_key_id: None,
             credential_id: Some(2),
+            codex: None,
         },
     );
     assert_eq!(acct2.len(), 1);
@@ -2520,6 +2532,7 @@ fn push_full_record(
         api_key_id,
         credential_id,
         codex_account_label: None,
+        codex: None,
         model: model.to_string(),
         input_tokens,
         output_tokens,

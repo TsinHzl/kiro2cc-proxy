@@ -148,7 +148,7 @@ fn sse_response(body: Body) -> Response {
 }
 
 struct Finished {
-    account_id: u64,
+    request: crate::model::usage::CodexRequest,
     account_label: String,
     model: String,
     effort: Option<String>,
@@ -162,13 +162,16 @@ struct Finished {
 /// 记账：账号统计 + API Key 用量
 fn finish(caller: &Caller, dialect: Dialect, done: Finished) {
     if let Some(error) = &done.error {
-        caller.svc.store.record_error(done.account_id, error);
+        caller
+            .svc
+            .store
+            .record_error(done.request.account.id, error);
         return;
     }
     caller
         .svc
         .store
-        .record_success(done.account_id, done.usage.input, done.usage.output);
+        .record_success(done.request.account.id, done.usage.input, done.usage.output);
     if let Some(tracker) = &caller.state.usage_tracker {
         tracker.record(
             caller.api_key_id,
@@ -177,6 +180,8 @@ fn finish(caller: &Caller, dialect: Dialect, done: Finished) {
             done.usage.output as i32,
             RecordOptions {
                 codex_account_label: Some(done.account_label),
+                codex: Some(done.request),
+                thinking_token_count: Some(i32::try_from(done.usage.reasoning).unwrap_or(i32::MAX)),
                 client_ip: caller.client_ip.clone(),
                 cache_read_input_tokens: Some(done.usage.cached as i32),
                 effort: done.effort,
@@ -225,7 +230,7 @@ async fn execute<T: Translator>(
         Ok(upstream) => upstream,
         Err(err) => return send_error(dialect, err),
     };
-    let account_id = upstream.account_id;
+    let request = upstream.usage;
     let account_label = upstream.account_label;
 
     if stream {
@@ -238,7 +243,7 @@ async fn execute<T: Translator>(
                     &caller,
                     dialect,
                     Finished {
-                        account_id,
+                        request,
                         account_label,
                         model,
                         effort,
@@ -262,7 +267,7 @@ async fn execute<T: Translator>(
                 &caller,
                 dialect,
                 Finished {
-                    account_id,
+                    request,
                     account_label,
                     model,
                     effort,
@@ -280,7 +285,7 @@ async fn execute<T: Translator>(
                 &caller,
                 dialect,
                 Finished {
-                    account_id,
+                    request,
                     account_label,
                     model,
                     effort,

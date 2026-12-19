@@ -3,6 +3,53 @@
 
 import type { ModelItem } from '@/types/api'
 
+export interface OfficialDay {
+  date: string
+  credits: number
+  tokens: number | null
+  turns: number | null
+  settled: boolean
+  clients: Record<string, number>
+  models: Record<string, number>
+  modelTurns: Record<string, number>
+}
+
+export interface OfficialHistory {
+  rows: OfficialDay[]
+  start: string
+  end: string
+  creditsPerUsd: number
+}
+
+export interface CodexTotals {
+  requests: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  reasoningTokens: number
+  cost: number
+}
+
+export interface CodexStats {
+  fromDate: string
+  toDate: string
+  total: CodexTotals
+  history: Record<string, CodexTotals>
+  models: Array<CodexTotals & { model: string }>
+  byApiKey: Array<CodexTotals & { apiKeyId: number; name: string | null; masked: string | null }>
+  retried: number
+  quality: {
+    completedRequests: number
+    avgDurationMs: number
+    durationSamples: number
+    avgFirstTokenMs: number
+    firstTokenSamples: number
+    p95DurationMs: number
+    streamRate: number
+    streamRequests: number
+  }
+}
+
 export interface CodexAccountModels {
   data: ModelItem[]
   succeeded: number

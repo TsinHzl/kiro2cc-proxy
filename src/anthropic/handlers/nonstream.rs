@@ -816,6 +816,7 @@ pub(crate) async fn handle_non_stream_request(
             crate::model::usage::RecordOptions {
                 credential_id: Some(credential_id),
                 codex_account_label: None,
+                codex: None,
                 client_ip,
                 credits_used: metering_usage,
                 cache_read_input_tokens: Some(report_cache_read),

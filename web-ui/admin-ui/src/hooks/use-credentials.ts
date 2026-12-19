@@ -782,7 +782,7 @@ export function useUsageByModel(from?: string, to?: string, filter?: UsageLogFil
   return useQuery({
     queryKey: ['usageByModel', from ?? null, to ?? null, apiKeyId, credentialId],
     queryFn: () => getUsageByModel(from, to, { apiKeyId, credentialId }),
-    placeholderData: keepPreviousData,
+    placeholderData: credentialId != null && credentialId < 0 ? undefined : keepPreviousData,
     refetchInterval: 60000,
   })
 }

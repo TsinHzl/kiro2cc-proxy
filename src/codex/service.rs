@@ -16,6 +16,7 @@ use super::account::{AccountState, AccountStore, CodexAccount, CodexStats, Codex
 use super::models::{AccountModels, Catalog, Manifest, read_manifest};
 use super::oauth::{self, TokenSet};
 use super::upstream;
+mod official;
 use crate::http_client::{ProxyConfig, build_client};
 use crate::model::config::TlsBackend;
 
@@ -44,7 +45,7 @@ pub enum SendError {
 
 /// 成功建立的上游响应与其所属账号
 pub struct Upstream {
-    pub account_id: u64,
+    pub usage: crate::model::usage::CodexRequest,
     pub account_label: String,
     pub response: reqwest::Response,
 }
@@ -124,11 +125,11 @@ impl CodexService {
             match self.send_via(&account, body, session_id).await {
                 Ok(response) => {
                     return Ok(Upstream {
-                        account_id: account.id,
-                        account_label: match account.email.trim() {
-                            "" => format!("Codex #{}", account.id),
-                            email => format!("Codex #{} · {email}", account.id),
+                        usage: crate::model::usage::CodexRequest {
+                            account: account.usage_identity(),
+                            retried: tried.len() > 1,
                         },
+                        account_label: account.usage_label(),
                         response,
                     });
                 }
@@ -687,7 +688,7 @@ mod tests {
             .send(&json!({}), "s", &[])
             .await
             .unwrap_or_else(|_| panic!("第二个账号应成功"));
-        assert_eq!(upstream.account_id, 2);
+        assert_eq!(upstream.usage.account.id, 2);
         assert_eq!(hits.load(Ordering::SeqCst), 2);
         let limited = svc.store.get(1).unwrap();
         assert_eq!(limited.status(), "rate_limited");
@@ -696,7 +697,7 @@ mod tests {
         assert!((590..=610).contains(&remaining.num_seconds()));
         // 冷却中的账号不再被调度：后续请求只命中 good
         let again = svc.send(&json!({}), "s", &[]).await.ok().unwrap();
-        assert_eq!(again.account_id, 2);
+        assert_eq!(again.usage.account.id, 2);
         assert_eq!(hits.load(Ordering::SeqCst), 3);
     }
 
@@ -704,14 +705,8 @@ mod tests {
     async fn server_errors_fail_over_but_client_errors_do_not() {
         let hits = Arc::new(AtomicUsize::new(0));
         let svc = service(fake_upstream(hits.clone()).await, &["boom", "good"]);
-        assert_eq!(
-            svc.send(&json!({}), "s", &[])
-                .await
-                .ok()
-                .unwrap()
-                .account_id,
-            2
-        );
+        let response = svc.send(&json!({}), "s", &[]).await.ok().unwrap();
+        assert_eq!(response.usage.account.id, 2);
         assert_eq!(svc.store.get(1).unwrap().stats.error_requests, 1);
 
         let hits = Arc::new(AtomicUsize::new(0));

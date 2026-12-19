@@ -170,6 +170,7 @@ async fn codex_usage_hides_account_from_key_holder() {
             ..Default::default()
         },
     );
+    state.usage_tracker.flush().await.unwrap();
     let ctx = UserContext {
         key_id: 7,
         key_name: "test".into(),

@@ -120,6 +120,7 @@ impl UsageTracker {
             api_key_id,
             credential_id,
             codex_account_label: None,
+            codex: None,
             model,
             input_tokens: 0,
             output_tokens: 0,

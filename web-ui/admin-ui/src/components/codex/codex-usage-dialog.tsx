@@ -1,0 +1,83 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { BarChart3, RefreshCw, Search } from 'lucide-react'
+import { getCodexStats } from '@/api/codex'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Segmented } from '@/components/toolbar'
+import { cstDateString } from '@/components/daily-shared'
+import { codexLabel, codexStatusVisual } from '@/lib/codex'
+import { jumpRangeForLogs, rangeSummaryText, usageRangeToDays, USAGE_RANGE_OPTIONS, type LogJumpRange, type UsageRangeKey } from '@/lib/account-usage'
+import type { CodexAccount } from '@/types/codex'
+import { LocalUsage } from './local-usage'
+import { OfficialUsage } from './official-usage'
+
+type Tab = 'overview' | 'detail' | 'quality' | 'official'
+interface Props {
+  account: CodexAccount
+  onClose: () => void
+  onViewLogs: (id: number, range: LogJumpRange) => void
+}
+
+export function CodexUsageDialog({ account, onClose, onViewLogs }: Props) {
+  const { t } = useTranslation()
+  const [tab, setTab] = useState<Tab>('overview')
+  const [range, setRange] = useState<UsageRangeKey>('30')
+  const days = usageRangeToDays(range)
+  const stats = useQuery({
+    queryKey: ['codexStats', account.id, account.createdAt, days],
+    queryFn: () => getCodexStats(account.id, days),
+    retry: false,
+  })
+  const visual = codexStatusVisual(account.status)
+  const jump = jumpRangeForLogs(range, stats.data ?? null, cstDateString(0), cstDateString)
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+      <DialogContent className="flex max-h-[90dvh] max-w-[940px] flex-col gap-0 overflow-hidden p-0 sm:p-0" aria-describedby={undefined}>
+        <DialogTitle className="truncate px-5 py-4 pr-12">{t('usageDetail.title', { name: codexLabel(account) })}</DialogTitle>
+        <div className="min-h-0 overflow-y-auto bg-surface-2 p-3 sm:p-5">
+          <div className="rounded-lg bg-surface shadow-panel">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <BarChart3 className="size-9 shrink-0 rounded-lg bg-surface-3 p-2" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="truncate font-semibold" title={codexLabel(account)}>{codexLabel(account)}</div>
+                  <p className="text-[11.5px] text-ink-3">{rangeSummaryText(range, days, t)}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className={`rounded-md px-2 py-1 text-[11px] ${visual.tagClass}`}>{t(visual.labelKey)}</span>
+                <Button variant="outline" size="sm" disabled={!jump} onClick={() => {
+                  if (jump) { onClose(); onViewLogs(account.id, jump) }
+                }}><Search aria-hidden="true" />{t('usageDetail.viewLogs')}</Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4">
+              <Segmented<Tab> groupLabel={t('usageDetail.tabGroupLabel')} value={tab} onChange={setTab} options={[
+                { key: 'overview', label: t('usageDetail.tabOverview') },
+                { key: 'detail', label: t('usageDetail.tabDetail') },
+                { key: 'quality', label: t('usageDetail.tabQuality') },
+                { key: 'official', label: t('codexStats.official') },
+              ]} />
+              <Segmented<UsageRangeKey> groupLabel={t('usageDetail.rangeLabel')} value={range} onChange={setRange}
+                options={USAGE_RANGE_OPTIONS.map(o => ({ key: o.key, label: t(o.labelKey) }))} />
+            </div>
+            <div className="space-y-3 px-4 pb-4">
+              {tab === 'official' ? <OfficialUsage account={account} days={days} /> : <>
+              <div className="flex items-center justify-between gap-2 text-[11.5px] text-ink-3">
+                {t('codexStats.local')}
+                <Button size="icon" variant="ghost" disabled={stats.isFetching} aria-label={t('common.refresh')} onClick={() => void stats.refetch()}>
+                  <RefreshCw className={stats.isFetching ? 'animate-spin' : ''} aria-hidden="true" />
+                </Button>
+              </div>
+              {stats.isPending ? t('common.loading') : stats.isError ? t('common.loadFailed') :
+                <LocalUsage stats={stats.data} tab={tab} days={days} />}
+              </>}
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

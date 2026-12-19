@@ -27,6 +27,7 @@ async fn codex_usage_keeps_final_account_after_failover_and_reload() {
             .await
             .unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 2);
+        let identity = svc.store.get(2).unwrap().usage_identity();
         assert!(svc.store.remove(2));
         tracker.flush().await.unwrap();
         drop(tracker);
@@ -44,6 +45,25 @@ async fn codex_usage_keeps_final_account_after_failover_and_reload() {
             );
         }
         assert_eq!(tracker.get_summary_for_credential(2).total_requests, 0);
+        let stats = tracker.codex_stats(identity, 30);
+        assert_eq!(stats.total.requests, 1);
+        assert_eq!(stats.retried, 1);
+        assert_eq!(stats.history.len(), 1);
+        assert_eq!(stats.models[0].model, "gpt-6.3-astra");
+        assert_eq!(stats.by_api_key[0].api_key_id, 7);
+        let mut recreated = identity;
+        recreated.created_at += chrono::Duration::seconds(1);
+        assert_eq!(tracker.codex_stats(recreated, 0).total.requests, 0);
+        let filter = crate::model::usage::UsageFilter {
+            codex: Some(identity),
+            ..Default::default()
+        };
+        assert_eq!(
+            tracker.get_daily_summaries_filtered(filter)[0].total_requests,
+            1
+        );
+        let page = tracker.get_records_paged_by_date_filtered(date, 1, 10, &labels, filter);
+        assert_eq!(page.total, 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

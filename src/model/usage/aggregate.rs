@@ -25,6 +25,8 @@ pub(crate) struct DailyKey {
     pub date: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex: Option<super::CodexIdentity>,
     pub model: String,
 }
 
@@ -60,6 +62,8 @@ pub(crate) struct DayTotals {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
+    #[serde(default)]
+    pub reasoning_tokens: u64,
     pub cost: f64,
     /// 真实 credits 优先，缺失按 `estimated_cost * k_ref` 回退
     pub credits: f64,
@@ -79,6 +83,11 @@ impl DayTotals {
     fn add_record(&mut self, r: &UsageRecord) -> QuotaTotals {
         let k_ref = get_k_ref(&r.model);
         self.requests += 1;
+        if r.codex.is_some() {
+            self.reasoning_tokens = self
+                .reasoning_tokens
+                .saturating_add(r.thinking_token_count.unwrap_or(0).max(0) as u64);
+        }
         self.input_tokens = self
             .input_tokens
             .saturating_add(r.input_tokens.max(0) as u64);
@@ -101,6 +110,7 @@ impl DayTotals {
 
     pub fn merge(&mut self, other: &DayTotals) {
         self.requests += other.requests;
+        self.reasoning_tokens = self.reasoning_tokens.saturating_add(other.reasoning_tokens);
         self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
         self.output_tokens = self.output_tokens.saturating_add(other.output_tokens);
         self.cache_read_tokens = self
@@ -192,6 +202,7 @@ impl DailyStore {
             api_key_id: r.api_key_id,
             date: cst_date_of(&r.created_at),
             credential_id: r.credential_id,
+            codex: r.codex.map(|c| c.account),
             model: r.model.clone(),
         };
         let delta = self.map.entry(key).or_default().add_record(r);
@@ -236,6 +247,7 @@ impl DailyStore {
             api_key_id,
             date: String::new(),
             credential_id: None,
+            codex: None,
             model: String::new(),
         };
         self.map

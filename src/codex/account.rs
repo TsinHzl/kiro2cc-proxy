@@ -107,6 +107,20 @@ pub struct CodexAccount {
 }
 
 impl CodexAccount {
+    pub(crate) fn usage_identity(&self) -> crate::model::usage::CodexIdentity {
+        crate::model::usage::CodexIdentity {
+            id: self.id,
+            created_at: self.created_at,
+        }
+    }
+
+    pub(super) fn usage_label(&self) -> String {
+        match self.email.trim() {
+            "" => format!("Codex #{}", self.id),
+            email => format!("Codex #{} · {email}", self.id),
+        }
+    }
+
     /// 仅有 access_token、无法续期的账号
     pub fn at_only(&self) -> bool {
         self.refresh_token.is_none()

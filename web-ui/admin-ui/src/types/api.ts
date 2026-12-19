@@ -387,6 +387,7 @@ export interface UsageRecordsResponse {
 // 使用日志过滤条件（按 API Key 与/或 账号过滤）
 export interface UsageLogFilter {
   apiKeyId?: number | null
+  /** 界面选择值：Kiro 为正，Codex 为负；仅在请求边界转换为各自的参数。 */
   credentialId?: number | null
 }
 

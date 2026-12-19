@@ -14,6 +14,8 @@ use super::aggregate::{
 };
 use super::outcome::{OUTCOME_CLIENT_ABORTED, OUTCOME_FAILED};
 
+mod codex;
+
 /// 区间天数上限（与 `get_range_summary_for_credential` 一致）
 const MAX_RANGE_DAYS: u32 = 366;
 

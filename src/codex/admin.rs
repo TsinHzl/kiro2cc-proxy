@@ -312,6 +312,33 @@ pub async fn test_account(
 }
 
 #[derive(Deserialize)]
+pub struct OfficialQuery {
+    days: u32,
+}
+
+/// 仅管理员主动查看时查询账号的工作区历史；不透传上游错误正文。
+pub async fn official_usage(
+    State(state): State<AdminState>,
+    Path(id): Path<u64>,
+    Query(query): Query<OfficialQuery>,
+) -> Response {
+    if !enabled() {
+        return failure(StatusCode::FORBIDDEN, "Codex 代理未开启");
+    }
+    if !matches!(query.days, 0 | 7 | 30 | 90) {
+        return failure(StatusCode::BAD_REQUEST, "不支持的时间范围");
+    }
+    let svc = match service(&state) {
+        Ok(svc) => svc,
+        Err(resp) => return *resp,
+    };
+    match svc.official_usage(id, query.days).await {
+        Ok(data) => Json(data).into_response(),
+        Err(status) => failure(status, "暂时无法读取此账号的官方统计"),
+    }
+}
+
+#[derive(Deserialize)]
 pub struct AccountModelsQuery {
     api_key_id: Option<u32>,
 }

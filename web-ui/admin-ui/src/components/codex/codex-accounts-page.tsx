@@ -17,6 +17,8 @@ import { ACTION_BTN, ACTION_BTN_PRIMARY } from '@/components/dashboard/panel-con
 import { CodexAccountRow } from '@/components/codex/codex-account-row'
 import { CodexAddAccountDialog } from '@/components/codex/codex-add-account-dialog'
 import { CodexTestDialog } from '@/components/codex/codex-test-dialog'
+import { CodexUsageDialog } from './codex-usage-dialog'
+import type { LogJumpRange } from '@/lib/account-usage'
 import {
   useCodexAccounts,
   useDeleteCodexAccount,
@@ -57,9 +59,11 @@ function usedPercent(account: CodexAccount): number | null {
 /** Codex 账号管理：开关开启后挂在「账号管理」页的 Codex 标签下 */
 export function CodexAccountsPage({
   onOpenDocs,
+  onViewLogs,
   crumbExtra,
 }: {
   onOpenDocs: () => void
+  onViewLogs: (id: number, range: LogJumpRange) => void
   /** 注入面包屑行右侧的附加控件（如 Kiro / Codex 切换 Tab） */
   crumbExtra?: ReactNode
 }) {
@@ -73,6 +77,8 @@ export function CodexAccountsPage({
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [addOpen, setAddOpen] = useState(false)
   const [testId, setTestId] = useState<number | null>(null)
+  const [usage, setUsage] = useState<CodexAccount | null>(null)
+  const current = usage && accounts.find(a => a.id === usage.id && a.createdAt === usage.createdAt)
   const [probe, setProbe] = useState<{ current: number; total: number } | null>(null)
   const setDisabled = useSetCodexDisabled()
   const remove = useDeleteCodexAccount()
@@ -392,6 +398,7 @@ export function CodexAccountsPage({
                         selected={selected.has(account.id)}
                         onToggleSelect={() => toggleSelect(account.id)}
                         onTest={setTestId}
+                        onUsage={setUsage}
                       />
                     ))
                   )}
@@ -439,6 +446,7 @@ export function CodexAccountsPage({
 
       <CodexAddAccountDialog open={addOpen} onOpenChange={setAddOpen} />
       <CodexTestDialog accountId={testId} onClose={() => setTestId(null)} />
+      {current && <CodexUsageDialog account={current} onClose={() => setUsage(null)} onViewLogs={onViewLogs} />}
     </>
   )
 }

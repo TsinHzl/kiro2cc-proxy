@@ -193,6 +193,14 @@ pub fn create_admin_router(state: AdminState) -> Router {
             post(crate::codex::admin::refresh_account),
         )
         .route(
+            "/codex/accounts/{id}/official-usage",
+            get(crate::codex::admin::official_usage),
+        )
+        .route(
+            "/codex/accounts/{id}/usage/stats",
+            get(super::api_keys::get_codex_usage_stats),
+        )
+        .route(
             "/codex/accounts/{id}/usage",
             post(crate::codex::admin::refresh_usage),
         )

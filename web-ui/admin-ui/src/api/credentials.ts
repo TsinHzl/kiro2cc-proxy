@@ -120,6 +120,11 @@ api.interceptors.response.use(
   }
 )
 
+function accountFilter(id: number | null | undefined) {
+  if (id == null) return {}
+  return { [id < 0 ? 'codex_account_id' : 'credential_id']: Math.abs(id) }
+}
+
 // 获取所有凭据状态
 export async function getCredentials(): Promise<CredentialsStatusResponse> {
   const { data } = await api.get<CredentialsStatusResponse>('/credentials')
@@ -447,7 +452,7 @@ export function downloadUsageRecordsCsv(
 ): Promise<void> {
   const params: Record<string, string> = { from, to }
   if (filter?.apiKeyId != null) params.api_key_id = String(filter.apiKeyId)
-  if (filter?.credentialId != null) params.credential_id = String(filter.credentialId)
+  for (const [key, id] of Object.entries(accountFilter(filter?.credentialId))) params[key] = String(id)
   return downloadFile('/api/admin/usage/records/download', params, `usage-logs-${from}_${to}.csv`)
 }
 
@@ -677,7 +682,7 @@ export async function getChangelog(): Promise<ReleaseNotesResponse> {
 export async function getDailyUsage(filter?: UsageLogFilter): Promise<DailySummary[]> {
   const params: Record<string, number> = {}
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
-  if (filter?.credentialId != null) params.credential_id = filter.credentialId
+  Object.assign(params, accountFilter(filter?.credentialId))
   const { data } = await api.get<DailySummary[]>('/usage/daily', {
     params: Object.keys(params).length > 0 ? params : undefined,
   })
@@ -692,7 +697,7 @@ export async function getDailyUsageRecords(
 ): Promise<UsageRecordsResponse> {
   const params: Record<string, number> = { page, page_size: pageSize }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
-  if (filter?.credentialId != null) params.credential_id = filter.credentialId
+  Object.assign(params, accountFilter(filter?.credentialId))
   const { data } = await api.get<UsageRecordsResponse>(
     `/usage/daily/${date}/records`,
     { params }
@@ -710,7 +715,7 @@ export async function getUsageRecordsByRange(
 ): Promise<UsageRecordsResponse> {
   const params: Record<string, string | number> = { from, to, page, page_size: pageSize }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
-  if (filter?.credentialId != null) params.credential_id = filter.credentialId
+  Object.assign(params, accountFilter(filter?.credentialId))
   const { data } = await api.get<UsageRecordsResponse>('/usage/records', {
     params,
   })
@@ -729,7 +734,7 @@ export async function getUsageByModel(
     params.to = to
   }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
-  if (filter?.credentialId != null) params.credential_id = filter.credentialId
+  Object.assign(params, accountFilter(filter?.credentialId))
   const { data } = await api.get<ModelUsage[]>('/usage/by-model', { params })
   return data
 }

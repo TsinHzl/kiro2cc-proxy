@@ -8,8 +8,20 @@ import type {
   CodexImportKind,
   CodexImportResult,
   CodexLoginSession,
+  CodexStats,
   CodexTestResult,
+  OfficialHistory,
 } from '@/types/codex'
+
+export async function getOfficialHistory(id: number, days: number) {
+  const { data } = await api.get<OfficialHistory>(`/codex/accounts/${id}/official-usage`, { params: { days } })
+  return data
+}
+
+export async function getCodexStats(id: number, days: number) {
+  const { data } = await api.get<CodexStats>(`/codex/accounts/${id}/usage/stats`, { params: { days } })
+  return data
+}
 
 export async function getCodexEnabled(): Promise<{ enabled: boolean }> {
   const { data } = await api.get<{ enabled: boolean }>('/config/codex-enabled')

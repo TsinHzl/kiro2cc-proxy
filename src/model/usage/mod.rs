@@ -28,6 +28,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use aggregate::{DailyStore, DayTotals};
 
+/// 账号编号在删除并重启后可能复用，创建时间用于区分不同实例。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexIdentity {
+    pub id: u64,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct CodexRequest {
+    pub account: CodexIdentity,
+    pub retried: bool,
+}
+
 /// 单条用量记录
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +54,8 @@ pub struct UsageRecord {
     /// 管理端展示的 Codex 账号快照，不参与 Kiro 凭据索引。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_account_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex: Option<CodexRequest>,
     /// 模型名称
     pub model: String,
     /// 输入 tokens
@@ -113,6 +129,7 @@ impl UsageRecord {
 pub struct RecordOptions {
     pub credential_id: Option<u64>,
     pub codex_account_label: Option<String>,
+    pub codex: Option<CodexRequest>,
     pub client_ip: Option<String>,
     pub credits_used: Option<f64>,
     pub cache_read_input_tokens: Option<i32>,
@@ -684,6 +701,7 @@ impl UsageTracker {
         let RecordOptions {
             credential_id,
             codex_account_label,
+            codex,
             client_ip,
             credits_used,
             cache_read_input_tokens,
@@ -702,6 +720,7 @@ impl UsageTracker {
             api_key_id,
             credential_id,
             codex_account_label,
+            codex,
             model,
             input_tokens,
             output_tokens,

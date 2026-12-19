@@ -30,6 +30,8 @@ import {
 import { Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
 import { formatCost } from '@/components/usage-log-table'
 import { useApiKeys, useCredentials } from '@/hooks/use-credentials'
+import { useCodexAccounts, useCodexEnabled } from '@/hooks/use-codex'
+import { codexLabel } from '@/lib/codex'
 import { accountLabel } from '@/lib/account-state'
 import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
 import type { DailySummary } from '@/types/api'
@@ -130,6 +132,11 @@ export function UsageFilterSelects({
   const { t } = useTranslation()
   const { data: apiKeys } = useApiKeys()
   const { data: credentialsData } = useCredentials()
+  const { data: config } = useCodexEnabled()
+  const { data: codex } = useCodexAccounts(config?.enabled === true)
+  const codexOptions = config?.enabled ? (codex?.accounts ?? []).map(a => ({
+    id: -a.id, label: `Codex · ${codexLabel(a)}`, serial: `#${a.id}`,
+  })) : []
 
   const sortedKeys = useMemo(
     () => [...(apiKeys ?? [])].sort((a, b) => a.id - b.id),
@@ -151,6 +158,8 @@ export function UsageFilterSelects({
   const selectedAccountLabel =
     credentialId === null
       ? t('dailyStats.filterAllAccounts')
+      : credentialId < 0
+        ? codexOptions.find(c => c.id === credentialId)?.label ?? `Codex #${-credentialId}`
       : selectedCredential
         ? accountLabel(selectedCredential)
         : `#${credentialId}`
@@ -182,7 +191,7 @@ export function UsageFilterSelects({
         allLabel={t('dailyStats.filterAllAccounts')}
         value={credentialId}
         selectedLabel={selectedAccountLabel}
-        options={accountOptions}
+        options={[...accountOptions, ...codexOptions]}
         onChange={onCredentialChange}
       />
     </>

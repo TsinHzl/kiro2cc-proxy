@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Activity, MoreHorizontal, Plug, Power, RefreshCw, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { ChatGptIcon } from '@/components/brand-icons'
+import { Button } from '@/components/ui/button'
 import { CELL, DataCheckbox, ICON_BTN, ROW_HOVER } from '@/components/table-kit'
 import { quotaTone } from '@/components/ui/progress'
 import {
@@ -68,10 +69,11 @@ export interface CodexAccountRowProps {
   selected: boolean
   onToggleSelect: () => void
   onTest: (id: number) => void
+  onUsage: (account: CodexAccount) => void
 }
 
 /** Codex 账号表格行：选择框 / 序号 / 账号 / 状态 / 套餐 / 今日 / 请求 / 额度 / 操作 */
-export function CodexAccountRow({ account, sequence, selected, onToggleSelect, onTest }: CodexAccountRowProps) {
+export function CodexAccountRow({ account, sequence, selected, onToggleSelect, onTest, onUsage }: CodexAccountRowProps) {
   const { t } = useTranslation()
   const nowMs = useNowTick()
   const numFmt = localeTag()
@@ -174,8 +176,11 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
         )}
       </td>
       <td className={CELL}>
-        <div
-          className="flex items-center gap-2.5 whitespace-nowrap font-mono text-[11.5px] tabular-nums"
+        <Button
+          variant="ghost"
+          className="gap-2.5 px-1 font-mono text-[11.5px] tabular-nums"
+          aria-label={t('usageDetail.title', { name: label })}
+          onClick={() => onUsage(account)}
           title={t('codex.todayTitle', {
             requests: account.todayRequests.toLocaleString(numFmt),
             tokens: account.todayTokens.toLocaleString(numFmt),
@@ -191,7 +196,7 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
             {formatCompactToken(account.todayTokens)}
             <span className="font-sans text-[10.5px] font-normal text-ink-3">tok</span>
           </span>
-        </div>
+        </Button>
       </td>
       <td className={`${CELL} text-right`}>
         <div className="flex items-center justify-end gap-[9px]">

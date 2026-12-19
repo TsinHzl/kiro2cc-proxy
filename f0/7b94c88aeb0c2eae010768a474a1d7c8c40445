@@ -1,0 +1,31 @@
+src/codex/usage.rs
+  8b12ad8f556385da 1-95,98-154
+src/codex/response.rs
+  8b12ad8f556385da 1-20,22-24,26-87,89-90,92-156,158-295,297-298,300-311,313-351,356-388,390-410,412-414,416-417,419-470,472-475,478-509,511,513-659,661-674,676-699,701-724,726-759,761-762,764-765,767,769-770,772,774,776-784,786-793,795-816
+src/codex/request.rs
+  8b12ad8f556385da 1-29,31,33-139,141,143-241,243,245-281,283-289,291-313,315,317-343,345,347-397,399,401-495,497-498,500-628,631-657,660-680
+src/codex/handler.rs
+  8b12ad8f556385da 1-29,31-96,98-126,128-141,143-204,206-208,210-219,221,223-224,226-261,263-361,363-364,366,368-373,375-553,555-594,596-599,601-733
+web-ui/admin-ui/src/components/codex-login-dialog.tsx
+  8b12ad8f556385da 1-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "f07b94c88aeb0c2eae010768a474a1d7c8c40445",
+  "prompts": {
+    "8b12ad8f556385da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc9a49b2-e83e-426b-a272-d3479c3e3a37",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 2369,
+      "total_deletions": 35,
+      "accepted_lines": 2478,
+      "overriden_lines": 64
+    }
+  }
+}

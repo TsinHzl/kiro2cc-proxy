@@ -112,15 +112,30 @@ export interface SegmentedProps<T extends string> {
   /** radiogroup 的 aria-label */
   groupLabel: string
   options: SegmentedOption<T>[]
+  /** 尺寸：default 用于工具栏/弹窗；sm 用于页头面包屑行等紧凑场景 */
+  size?: 'default' | 'sm'
 }
 
 /**
  * 分段筛选（设计稿 .seg）：互斥单选用 radiogroup 语义。
  * 未做 roving tabindex，各按钮均可 Tab 到达，键盘可达性不受影响。
  */
-export function Segmented<T extends string>({ value, onChange, groupLabel, options }: SegmentedProps<T>) {
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  groupLabel,
+  options,
+  size = 'default',
+}: SegmentedProps<T>) {
+  const compact = size === 'sm'
   return (
-    <div role="radiogroup" aria-label={groupLabel} className="flex shrink-0 max-md:max-w-full max-md:overflow-x-auto gap-0.5 rounded-[8px] bg-surface-3 bg-track-glass p-0.5">
+    <div
+      role="radiogroup"
+      aria-label={groupLabel}
+      className={`flex shrink-0 max-md:max-w-full max-md:overflow-x-auto gap-0.5 bg-surface-3 bg-track-glass p-0.5 ${
+        compact ? 'rounded-[6px]' : 'rounded-[8px]'
+      }`}
+    >
       {options.map((opt) => {
         const on = value === opt.key
         return (
@@ -130,14 +145,20 @@ export function Segmented<T extends string>({ value, onChange, groupLabel, optio
             role="radio"
             aria-checked={on}
             onClick={() => onChange(opt.key)}
-            className={`flex h-[27px] items-center gap-[5px] whitespace-nowrap rounded-[6px] px-2.5 text-[12px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+            className={`flex items-center whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+              compact ? 'h-[17px] gap-1 rounded-[5px] px-2 text-[11px]' : 'h-[27px] gap-[5px] rounded-[6px] px-2.5 text-[12px]'
+            } ${
               on ? 'bg-surface bg-control-glass font-semibold text-ink shadow-hair' : 'font-medium text-ink-2 hover:text-ink'
             }`}
           >
             {opt.pipClass && <span aria-hidden="true" className={`size-[5px] shrink-0 rounded-full ${opt.pipClass}`} />}
             {opt.label}
             {opt.count !== undefined && (
-              <span className={`font-mono text-[10.5px] tabular-nums ${on ? 'text-ink-2' : 'text-ink-3'}`}>
+              <span
+                className={`font-mono tabular-nums ${compact ? 'text-[10px]' : 'text-[10.5px]'} ${
+                  on ? 'text-ink-2' : 'text-ink-3'
+                }`}
+              >
                 {opt.count}
               </span>
             )}

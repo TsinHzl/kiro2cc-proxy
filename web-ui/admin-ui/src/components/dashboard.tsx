@@ -216,6 +216,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       value={provider}
       onChange={setProvider}
       groupLabel={t('codex.providerTabs')}
+      size="sm"
       options={[
         { key: 'kiro', label: 'Kiro', count: allCredentials.length },
         { key: 'codex', label: 'Codex' },

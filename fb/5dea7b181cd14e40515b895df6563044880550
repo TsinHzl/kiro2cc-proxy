@@ -1,0 +1,155 @@
+src/anthropic/middleware.rs
+  fcfcb2f986f88a9f 41,69-71,88-90,186,188-204,238-243,256,315-373
+src/anthropic/handlers/tests/error.rs
+  fcfcb2f986f88a9f 104,173
+src/codex/request.rs
+  fcfcb2f986f88a9f 1-170
+web-ui/admin-ui/src/api/credentials.ts
+  fcfcb2f986f88a9f 65-94
+src/model/usage/tests.rs
+  fcfcb2f986f88a9f 31-80,262,315,412,450,495,1026,2165,2592
+src/admin/codex/oauth/tests.rs
+  fcfcb2f986f88a9f 1-34
+openspec/specs/codex-upstream/spec.md
+  fcfcb2f986f88a9f 1-64
+web-ui/admin-ui/src/components/dashboard/dialogs.tsx
+  fcfcb2f986f88a9f 3-5,74-77,81,83-86
+src/admin/api_keys/usage_stats_tests.rs
+  fcfcb2f986f88a9f 56,159
+src/codex/response.rs
+  fcfcb2f986f88a9f 1-276
+web-ui/admin-ui/src/components/api-keys-panel.tsx
+  fcfcb2f986f88a9f 14,43-47,206,236-237,288-289,323,585-604,606-608,827,867
+web-ui/admin-ui/src/components/api-keys/create-key-dialog.tsx
+  fcfcb2f986f88a9f 19,43,76,248,261
+README.en.md
+  fcfcb2f986f88a9f 696,811-816
+config.example.json
+  fcfcb2f986f88a9f 7
+src/codex/relay.rs
+  fcfcb2f986f88a9f 1-103
+src/codex/agent.rs
+  fcfcb2f986f88a9f 1-180
+web-ui/admin-ui/src/hooks/use-codex.ts
+  fcfcb2f986f88a9f 1-24
+src/anthropic/router.rs
+  fcfcb2f986f88a9f 149-259
+src/anthropic/handlers/helpers.rs
+  fcfcb2f986f88a9f 311,323-332
+src/anthropic/handlers/tests/models.rs
+  fcfcb2f986f88a9f 129,141
+src/model/usage/export.rs
+  fcfcb2f986f88a9f 200,402
+.gitignore
+  fcfcb2f986f88a9f 5
+src/model/usage/outcome.rs
+  fcfcb2f986f88a9f 120,212-237
+web-ui/admin-ui/src/i18n/locales/en.json
+  fcfcb2f986f88a9f 145-195
+src/anthropic/handlers/post_messages_cc/mod.rs
+  fcfcb2f986f88a9f 37-61,118-131
+src/anthropic/handlers/post_messages.rs
+  fcfcb2f986f88a9f 98-111
+web-ui/admin-ui/src/components/codex-accounts.tsx
+  fcfcb2f986f88a9f 1-47
+src/admin/mod.rs
+  fcfcb2f986f88a9f 26,42
+src/codex/pricing.rs
+  fcfcb2f986f88a9f 1-71
+src/anthropic/handlers/models.rs
+  fcfcb2f986f88a9f 4,17-19,25,29-44,711,717
+web-ui/admin-ui/src/types/api.ts
+  fcfcb2f986f88a9f 210,220,231
+src/model/config.rs
+  fcfcb2f986f88a9f 203-205,388
+src/token.rs
+  fcfcb2f986f88a9f 303
+docs/使用指南.md
+  fcfcb2f986f88a9f 104,208-219
+src/model/usage/aggregate.rs
+  fcfcb2f986f88a9f 80-84
+src/anthropic/handlers/codex.rs
+  fcfcb2f986f88a9f 1-267
+src/admin/router.rs
+  fcfcb2f986f88a9f 59,128-130,263-380
+src/model/usage/pagination.rs
+  fcfcb2f986f88a9f 59,210
+src/admin/codex/remote.rs
+  fcfcb2f986f88a9f 1-205
+src/model/api_key.rs
+  fcfcb2f986f88a9f 110-116,128-151,175,235,507,526,551,558,565,567-568,587,661,716-753
+src/codex/mod.rs
+  fcfcb2f986f88a9f 1-213
+web-ui/admin-ui/src/components/docs-page.tsx
+  fcfcb2f986f88a9f 21,175,635-637
+src/model/usage/mod.rs
+  fcfcb2f986f88a9f 35-36,682-699,715-718,721
+src/admin/handlers.rs
+  fcfcb2f986f88a9f 404-447
+web-ui/admin-ui/src/components/dashboard/credential-list.tsx
+  fcfcb2f986f88a9f 12-13,126,145-146
+src/admin/api_keys.rs
+  fcfcb2f986f88a9f 20,48-75,87-91,100-103,135-139,150-153,977-1036,1130,1467
+web-ui/admin-ui/src/components/settings-panel.tsx
+  fcfcb2f986f88a9f 27,209-210,668-679
+web-ui/admin-ui/src/components/api-keys/key-form-shared.tsx
+  fcfcb2f986f88a9f 17-18,258,270,365,367,499-505,507,519,532,536-562
+src/codex/token.rs
+  fcfcb2f986f88a9f 1-185
+src/main.rs
+  fcfcb2f986f88a9f 9,362-365,420-430,485-487,509
+web-ui/admin-ui/src/components/codex-import.tsx
+  fcfcb2f986f88a9f 1-186
+web-ui/admin-ui/src/components/codex-dialog.tsx
+  fcfcb2f986f88a9f 1-131
+src/admin/codex/oauth.rs
+  fcfcb2f986f88a9f 1-206
+Cargo.toml
+  fcfcb2f986f88a9f 34-35
+src/admin/middleware.rs
+  fcfcb2f986f88a9f 62-64,93-95
+README.md
+  fcfcb2f986f88a9f 729,846-853
+src/anthropic/handlers/mod.rs
+  fcfcb2f986f88a9f 9
+src/codex/response/tests.rs
+  fcfcb2f986f88a9f 1-70
+src/admin/kiro_login/mod.rs
+  fcfcb2f986f88a9f 22
+src/codex/tests.rs
+  fcfcb2f986f88a9f 1-72
+src/admin/codex.rs
+  fcfcb2f986f88a9f 1-198
+src/admin/codex/import.rs
+  fcfcb2f986f88a9f 1-198
+web-ui/admin-ui/src/components/kiro-login-choice-dialog.tsx
+  fcfcb2f986f88a9f 18,27,49-55,66
+web-ui/admin-ui/src/i18n/locales/zh.json
+  fcfcb2f986f88a9f 145-195
+src/admin/types.rs
+  fcfcb2f986f88a9f 844,872-879
+web-ui/admin-ui/src/components/api-keys/edit-key-dialog.tsx
+  fcfcb2f986f88a9f 27,53,93,428,444
+src/model/usage/daily.rs
+  fcfcb2f986f88a9f 530
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "fb5dea7b181cd14e40515b895df6563044880550",
+  "prompts": {
+    "fcfcb2f986f88a9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d3ed41-db89-4986-bcb3-6b3786989d0e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 4019,
+      "overriden_lines": 0
+    }
+  }
+}

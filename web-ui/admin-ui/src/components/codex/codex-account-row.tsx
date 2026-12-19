@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useTranslation } from 'react-i18next'
-import { Activity, MoreHorizontal, Plug, Power, RefreshCw, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { Activity, BarChart3, MoreHorizontal, Plug, Power, RefreshCw, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { ChatGptIcon } from '@/components/brand-icons'
 import { Button } from '@/components/ui/button'
@@ -247,6 +247,15 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
           >
             <Power className="size-[13px]" strokeWidth={1.7} />
             {account.disabled ? t('credentials.stateActionEnable') : t('credentials.stateActionDisable')}
+          </button>
+          <button
+            type="button"
+            className={ICON_BTN}
+            title={t('credentials.viewUsage')}
+            aria-label={t('credentials.viewUsage')}
+            onClick={() => onUsage(account)}
+          >
+            <BarChart3 className="size-[15px]" strokeWidth={1.7} />
           </button>
           <span aria-hidden="true" className="mx-[3px] h-4 w-[0.5px] flex-none bg-hairline" />
           <button

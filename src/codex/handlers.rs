@@ -149,6 +149,7 @@ fn sse_response(body: Body) -> Response {
 
 struct Finished {
     account_id: u64,
+    account_label: String,
     model: String,
     effort: Option<String>,
     usage: TokenUsage,
@@ -175,6 +176,7 @@ fn finish(caller: &Caller, dialect: Dialect, done: Finished) {
             done.usage.input as i32,
             done.usage.output as i32,
             RecordOptions {
+                codex_account_label: Some(done.account_label),
                 client_ip: caller.client_ip.clone(),
                 cache_read_input_tokens: Some(done.usage.cached as i32),
                 effort: done.effort,
@@ -224,6 +226,7 @@ async fn execute<T: Translator>(
         Err(err) => return send_error(dialect, err),
     };
     let account_id = upstream.account_id;
+    let account_label = upstream.account_label;
 
     if stream {
         let body = stream_response(
@@ -236,6 +239,7 @@ async fn execute<T: Translator>(
                     dialect,
                     Finished {
                         account_id,
+                        account_label,
                         model,
                         effort,
                         usage: outcome.usage,
@@ -259,6 +263,7 @@ async fn execute<T: Translator>(
                 dialect,
                 Finished {
                     account_id,
+                    account_label,
                     model,
                     effort,
                     usage,
@@ -276,6 +281,7 @@ async fn execute<T: Translator>(
                 dialect,
                 Finished {
                     account_id,
+                    account_label,
                     model,
                     effort,
                     usage: TokenUsage::default(),

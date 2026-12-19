@@ -311,6 +311,22 @@ pub async fn test_account(
     }
 }
 
+/// GET /api/admin/codex/account-models
+pub async fn account_models(State(state): State<AdminState>) -> Response {
+    if !enabled() {
+        return failure(StatusCode::FORBIDDEN, "Codex 代理未开启");
+    }
+    let svc = match service(&state) {
+        Ok(svc) => svc,
+        Err(resp) => return *resp,
+    };
+    let result = svc.account_models().await;
+    if result.succeeded == 0 && result.failed > 0 {
+        return failure(StatusCode::BAD_GATEWAY, "所有 Codex 账号的模型查询均失败");
+    }
+    Json(result).into_response()
+}
+
 /// GET /api/admin/codex/models
 pub async fn list_models() -> Json<Vec<&'static str>> {
     Json(models::MODELS.to_vec())

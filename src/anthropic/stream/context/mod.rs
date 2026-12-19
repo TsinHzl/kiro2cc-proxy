@@ -1248,6 +1248,7 @@ impl StreamContext {
                 billed_output_tokens,
                 crate::model::usage::RecordOptions {
                     credential_id: self.credential_id,
+                    codex_account_label: None,
                     client_ip: self.client_ip.clone(),
                     credits_used: self.metering_usage,
                     cache_read_input_tokens: tracked_cache_read,

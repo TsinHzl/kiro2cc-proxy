@@ -12,6 +12,7 @@ use super::account::{CodexAccount, CodexUsage};
 
 pub const RESPONSES_URL: &str = "https://chatgpt.com/backend-api/codex/responses";
 pub const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
+pub const MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
 const CLIENT_VERSION: &str = "0.177.3";
 const ORIGINATOR: &str = "codex-tui";
 const USER_AGENT: &str =
@@ -37,6 +38,19 @@ pub fn with_codex_headers(
     } else {
         request.header("Chatgpt-Account-Id", &account.chatgpt_account_id)
     }
+}
+
+pub(super) async fn get_models(
+    client: &reqwest::Client,
+    url: &str,
+    account: &CodexAccount,
+) -> reqwest::Result<reqwest::Response> {
+    let request = client.get(format!("{url}?client_version={CLIENT_VERSION}"));
+    with_codex_headers(request, account)
+        .header("Accept", "application/json")
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
 }
 
 /// 对话请求专用头：事件流 + 会话标识

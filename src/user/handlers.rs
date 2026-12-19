@@ -139,9 +139,58 @@ pub async fn get_usage_records(
     };
     // 失败原因可能含上游/账号侧细节，与账号标签一样不向 Key 持有者暴露（只保留 outcome）
     for record in &mut page_data.records {
+        record.credential_label = None;
         record.error_message = None;
     }
     Json(page_data).into_response()
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn codex_usage_hides_account_from_key_holder() {
+    use crate::model::api_key::ApiKeyManager;
+    use crate::model::geo::GeoStore;
+    use crate::model::usage::{RecordOptions, UsageTracker};
+    use std::sync::Arc;
+
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&dir).unwrap();
+    let state = UserState {
+        api_key_manager: Arc::new(ApiKeyManager::load(dir.join("keys.json")).unwrap()),
+        usage_tracker: Arc::new(UsageTracker::load(dir.join("usage.json")).unwrap()),
+        geo_resolver: Arc::new(GeoStore::load(&dir).await),
+    };
+    state.usage_tracker.record(
+        7,
+        "gpt-5.5".into(),
+        1,
+        1,
+        RecordOptions {
+            codex_account_label: Some("Codex #2 · private@example.org".into()),
+            ..Default::default()
+        },
+    );
+    let ctx = UserContext {
+        key_id: 7,
+        key_name: "test".into(),
+        spending_limit: None,
+        limit_unit: "usd".into(),
+    };
+    let response = get_usage_records(
+        State(state),
+        Extension(ctx),
+        axum::extract::Query(HashMap::new()),
+    )
+    .await
+    .into_response();
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(page["records"][0]["model"], "gpt-5.5");
+    assert!(page["records"][0].get("credentialLabel").is_none());
+    assert!(!page.to_string().contains("private@example.org"));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// GET /api/user/usage/records/download

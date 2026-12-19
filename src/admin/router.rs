@@ -202,6 +202,10 @@ pub fn create_admin_router(state: AdminState) -> Router {
         )
         .route("/codex/models", get(crate::codex::admin::list_models))
         .route(
+            "/codex/account-models",
+            get(crate::codex::admin::account_models),
+        )
+        .route(
             "/codex/oauth/auth-url",
             post(crate::codex::admin::start_login),
         )

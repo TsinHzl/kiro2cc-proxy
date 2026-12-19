@@ -35,6 +35,23 @@ const fn p(input: f64, cache_read: f64, output: f64) -> ModelPricing {
     }
 }
 
+/// Codex 标准档参考价（codex2api/pricing.json），仅用于管理端展示。
+pub(crate) fn codex_model_pricing(id: &str) -> Option<ModelPricing> {
+    match id {
+        "gpt-6.3-astra" | "gpt-6.2-astra" => Some(p(8.0, 0.4, 40.0)),
+        "gpt-6.2-sol" => Some(p(2.0, 0.1, 10.0)),
+        "gpt-6-astra" => Some(p(10.0, 1.0, 50.0)),
+        "gpt-6-sol" => Some(p(2.0, 0.2, 10.0)),
+        "gpt-6-luna" => Some(p(0.1, 0.01, 0.5)),
+        "gpt-5.6-sol" | "gpt-5.5" => Some(p(5.0, 0.5, 30.0)),
+        "gpt-5.6-terra" => Some(p(2.0, 0.2, 12.0)),
+        "gpt-5.6-luna" => Some(p(0.2, 0.02, 1.2)),
+        "gpt-5.3-codex-spark" => Some(p(1.25, 0.125, 10.0)),
+        "codex-auto-review" => Some(p(2.5, 0.25, 15.0)),
+        _ => None,
+    }
+}
+
 /// 返回模型公开定价；`auto` 是本代理的智能路由伪模型，没有对应的上游模型，返回 `None`。
 /// 未收录的模型同样返回 `None`（页面显示「—」），不填充兜底价。
 pub fn model_pricing(model_id: &str) -> Option<ModelPricing> {
@@ -185,6 +202,14 @@ mod tests {
     fn price(id: &str) -> (f64, f64, f64) {
         let p = model_pricing(id).unwrap_or_else(|| panic!("{id} 应有定价"));
         (p.input, p.cache_read, p.output)
+    }
+
+    #[test]
+    fn codex_prices_do_not_change_kiro_or_guess_reserve() {
+        let sol = codex_model_pricing("gpt-5.6-sol").unwrap();
+        assert_eq!((sol.input, sol.cache_read, sol.output), (5.0, 0.5, 30.0));
+        assert_eq!(price("gpt-5.6-sol"), (4.0, 0.4, 20.0));
+        assert!(codex_model_pricing("gpt-reserve").is_none());
     }
 
     #[test]

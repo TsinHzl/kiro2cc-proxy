@@ -189,6 +189,7 @@ fn test_usage_record_duration_serde_compat() {
     let record = crate::model::usage::UsageRecord {
         api_key_id: 1,
         credential_id: None,
+        codex_account_label: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -241,6 +242,7 @@ fn test_usage_record_thinking_token_serde_compat() {
     let record = crate::model::usage::UsageRecord {
         api_key_id: 1,
         credential_id: None,
+        codex_account_label: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -337,6 +339,7 @@ fn inject_record_at_with_protocol(
     let record = crate::model::usage::UsageRecord {
         api_key_id: 1,
         credential_id: None,
+        codex_account_label: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -374,6 +377,7 @@ fn inject_key_record_at(
     let record = crate::model::usage::UsageRecord {
         api_key_id,
         credential_id,
+        codex_account_label: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -418,6 +422,7 @@ fn inject_credential_record_at(
     let record = crate::model::usage::UsageRecord {
         api_key_id: 1,
         credential_id: Some(credential_id),
+        codex_account_label: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -948,6 +953,7 @@ async fn test_daily_aggregate_backfilled_from_records_when_file_missing() {
         .map(|(t, c)| crate::model::usage::UsageRecord {
             api_key_id: 1,
             credential_id: Some(5),
+            codex_account_label: None,
             model: "claude-opus-4.6".to_string(),
             input_tokens: 100,
             output_tokens: 10,
@@ -2086,6 +2092,7 @@ fn inject_model_record_at(
     let record = crate::model::usage::UsageRecord {
         api_key_id: 1,
         credential_id: Some(credential_id),
+        codex_account_label: None,
         model: model.to_string(),
         input_tokens: 100,
         output_tokens: 10,
@@ -2512,6 +2519,7 @@ fn push_full_record(
     let record = crate::model::usage::UsageRecord {
         api_key_id,
         credential_id,
+        codex_account_label: None,
         model: model.to_string(),
         input_tokens,
         output_tokens,

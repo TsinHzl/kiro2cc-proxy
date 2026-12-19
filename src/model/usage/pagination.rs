@@ -62,7 +62,7 @@ impl UsageTracker {
                     cache_creation_input_tokens: r.cache_creation_input_tokens,
                     created_at: r.created_at,
                     credential_id: r.credential_id,
-                    credential_label,
+                    credential_label: r.codex_account_label.or(credential_label),
                     client_ip: r.client_ip,
                     effort: r.effort,
                     first_token_ms: r.first_token_ms,

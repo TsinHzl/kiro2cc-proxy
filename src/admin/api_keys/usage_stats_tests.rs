@@ -34,6 +34,7 @@ async fn test_credential_usage_stats_days_validation_and_503() {
     let rec = crate::model::usage::UsageRecord {
         api_key_id: 1,
         credential_id: Some(7),
+        codex_account_label: None,
         model: "claude-opus-4.6".to_string(),
         input_tokens: 100,
         output_tokens: 20,
@@ -136,6 +137,7 @@ async fn test_credential_usage_stats_fills_api_key_name_and_masking() {
         let rec = UsageRecord {
             api_key_id,
             credential_id: Some(7),
+            codex_account_label: None,
             model: "claude-opus-4.6".to_string(),
             input_tokens: 100,
             output_tokens: 20,

@@ -7,11 +7,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
+use futures::{StreamExt, stream};
 use parking_lot::Mutex;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use super::account::{AccountState, AccountStore, CodexAccount, CodexStats, CodexUsage};
+use super::models::{AccountModels, Catalog, Manifest, read_manifest};
 use super::oauth::{self, TokenSet};
 use super::upstream;
 use crate::http_client::{ProxyConfig, build_client};
@@ -43,6 +45,7 @@ pub enum SendError {
 /// 成功建立的上游响应与其所属账号
 pub struct Upstream {
     pub account_id: u64,
+    pub account_label: String,
     pub response: reqwest::Response,
 }
 
@@ -64,6 +67,7 @@ pub struct CodexService {
     http: reqwest::Client,
     responses_url: String,
     usage_url: String,
+    models_url: String,
     refresh_lock: tokio::sync::Mutex<()>,
     logins: Mutex<HashMap<String, PendingLogin>>,
 }
@@ -83,6 +87,7 @@ impl CodexService {
             http: build_client(proxy, UPSTREAM_TIMEOUT_SECS, tls)?,
             responses_url: upstream::RESPONSES_URL.to_string(),
             usage_url: upstream::USAGE_URL.to_string(),
+            models_url: upstream::MODELS_URL.to_string(),
             refresh_lock: tokio::sync::Mutex::new(()),
             logins: Mutex::new(HashMap::new()),
         })
@@ -120,6 +125,10 @@ impl CodexService {
                 Ok(response) => {
                     return Ok(Upstream {
                         account_id: account.id,
+                        account_label: match account.email.trim() {
+                            "" => format!("Codex #{}", account.id),
+                            email => format!("Codex #{} · {email}", account.id),
+                        },
                         response,
                     });
                 }
@@ -274,6 +283,56 @@ impl CodexService {
     }
 
     // ===== 额度探测与测试连接 =====
+
+    async fn manifest_for(&self, mut account: CodexAccount) -> anyhow::Result<Manifest> {
+        let mut response = upstream::get_models(&self.http, &self.models_url, &account).await?;
+        if response.status() == StatusCode::UNAUTHORIZED && !account.at_only() {
+            account = self
+                .refresh_account(account.id, true)
+                .await
+                .map_err(|_| anyhow::anyhow!("模型查询令牌刷新失败"))?;
+            response = upstream::get_models(&self.http, &self.models_url, &account).await?;
+        }
+        read_manifest(response).await
+    }
+
+    pub(super) async fn account_models(&self) -> AccountModels {
+        const CONCURRENCY: usize = 4;
+        let accounts: Vec<_> = self
+            .store
+            .list()
+            .into_iter()
+            .filter(|a| !a.disabled)
+            .collect();
+        let total = accounts.len();
+        let mut queries = stream::iter(accounts)
+            .map(|account| async move {
+                let id = account.id;
+                (id, self.manifest_for(account).await)
+            })
+            .buffer_unordered(CONCURRENCY);
+        let mut catalog = Catalog::default();
+        let mut succeeded = 0;
+        let deadline = tokio::time::sleep(Duration::from_secs(30));
+        tokio::pin!(deadline);
+        loop {
+            tokio::select! {
+                _ = &mut deadline => {
+                    tracing::warn!("Codex 模型清单查询超时");
+                    break;
+                }
+                next = queries.next() => match next {
+                    Some((_, Ok(models))) => {
+                        catalog.merge(models);
+                        succeeded += 1;
+                    }
+                    Some((id, Err(e))) => tracing::warn!(id, "Codex 模型清单查询失败: {e}"),
+                    None => break,
+                }
+            }
+        }
+        AccountModels::from_catalog(catalog, succeeded, total - succeeded)
+    }
 
     /// 调 wham/usage 刷新账号的 5h / 7d 额度快照（不消耗额度）
     pub async fn refresh_usage(&self, id: u64) -> Result<CodexAccount, String> {
@@ -530,6 +589,7 @@ fn new_account(
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod usage;
     use axum::http::HeaderMap;
     use axum::response::IntoResponse;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -537,6 +597,23 @@ mod tests {
     /// 假上游：access_token 为 `bad` 的请求返回 429，`boom` 返回 500，`bad-request` 返回 400，其余返回事件流
     async fn fake_upstream(hits: Arc<AtomicUsize>) -> String {
         let app = axum::Router::new()
+            .route(
+                "/models",
+                axum::routing::get(|uri: axum::http::Uri, headers: HeaderMap| async move {
+                    let version = headers["version"].to_str().unwrap();
+                    assert_eq!(uri.query().unwrap(), format!("client_version={version}"));
+                    assert_eq!(headers["accept"], "application/json");
+                    assert!(headers.contains_key("chatgpt-account-id"));
+                    let body = match headers["authorization"].to_str().unwrap() {
+                        "Bearer one" => json!({"models":[{"slug":"gpt-5.5"},{"slug":"unknown"}]}),
+                        "Bearer two" => json!({"models":[{"slug":" GPT-5.5 "},{"slug":"gpt-6.3-astra"}]}),
+                        "Bearer empty" => json!({"models":[]}),
+                        "Bearer invalid" => json!({"models":null}),
+                        _ => return StatusCode::UNAUTHORIZED.into_response(),
+                    };
+                    axum::Json(body).into_response()
+                }),
+            )
             .route(
                 "/usage",
                 axum::routing::get(|headers: HeaderMap| async move {
@@ -587,6 +664,7 @@ mod tests {
             CodexService::build(dir.join("codex_accounts.json"), None, TlsBackend::Rustls).unwrap();
         svc.responses_url = format!("{base}/responses");
         svc.usage_url = format!("{base}/usage");
+        svc.models_url = format!("{base}/models");
         for (i, token) in tokens.iter().enumerate() {
             let identity = oauth::Identity {
                 email: format!("{i}@x.com"),
@@ -664,6 +742,38 @@ mod tests {
             Err(SendError::NoAccount)
         ));
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn account_models_union_only_enabled_and_routable_models() {
+        let base = fake_upstream(Arc::new(AtomicUsize::new(0))).await;
+        let svc = service(base, &["one", "two", "bad", "invalid"]);
+        let result = svc.account_models().await;
+        assert_eq!((result.succeeded, result.failed), (2, 2));
+        let ids: Vec<_> = result.data.iter().map(|m| m.model.id.as_str()).collect();
+        assert_eq!(ids, ["gpt-6.3-astra", "gpt-5.5"]);
+        svc.store.update(2, |a| a.disabled = true);
+        let result = svc.account_models().await;
+        assert_eq!((result.succeeded, result.failed), (1, 2));
+        assert_eq!(result.data.len(), 1);
+        assert_eq!(result.data[0].model.id, "gpt-5.5");
+    }
+
+    #[tokio::test]
+    async fn account_models_distinguishes_empty_failure_and_no_accounts() {
+        let base = fake_upstream(Arc::new(AtomicUsize::new(0))).await;
+        let svc = service(base, &["empty", "bad"]);
+        let result = svc.account_models().await;
+        assert_eq!((result.succeeded, result.failed), (1, 1));
+        assert!(result.data.is_empty());
+        svc.store.update(1, |a| a.disabled = true);
+        let result = svc.account_models().await;
+        assert_eq!((result.succeeded, result.failed), (0, 1));
+        assert!(result.data.is_empty());
+        svc.store.update(2, |a| a.disabled = true);
+        let result = svc.account_models().await;
+        assert_eq!((result.succeeded, result.failed), (0, 0));
+        assert!(result.data.is_empty());
     }
 
     #[tokio::test]

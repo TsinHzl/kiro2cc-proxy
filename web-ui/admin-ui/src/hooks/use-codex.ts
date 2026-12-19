@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   deleteCodexAccount,
   finishCodexLogin,
+  getCodexAccountModels,
   getCodexAccounts,
   getCodexEnabled,
   importCodexAccounts,
@@ -17,6 +18,16 @@ import {
 import type { CodexImportKind } from '@/types/codex'
 
 const ACCOUNTS_KEY = ['codexAccounts']
+
+export function useCodexAccountModels(enabled: boolean) {
+  return useQuery({
+    queryKey: ['codexAccountModels'],
+    queryFn: getCodexAccountModels,
+    enabled,
+    staleTime: 0,
+    retry: false,
+  })
+}
 
 export function useCodexEnabled() {
   return useQuery({ queryKey: ['codexEnabled'], queryFn: getCodexEnabled })

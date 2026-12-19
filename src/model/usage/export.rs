@@ -380,6 +380,7 @@ mod tests {
         UsageRecord {
             api_key_id,
             credential_id,
+            codex_account_label: None,
             model: "claude-opus-4.6".to_string(),
             input_tokens: 100,
             output_tokens: 10,

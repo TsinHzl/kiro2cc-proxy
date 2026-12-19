@@ -41,5 +41,6 @@ mod zip;
 pub(crate) use handlers::persist_config_field;
 pub use handlers::remove_legacy_max_rpm_key;
 pub use middleware::AdminState;
+pub(crate) use model_pricing::codex_model_pricing;
 pub use router::create_admin_router;
 pub use service::AdminService;

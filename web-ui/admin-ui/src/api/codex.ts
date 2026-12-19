@@ -3,6 +3,7 @@ import { api } from '@/api/credentials'
 import type { SuccessResponse } from '@/types/api'
 import type {
   CodexAccount,
+  CodexAccountModels,
   CodexAccountsResponse,
   CodexImportKind,
   CodexImportResult,
@@ -17,6 +18,11 @@ export async function getCodexEnabled(): Promise<{ enabled: boolean }> {
 
 export async function setCodexEnabled(enabled: boolean): Promise<SuccessResponse> {
   const { data } = await api.put<SuccessResponse>('/config/codex-enabled', { enabled })
+  return data
+}
+
+export async function getCodexAccountModels(): Promise<CodexAccountModels> {
+  const { data } = await api.get<CodexAccountModels>('/codex/account-models')
   return data
 }
 

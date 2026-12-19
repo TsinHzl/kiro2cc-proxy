@@ -1,6 +1,14 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 // Codex 账号管理接口类型（对应 /api/admin/codex/*）
 
+import type { ModelItem } from '@/types/api'
+
+export interface CodexAccountModels {
+  data: ModelItem[]
+  succeeded: number
+  failed: number
+}
+
 export type CodexStatus = 'active' | 'rate_limited' | 'unauthorized' | 'error' | 'disabled'
 
 export interface CodexUsage {

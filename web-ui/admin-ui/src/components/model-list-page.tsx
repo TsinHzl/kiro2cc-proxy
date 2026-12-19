@@ -6,12 +6,13 @@ import { Boxes, CheckCircle2, Copy, ExternalLink, Gauge, Layers, Loader2, Rotate
 import { Button } from '@/components/ui/button'
 import { FootSep, Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
 import { PageHead } from '@/components/page-head'
-import { SearchBox, UpdatedAgo } from '@/components/toolbar'
+import { SearchBox, Segmented, UpdatedAgo } from '@/components/toolbar'
 import { CELL, PANEL, PANEL_FOOT, ROW_HOVER, TH_BASE, TableScroll } from '@/components/table-kit'
 import { TAG_BASE } from '@/components/api-key-row'
 import { useModels } from '@/hooks/use-credentials'
+import { useCodexAccountModels, useCodexEnabled } from '@/hooks/use-codex'
 import { copyToClipboard } from '@/lib/clipboard'
-import { KIRO_MODELS_DOC_URL } from '@/lib/constants'
+import { CODEX_MODELS_DOC_URL, KIRO_MODELS_DOC_URL } from '@/lib/constants'
 import { extractErrorMessage } from '@/lib/utils'
 import { localeTag } from '@/lib/locale'
 import type { ModelItem, ModelPricing } from '@/types/api'
@@ -95,6 +96,7 @@ const RATE_STATUS: Readonly<Record<RateStatus, { cls: string; pip: string; label
 /** 指标卡脚注最多列出的家族数 */
 const FAMILY_PREVIEW = 3
 const COLUMN_WIDTHS: (number | undefined)[] = [44, undefined, 118, 124, 96, 158, 140, 108]
+const CODEX_COLUMN_WIDTHS = COLUMN_WIDTHS.filter((_, index) => index !== 5)
 
 /**
  * 单模型定价文案：`$5 / $0.5 / $25`，单位美元/百万 tokens。
@@ -152,10 +154,20 @@ function InputTypesCell({ inputTypes }: { inputTypes?: string[] | null }) {
 
 export function ModelListPage() {
   const { t } = useTranslation()
-  const { data, isLoading, refetch, dataUpdatedAt } = useModels()
+  const { data: config } = useCodexEnabled()
+  const [provider, setProvider] = useState<'kiro' | 'codex'>('kiro')
+  const codex = config?.enabled === true && provider === 'codex'
+  const kiroList = useModels(!codex)
+  const codexList = useCodexAccountModels(codex)
+  const { data, isLoading, isFetching, refetch, dataUpdatedAt } = codex ? codexList : kiroList
   const [query, setQuery] = useState('')
 
-  const models = data?.data ?? []
+  const failed = codexList.data?.failed ?? 0
+  const succeeded = codexList.data?.succeeded ?? 0
+  const loadFailed = codex && codexList.isError
+  const models = loadFailed ? [] : data?.data ?? []
+  const columns = codex ? CODEX_COLUMN_WIDTHS : COLUMN_WIDTHS
+  const copyId = (id: string) => codex ? id : toCopyModelId(id)
   // auto 为本代理的智能路由伪模型（owned_by=kiro），非上游真实模型，一律不计入统计
   const realModels = models.filter((m) => m.id !== AUTO_MODEL_ID)
   const allRange = rateRange(realModels)
@@ -191,7 +203,7 @@ export function ModelListPage() {
 
   const handleCopyId = async (id: string) => {
     try {
-      await copyToClipboard(toCopyModelId(id))
+      await copyToClipboard(copyId(id))
       toast.success(t('models.toastCopiedId'))
     } catch (error) {
       toast.error(extractErrorMessage(error))
@@ -200,7 +212,7 @@ export function ModelListPage() {
 
   const handleCopyAll = async () => {
     try {
-      await copyToClipboard(models.map((m) => toCopyModelId(m.id)).join('\n'))
+      await copyToClipboard(models.map((m) => copyId(m.id)).join('\n'))
       toast.success(t('models.toastCopiedIds', { n: models.length }))
     } catch (error) {
       toast.error(extractErrorMessage(error))
@@ -212,9 +224,15 @@ export function ModelListPage() {
       <PageHead
         crumb={[t('dashboard.navMain'), t('models.pageTitle')]}
         title={t('models.pageTitle')}
-        note={t('models.headNote')}
+        note={t(codex ? 'models.codexNote' : 'models.headNote')}
         actions={
-          models.length > 0 && (
+          codex ? (
+            !loadFailed && failed > 0 && (
+              <span role="status" className={`${TAG_BASE} border-transparent bg-warn-soft text-warn`}>
+                {t('models.partial', { n: failed })}
+              </span>
+            )
+          ) : models.length > 0 && (
             /* 清单来源徽章：倍率全缺失即代表后端已回退本地静态表 */
             <span
               className={`${TAG_BASE} ${
@@ -231,12 +249,12 @@ export function ModelListPage() {
         }
       />
 
-      <MetricsBar>
+      <MetricsBar cols={codex ? 3 : 4}>
         <Metric label={t('models.metricTotalLabel')} icon={<Boxes />}>
           <MetricValue value={String(realModels.length)} unit={t('models.unitModels')} />
           <MetricFoot className="truncate">
             <span>{t('models.metricProviders', { n: providerCount })}</span>
-            {outputs.length > 0 && (
+            {!codex && outputs.length > 0 && (
               <>
                 <FootSep />
                 <span>
@@ -273,6 +291,12 @@ export function ModelListPage() {
           </MetricFoot>
         </Metric>
 
+        {codex ? (
+          <Metric label={t('models.accountsQueried')} icon={<CheckCircle2 />}>
+            <MetricValue value={isLoading || loadFailed ? '—' : `${succeeded} / ${succeeded + failed}`} />
+            <MetricFoot>{t('models.queryRatio')}</MetricFoot>
+          </Metric>
+        ) : <>
         <Metric label={t('models.metricRateCoverageLabel')} icon={<CheckCircle2 />}>
           <MetricValue
             value={String(syncedCount)}
@@ -310,6 +334,7 @@ export function ModelListPage() {
             )}
           </MetricFoot>
         </Metric>
+        </>}
       </MetricsBar>
 
       {/* 操作条（设计稿 .actionbar）：「调整倍率」「映射规则」依赖未实现的后端写接口，不渲染 */}
@@ -320,8 +345,8 @@ export function ModelListPage() {
           placeholder={t('models.searchPlaceholder')}
           clearLabel={t('models.searchClear')}
         />
-        <Button variant="outline" onClick={handleRefresh} disabled={isLoading}>
-          <RotateCw className={isLoading ? 'animate-spin' : ''} aria-hidden="true" />
+        <Button variant="outline" onClick={handleRefresh} disabled={isFetching}>
+          <RotateCw className={isFetching ? 'animate-spin' : ''} aria-hidden="true" />
           {t('models.refreshList')}
         </Button>
         <Button variant="outline" onClick={handleCopyAll} disabled={models.length === 0}>
@@ -329,19 +354,34 @@ export function ModelListPage() {
           {t('models.copyAllIds')}
         </Button>
         <Button variant="outline" asChild>
-          <a href={KIRO_MODELS_DOC_URL} target="_blank" rel="noopener noreferrer">
+          <a href={codex ? CODEX_MODELS_DOC_URL : KIRO_MODELS_DOC_URL} target="_blank" rel="noopener noreferrer">
             <ExternalLink aria-hidden="true" />
             {t('models.officialDocs')}
           </a>
         </Button>
-        <UpdatedAgo dataUpdatedAt={dataUpdatedAt} />
+        {config?.enabled && (
+          <Segmented<'kiro' | 'codex'>
+            value={provider}
+            onChange={(next) => {
+              if (next === provider) return
+              setProvider(next)
+              setQuery('')
+            }}
+            groupLabel={t('models.providerTabs')}
+            options={[
+              { key: 'kiro', label: 'Kiro' },
+              { key: 'codex', label: 'Codex' },
+            ]}
+          />
+        )}
+        {!loadFailed && <UpdatedAgo dataUpdatedAt={dataUpdatedAt} />}
       </div>
 
       <section className={`flex min-h-0 flex-1 flex-col ${PANEL}`}>
         <TableScroll className="min-h-0 flex-1 overflow-auto">
           <table className="w-full border-separate border-spacing-0 text-[12.5px]">
             <colgroup>
-              {COLUMN_WIDTHS.map((w, i) => (
+              {columns.map((w, i) => (
                 <col key={i} style={w ? { width: w } : undefined} />
               ))}
             </colgroup>
@@ -352,7 +392,7 @@ export function ModelListPage() {
                 <th className={TH_BASE}>{t('models.colProvider')}</th>
                 <th className={TH_BASE}>{t('models.colInputTypes')}</th>
                 <th className={`${TH_BASE} text-right`}>{t('models.colMaxTokens')}</th>
-                <th className={TH_BASE}>{t('models.colRateMultiplier')}</th>
+                {!codex && <th className={TH_BASE}>{t('models.colRateMultiplier')}</th>}
                 <th className={TH_BASE}>{t('models.colPricing')}</th>
                 <th className={TH_BASE}>{t('models.colStatus')}</th>
               </tr>
@@ -360,7 +400,7 @@ export function ModelListPage() {
             <tbody className="[&_tr:last-child>td]:border-b-0">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={COLUMN_WIDTHS.length} className="px-3 py-14">
+                  <td colSpan={columns.length} className="px-3 py-14">
                     <div className="flex flex-col items-center gap-2.5 text-ink-3">
                       {isLoading ? (
                         <Loader2 className="size-6 animate-spin" aria-hidden="true" />
@@ -368,8 +408,14 @@ export function ModelListPage() {
                         <SearchX className="size-6" aria-hidden="true" />
                       )}
                       <span className="text-[12.5px]">
-                        {isLoading
+                        {loadFailed
+                          ? t('models.queryFailed')
+                          : isLoading
                           ? t('common.loading')
+                          : codex && succeeded === 0
+                            ? t('models.noAccounts')
+                          : codex && models.length === 0
+                            ? t('models.noneSupported')
                           : models.length === 0
                             ? t('models.emptyNoModels')
                             : t('models.emptyNoMatch')}
@@ -382,7 +428,7 @@ export function ModelListPage() {
                   <Fragment key={group.name}>
                     {/* 设计稿 .grp 分组行：家族名 + 数量 + 该组倍率区间 */}
                     <tr className="bg-group-row">
-                      <td colSpan={COLUMN_WIDTHS.length - 1} className="border-b-[0.5px] border-hairline px-3 py-[7px]">
+                      <td colSpan={codex ? columns.length : columns.length - 1} className="border-b-[0.5px] border-hairline px-3 py-[7px]">
                         <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-2">
                           <Boxes className="size-[13px] flex-none text-ink-3" strokeWidth={1.7} aria-hidden="true" />
                           {familyLabel(group.name, t)}
@@ -391,15 +437,15 @@ export function ModelListPage() {
                           </span>
                         </span>
                       </td>
-                      <td colSpan={1} className="border-b-[0.5px] border-hairline px-3 py-[7px] text-left">
+                      {!codex && <td colSpan={1} className="border-b-[0.5px] border-hairline px-3 py-[7px] text-left">
                         <span className="whitespace-nowrap font-mono text-[10.5px] tabular-nums text-ink-3">
                           {formatRateRange(rateRange(group.models))}
                         </span>
-                      </td>
+                      </td>}
                     </tr>
                     {group.models.map((model) => {
                       const rate = model.rate_multiplier
-                      const visual = RATE_STATUS[rate != null ? 'synced' : 'missing']
+                      const visual = RATE_STATUS[codex || rate != null ? 'synced' : 'missing']
                       // .mult-bar 宽度按占全清单最大倍率的比例；最大倍率为 0 时全部 0 宽
                       const barWidth = rate != null && maxRate > 0 ? (rate / maxRate) * 100 : 0
                       const isTop = rate != null && maxRate > 0 && rate >= maxRate
@@ -456,12 +502,12 @@ export function ModelListPage() {
                           <td className={`${CELL} text-right`}>
                             <span
                               className="whitespace-nowrap font-mono text-[12px] tabular-nums text-ink-2"
-                              title={model.max_tokens.toLocaleString(localeTag())}
+                              title={model.max_tokens > 0 ? model.max_tokens.toLocaleString(localeTag()) : undefined}
                             >
-                              {formatK(model.max_tokens)}
+                              {model.max_tokens > 0 ? formatK(model.max_tokens) : '—'}
                             </span>
                           </td>
-                          <td className={CELL}>
+                          {!codex && <td className={CELL}>
                             {rate == null ? (
                               <span className="font-mono text-[12px] text-ink-3">—</span>
                             ) : (
@@ -481,7 +527,7 @@ export function ModelListPage() {
                                 </span>
                               </div>
                             )}
-                          </td>
+                          </td>}
                           <td className={CELL}>
                             {model.pricing == null ? (
                               <span className="font-mono text-[12px] text-ink-3">—</span>
@@ -511,8 +557,10 @@ export function ModelListPage() {
         </TableScroll>
 
         <div className={PANEL_FOOT}>
-          <span>{t('models.footRateNote')}</span>
-          <FootSep />
+          {!codex && <>
+            <span>{t('models.footRateNote')}</span>
+            <FootSep />
+          </>}
           <span>{t('models.footPricingNote')}</span>
           <span className="ml-auto">
             {/* 家族数与顶部指标卡同口径（familyBrand 品牌分组、auto 不计入），避免同一页出现两个不同的数 */}

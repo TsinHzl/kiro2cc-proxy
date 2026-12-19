@@ -1004,6 +1004,7 @@ mod tests {
         tracker.records.write().push(UsageRecord {
             api_key_id: 1,
             credential_id,
+            codex_account_label: None,
             model: "claude-opus-4.6".to_string(),
             input_tokens: 100,
             output_tokens: 10,
@@ -1340,6 +1341,7 @@ mod tests {
             let rec = crate::model::usage::UsageRecord {
                 api_key_id,
                 credential_id,
+                codex_account_label: None,
                 model: "claude-opus-4.6".to_string(),
                 input_tokens: 100,
                 output_tokens: 20,

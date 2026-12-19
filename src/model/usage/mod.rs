@@ -37,6 +37,9 @@ pub struct UsageRecord {
     /// 账号 ID（None 表示旧数据或未知）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub credential_id: Option<u64>,
+    /// 管理端展示的 Codex 账号快照，不参与 Kiro 凭据索引。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_account_label: Option<String>,
     /// 模型名称
     pub model: String,
     /// 输入 tokens
@@ -109,6 +112,7 @@ impl UsageRecord {
 #[derive(Debug, Clone, Default)]
 pub struct RecordOptions {
     pub credential_id: Option<u64>,
+    pub codex_account_label: Option<String>,
     pub client_ip: Option<String>,
     pub credits_used: Option<f64>,
     pub cache_read_input_tokens: Option<i32>,
@@ -679,6 +683,7 @@ impl UsageTracker {
     ) {
         let RecordOptions {
             credential_id,
+            codex_account_label,
             client_ip,
             credits_used,
             cache_read_input_tokens,
@@ -696,6 +701,7 @@ impl UsageTracker {
         let record = UsageRecord {
             api_key_id,
             credential_id,
+            codex_account_label,
             model,
             input_tokens,
             output_tokens,

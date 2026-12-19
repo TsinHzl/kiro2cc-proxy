@@ -1,0 +1,41 @@
+src/model/usage/daily.rs
+  bdb92a0e2525761c 531-533,555
+src/model/usage/mod.rs
+  bdb92a0e2525761c 878
+src/user/handlers.rs
+  bdb92a0e2525761c 144-145,195-196
+web-ui/admin-ui/src/components/usage-log-detail-dialog.tsx
+  bdb92a0e2525761c 1-247
+web-ui/admin-ui/src/components/usage-log-table.tsx
+  bdb92a0e2525761c 2,6,8-14,18-20,22,24-25,30,132-134,136-138,140-144,146-153,155,157-182,184-194,197-267,269-270,272-274,277-283,285-286,288-289,293-295,297-320
+web-ui/admin-ui/src/types/api.ts
+  bdb92a0e2525761c 346-351,376-377
+src/admin/api_keys.rs
+  bdb92a0e2525761c 258-261,301-304,427-454,607-610,657-660
+src/model/usage/pagination.rs
+  bdb92a0e2525761c 55-57,79,105-113,118-124,179-181,229-231,253
+web-ui/admin-ui/src/lib/usage-log-detail.ts
+  bdb92a0e2525761c 1-191
+web-ui/admin-ui/scripts/usage-log-detail.test.mjs
+  bdb92a0e2525761c 1-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "ea7271114352feaa627338272ccc3974e0d47023",
+  "prompts": {
+    "bdb92a0e2525761c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9413a365-571c-4d0f-a810-268719e84ae0",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1021,
+      "total_deletions": 458,
+      "accepted_lines": 831,
+      "overriden_lines": 0
+    }
+  }
+}

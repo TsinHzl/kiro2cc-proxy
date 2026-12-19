@@ -20,6 +20,7 @@ function loadHooks(client, save) {
       useMutation: (options) => options,
     },
     '@/api/credentials': { updateUiPreferences: save },
+    '@/api/codex': {},
   }
   new Function('require', 'exports', 'module', outputText)(
     (id) => {

@@ -296,13 +296,13 @@ impl CodexService {
         read_manifest(response).await
     }
 
-    pub(super) async fn account_models(&self) -> AccountModels {
+    pub(super) async fn account_models(&self, allowed: Option<&[u64]>) -> AccountModels {
         const CONCURRENCY: usize = 4;
         let accounts: Vec<_> = self
             .store
             .list()
             .into_iter()
-            .filter(|a| !a.disabled)
+            .filter(|a| !a.disabled && allowed.is_none_or(|ids| ids.contains(&a.id)))
             .collect();
         let total = accounts.len();
         let mut queries = stream::iter(accounts)
@@ -589,6 +589,7 @@ fn new_account(
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod models;
     mod usage;
     use axum::http::HeaderMap;
     use axum::response::IntoResponse;
@@ -748,12 +749,12 @@ mod tests {
     async fn account_models_union_only_enabled_and_routable_models() {
         let base = fake_upstream(Arc::new(AtomicUsize::new(0))).await;
         let svc = service(base, &["one", "two", "bad", "invalid"]);
-        let result = svc.account_models().await;
+        let result = svc.account_models(None).await;
         assert_eq!((result.succeeded, result.failed), (2, 2));
         let ids: Vec<_> = result.data.iter().map(|m| m.model.id.as_str()).collect();
         assert_eq!(ids, ["gpt-6.3-astra", "gpt-5.5"]);
         svc.store.update(2, |a| a.disabled = true);
-        let result = svc.account_models().await;
+        let result = svc.account_models(None).await;
         assert_eq!((result.succeeded, result.failed), (1, 2));
         assert_eq!(result.data.len(), 1);
         assert_eq!(result.data[0].model.id, "gpt-5.5");
@@ -763,15 +764,15 @@ mod tests {
     async fn account_models_distinguishes_empty_failure_and_no_accounts() {
         let base = fake_upstream(Arc::new(AtomicUsize::new(0))).await;
         let svc = service(base, &["empty", "bad"]);
-        let result = svc.account_models().await;
+        let result = svc.account_models(None).await;
         assert_eq!((result.succeeded, result.failed), (1, 1));
         assert!(result.data.is_empty());
         svc.store.update(1, |a| a.disabled = true);
-        let result = svc.account_models().await;
+        let result = svc.account_models(None).await;
         assert_eq!((result.succeeded, result.failed), (0, 1));
         assert!(result.data.is_empty());
         svc.store.update(2, |a| a.disabled = true);
-        let result = svc.account_models().await;
+        let result = svc.account_models(None).await;
         assert_eq!((result.succeeded, result.failed), (0, 0));
         assert!(result.data.is_empty());
     }

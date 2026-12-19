@@ -22,7 +22,7 @@ const ACCOUNTS_KEY = ['codexAccounts']
 export function useCodexAccountModels(enabled: boolean) {
   return useQuery({
     queryKey: ['codexAccountModels'],
-    queryFn: getCodexAccountModels,
+    queryFn: () => getCodexAccountModels(),
     enabled,
     staleTime: 0,
     retry: false,

@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { useApiKeys, useChatSessions, useCredentials, usePlaygroundModels, useUiPreferences, useUpdateUiPreferences } from '@/hooks/use-credentials'
+import { isCodexOnly, useApiKeys, useChatSessions, useCredentials, usePlaygroundModels, useUiPreferences, useUpdateUiPreferences } from '@/hooks/use-credentials'
 import { toast } from '@/lib/toast'
 import { extractErrorMessage } from '@/lib/utils'
 import { searchChatSessions } from '@/api/credentials'
@@ -85,7 +85,7 @@ export function PlaygroundPage() {
   }, [])
 
   /**
-   * 对话页展示的 API Key：全部保留（含绑定账号已全部禁用的），后者置灰不可选。
+   * Codex 专用 Key 不依赖 Kiro 账号；无可用模型时保持所选 Key 并禁止发送。
    * 未绑定账号的 Key 路由到全部账号；绑定的 Key 只在绑定账号中选择。
    * 账号数据尚未加载时先视为可用，避免启动瞬间把所有 Key 置灰。
    */
@@ -95,6 +95,7 @@ export function PlaygroundPage() {
     const byId = new Map(credentials.credentials.map((c) => [c.id, c]))
     const anyEnabled = credentials.credentials.some((c) => !c.disabled)
     return keys.map((k) => {
+      if (isCodexOnly(k)) return { ...k, usable: true }
       const bound = k.boundCredentialIds ?? []
       const usable =
         bound.length === 0

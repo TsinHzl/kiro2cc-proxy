@@ -69,6 +69,7 @@ import {
   getUiPreferences,
   updateUiPreferences,
 } from '@/api/credentials'
+import { getCodexAccountModels } from '@/api/codex'
 import type {
   AddCredentialRequest,
   UpdateCredentialRequest,
@@ -623,11 +624,23 @@ export function useCredentialModels(id: number | null) {
   })
 }
 
+export function isCodexOnly(key: ApiKeyItem | null) {
+  return !!key?.boundCodexIds?.length && !key.boundCredentialIds?.length
+}
+
 // 对话模型取当前 Key 可用账号的并集，不复用任意单账号的全局模型列表
 export function usePlaygroundModels(key: ApiKeyItem | null) {
   const credentials = useCredentials()
+  const codexOnly = isCodexOnly(key)
+  const codex = useQuery({
+    queryKey: ['playground-codex-models', key?.id, key?.boundCodexIds],
+    queryFn: () => getCodexAccountModels(key!.id),
+    enabled: codexOnly,
+    staleTime: 0,
+    retry: false,
+  })
   const boundIds = key?.boundCredentialIds
-  const ids = key && !credentials.isError
+  const ids = key && !codexOnly && !credentials.isError
     ? (credentials.data?.credentials ?? [])
         .filter((c) => !c.disabled && (!boundIds?.length || boundIds.includes(c.id)))
         .map((c) => c.id)
@@ -639,6 +652,14 @@ export function usePlaygroundModels(key: ApiKeyItem | null) {
       retry: false,
     })),
   })
+  if (codexOnly) {
+    return {
+      models: codex.isSuccess && !codex.isFetching ? codex.data.data : [],
+      isPending: codex.isPending || codex.isFetching,
+      isError: codex.isError || (codex.data?.failed ?? 0) > 0,
+      refetch: codex.refetch,
+    }
+  }
   const isPending = key !== null && (credentials.isPending || queries.some((q) => q.isPending))
   const models = new Map<string, ModelItem>()
   if (!isPending && !credentials.isError) {

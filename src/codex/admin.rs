@@ -2,7 +2,7 @@
 //! Codex 账号管理端点（/api/admin/codex/*）与功能开关（/api/admin/config/codex-enabled）。
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Local, Utc};
@@ -311,8 +311,16 @@ pub async fn test_account(
     }
 }
 
-/// GET /api/admin/codex/account-models
-pub async fn account_models(State(state): State<AdminState>) -> Response {
+#[derive(Deserialize)]
+pub struct AccountModelsQuery {
+    api_key_id: Option<u32>,
+}
+
+/// GET /api/admin/codex/account-models；对话页按所选 Key 限定账号。
+pub async fn account_models(
+    State(state): State<AdminState>,
+    Query(query): Query<AccountModelsQuery>,
+) -> Response {
     if !enabled() {
         return failure(StatusCode::FORBIDDEN, "Codex 代理未开启");
     }
@@ -320,7 +328,21 @@ pub async fn account_models(State(state): State<AdminState>) -> Response {
         Ok(svc) => svc,
         Err(resp) => return *resp,
     };
-    let result = svc.account_models().await;
+    let allowed = if let Some(id) = query.api_key_id {
+        let Some(key) = state.api_key_manager.as_ref().and_then(|m| m.get_by_id(id)) else {
+            return failure(StatusCode::NOT_FOUND, "API Key 不存在");
+        };
+        if !key.enabled || key.bound_credential_ids.is_some_and(|ids| !ids.is_empty()) {
+            return failure(StatusCode::FORBIDDEN, "请使用已启用的 Codex 专用 Key");
+        }
+        let Some(ids) = key.bound_codex_ids.filter(|ids| !ids.is_empty()) else {
+            return failure(StatusCode::FORBIDDEN, "API Key 未绑定 Codex 账号");
+        };
+        Some(ids)
+    } else {
+        None
+    };
+    let result = svc.account_models(allowed.as_deref()).await;
     if result.succeeded == 0 && result.failed > 0 {
         return failure(StatusCode::BAD_GATEWAY, "所有 Codex 账号的模型查询均失败");
     }

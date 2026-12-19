@@ -21,8 +21,10 @@ export async function setCodexEnabled(enabled: boolean): Promise<SuccessResponse
   return data
 }
 
-export async function getCodexAccountModels(): Promise<CodexAccountModels> {
-  const { data } = await api.get<CodexAccountModels>('/codex/account-models')
+export async function getCodexAccountModels(keyId?: number): Promise<CodexAccountModels> {
+  const { data } = await api.get<CodexAccountModels>('/codex/account-models', {
+    params: keyId == null ? undefined : { api_key_id: keyId },
+  })
   return data
 }
 

@@ -1,0 +1,29 @@
+web-ui/admin-ui/src/components/page-head.tsx
+  52ab73ff7c817cf9 10-11,21,31-46
+web-ui/admin-ui/src/components/dashboard.tsx
+  52ab73ff7c817cf9 213-224,1005,1012
+web-ui/admin-ui/src/components/codex/codex-accounts-page.tsx
+  52ab73ff7c817cf9 4,58-64,194
+web-ui/admin-ui/src/components/dashboard/head-metrics.tsx
+  52ab73ff7c817cf9 5,33-34,58,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "67e49a026db03a4c1fb374ccf7dced36fd44c3cf",
+  "prompts": {
+    "52ab73ff7c817cf9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dc8fd7e5-4fab-422a-9f37-849c8b5275e8",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 48,
+      "total_deletions": 26,
+      "accepted_lines": 47,
+      "overriden_lines": 0
+    }
+  }
+}

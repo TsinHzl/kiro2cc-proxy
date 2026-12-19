@@ -1,0 +1,23 @@
+openspec/changes/archive/2026-10-21-enhance-credential-dialog-visual/tasks.md
+  fcfcb2f986f88a9f 3,29-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "97fad9438ef3b0e58ce43db28efa55f77651669f",
+  "prompts": {
+    "fcfcb2f986f88a9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47d3ed41-db89-4986-bcb3-6b3786989d0e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 4856,
+      "total_deletions": 715,
+      "accepted_lines": 4200,
+      "overriden_lines": 0
+    }
+  }
+}

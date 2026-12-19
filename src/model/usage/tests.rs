@@ -3209,3 +3209,24 @@ async fn test_model_summaries_merges_model_aliases_into_single_model_row() {
     assert!((all[0].credits - 5.0).abs() < 1e-9);
     cleanup_usage_path(&path);
 }
+
+#[test]
+fn canonical_model_name_keeps_codex_models_and_still_merges_kiro_aliases() {
+    use super::aggregate::canonical_model_name;
+    // Codex 模型名不能被 Kiro 的 map_model 关键词兜底改写（含 astra 会被归到 gpt-6.2-astra）
+    for m in [
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+        "gpt-6-sol",
+        "gpt-5.5",
+        "gpt-5.3-codex-spark",
+    ] {
+        assert_eq!(canonical_model_name(m), m);
+    }
+    // Kiro 别名归一不受影响
+    assert_eq!(
+        canonical_model_name("claude-haiku-4-5"),
+        canonical_model_name("claude-haiku-4.5")
+    );
+    assert_eq!(canonical_model_name("GPT 6.2 Astra"), "gpt-6.2-astra");
+}

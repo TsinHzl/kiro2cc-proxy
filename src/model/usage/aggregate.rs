@@ -143,7 +143,13 @@ pub(crate) fn cst_date_of(t: &DateTime<Utc>) -> String {
 /// （`claude-haiku-4-5` / `claude-haiku-4.5`、`claude-sonnet-4-5-20250929` / `claude-sonnet-4.5`、
 /// `claude-opus-4-6` / `claude-opus-4.6` 等）合并到同一上游 Kiro 模型 ID，
 /// 使同一模型在模型分布 / 按模型分组中只展示一行。未命中内置映射的模型保持原名。
+///
+/// Codex 模型名（`gpt-6.3-astra` 等）不属于 Kiro 路由：`map_model` 会把任何含 `astra` 的名字
+/// 兜底成 `gpt-6.2-astra`，所以精确命中 Codex 模型表时直接保持原名。
 pub(crate) fn canonical_model_name(model: &str) -> String {
+    if crate::codex::models::is_codex_model(model) {
+        return model.trim().to_string();
+    }
     crate::anthropic::converter::map_model(model).unwrap_or_else(|| model.to_string())
 }
 

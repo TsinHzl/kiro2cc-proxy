@@ -343,6 +343,12 @@ export interface RpmSnapshot {
 
 // 单条原始请求记录
 export interface UsageRecord {
+  /** API Key ID（0 表示主密钥） */
+  apiKeyId?: number
+  /** API Key 名称（仅管理端返回） */
+  apiKeyName?: string
+  /** API Key 脱敏串（仅管理端返回） */
+  apiKeyMasked?: string
   model: string
   inputTokens: number
   outputTokens: number
@@ -367,6 +373,8 @@ export interface UsageRecord {
   errorMessage?: string
   /** 入口协议：anthropic / openai；缺省表示旧数据 */
   protocol?: ApiProtocol
+  /** 模型公开定价（仅管理端返回，未收录模型缺省） */
+  pricing?: ModelPricing | null
 }
 
 /** 请求入口协议 */

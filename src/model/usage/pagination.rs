@@ -52,6 +52,9 @@ impl UsageTracker {
                     .credits_used
                     .map(|cu| r.estimated_cost * get_k_ref(&r.model) - cu);
                 UsageRecordItem {
+                    api_key_id: r.api_key_id,
+                    api_key_name: None,
+                    api_key_masked: None,
                     model: r.model,
                     input_tokens: r.input_tokens,
                     output_tokens: r.output_tokens,
@@ -73,6 +76,7 @@ impl UsageTracker {
                     outcome: r.outcome,
                     error_message: r.error_message,
                     protocol: r.protocol,
+                    pricing: None,
                 }
             })
             .collect();
@@ -98,10 +102,26 @@ pub struct UsageRecordsPage {
     pub total_pages: usize,
 }
 
+/// 模型公开定价快照（美元 / 百万 tokens），仅管理端补齐供详情弹窗费用拆分
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageRecordPricing {
+    pub input: f64,
+    pub cache_read: f64,
+    pub output: f64,
+}
+
 /// 对外暴露的单条记录
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageRecordItem {
+    /// API Key ID（0 表示主密钥）
+    pub api_key_id: u32,
+    /// API Key 名称与脱敏串（仅管理端补齐）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_key_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_key_masked: Option<String>,
     pub model: String,
     pub input_tokens: i32,
     pub output_tokens: i32,
@@ -156,6 +176,9 @@ pub struct UsageRecordItem {
     /// 入口协议：`anthropic` / `openai`（None 表示旧数据）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protocol: Option<String>,
+    /// 模型公开定价（仅管理端补齐，未收录模型为 None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pricing: Option<UsageRecordPricing>,
 }
 
 impl UsageTracker {
@@ -203,6 +226,9 @@ impl UsageTracker {
                     .credits_used
                     .map(|cu| r.estimated_cost * get_k_ref(&r.model) - cu);
                 UsageRecordItem {
+                    api_key_id: r.api_key_id,
+                    api_key_name: None,
+                    api_key_masked: None,
                     model: r.model,
                     input_tokens: r.input_tokens,
                     output_tokens: r.output_tokens,
@@ -224,6 +250,7 @@ impl UsageTracker {
                     outcome: r.outcome,
                     error_message: r.error_message,
                     protocol: r.protocol,
+                    pricing: None,
                 }
             })
             .collect();

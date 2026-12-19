@@ -875,6 +875,7 @@ mod pricing;
 mod tests;
 
 pub use daily::UsageFilter;
+pub use pagination::{UsageRecordItem, UsageRecordPricing};
 // admin 层按名引用 CredentialUsageStats（fill_api_key_metadata 辅助函数参数类型）
 pub use credential_stats::CredentialUsageStats;
 pub use export::{ExportAudience, ExportScope};

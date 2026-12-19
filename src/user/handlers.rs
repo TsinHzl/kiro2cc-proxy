@@ -141,6 +141,8 @@ pub async fn get_usage_records(
     for record in &mut page_data.records {
         record.credential_label = None;
         record.error_message = None;
+        record.api_key_name = None;
+        record.api_key_masked = None;
     }
     Json(page_data).into_response()
 }
@@ -190,6 +192,8 @@ async fn codex_usage_hides_account_from_key_holder() {
     let page: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(page["records"][0]["model"], "gpt-5.5");
     assert!(page["records"][0].get("credentialLabel").is_none());
+    assert!(page["records"][0].get("apiKeyName").is_none());
+    assert!(page["records"][0].get("apiKeyMasked").is_none());
     assert!(!page.to_string().contains("private@example.org"));
     std::fs::remove_dir_all(dir).unwrap();
 }

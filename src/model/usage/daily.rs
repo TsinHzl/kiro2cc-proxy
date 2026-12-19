@@ -528,6 +528,9 @@ impl UsageTracker {
                     .credits_used
                     .map(|cu| r.estimated_cost * get_k_ref(&r.model) - cu);
                 UsageRecordItem {
+                    api_key_id: r.api_key_id,
+                    api_key_name: None,
+                    api_key_masked: None,
                     model: r.model,
                     input_tokens: r.input_tokens,
                     output_tokens: r.output_tokens,
@@ -549,6 +552,7 @@ impl UsageTracker {
                     outcome: r.outcome,
                     error_message: r.error_message,
                     protocol: r.protocol,
+                    pricing: None,
                 }
             })
             .collect();

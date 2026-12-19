@@ -187,3 +187,112 @@ async fn test_credential_usage_stats_fills_api_key_name_and_masking() {
     assert!(by_id(99)["apiKeyName"].is_null());
     assert!(by_id(99)["apiKeyMasked"].is_null());
 }
+
+/// 明细分页接口补齐 apiKeyName / apiKeyMasked 与模型公开定价快照；
+/// 未收录公开定价的模型 pricing 省略（None），主密钥（api_key_id=0）无 Key 名。
+#[tokio::test]
+async fn test_usage_records_fill_api_key_metadata_and_pricing() {
+    use crate::model::api_key::ApiKeyManager;
+    use crate::model::usage::UsageRecord;
+
+    let guard = TempDirGuard::new();
+    let tracker = std::sync::Arc::new(
+        crate::model::usage::UsageTracker::load(guard.0.join("api_key_usage.json")).unwrap(),
+    );
+    let keys_path = guard.0.join("keys.json");
+    let long_key = "sk-0123456789abcdefghijklmnop";
+    let bytes = serde_json::to_vec(&[
+        serde_json::from_value::<crate::model::api_key::ApiKey>(serde_json::json!({
+            "id": 1, "key": long_key, "name": "长 Key", "enabled": true,
+            "createdAt": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap(),
+        serde_json::from_value::<crate::model::api_key::ApiKey>(serde_json::json!({
+            "id": 2, "key": "sk-short", "name": "短 Key", "enabled": true,
+            "createdAt": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap(),
+    ])
+    .unwrap();
+    std::fs::write(&keys_path, &bytes).unwrap();
+    let manager = std::sync::Arc::new(ApiKeyManager::load(keys_path).unwrap());
+    let state = empty_admin_state()
+        .with_usage_tracker(tracker.clone())
+        .with_api_key_manager(manager);
+
+    for (api_key_id, model, at) in [
+        (0u32, "claude-opus-4.6", "2026-10-02T02:00:00Z"),
+        (1, "claude-opus-4.6", "2026-10-02T03:00:00Z"),
+        (2, "some-unpriced-model", "2026-10-02T04:00:00Z"),
+        (1, "gpt-6.3-astra", "2026-10-02T05:00:00Z"),
+    ] {
+        let rec = UsageRecord {
+            api_key_id,
+            credential_id: Some(7),
+            codex_account_label: None,
+            codex: None,
+            model: model.to_string(),
+            input_tokens: 100,
+            output_tokens: 20,
+            estimated_cost: 0.01,
+            credits_used: Some(0.02),
+            cache_read_input_tokens: None,
+            cache_creation_input_tokens: None,
+            cache_creation_5m_input_tokens: 0,
+            cache_creation_1h_input_tokens: 0,
+            created_at: utc_at(at),
+            client_ip: None,
+            effort: None,
+            first_token_ms: None,
+            duration_ms: None,
+            thinking_token_count: None,
+            is_stream: Some(true),
+            user_agent: None,
+            outcome: None,
+            error_message: None,
+            protocol: None,
+        };
+        tracker.daily.write().add(&rec);
+        tracker.records.write().push(rec);
+    }
+
+    let params = parse_test_query("from=2026-10-02&to=2026-10-02&page=1&page_size=10");
+    let response = super::get_usage_records(State(state), axum::extract::Query(params))
+        .await
+        .into_response();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let records = page["records"].as_array().unwrap();
+    assert_eq!(records.len(), 4);
+
+    // 落库顺序即升序，newest-first 分页：gpt-6.3-astra（Key 1）→ unpriced → opus（Key 1）→ 主密钥
+    assert_eq!(records[0]["model"], "gpt-6.3-astra");
+    assert_eq!(records[0]["apiKeyId"], 1);
+    assert_eq!(records[0]["apiKeyName"], "长 Key");
+    assert_eq!(records[0]["apiKeyMasked"], "sk-0123...mnop");
+    assert_eq!(records[0]["pricing"]["input"], 8.0);
+    assert_eq!(records[0]["pricing"]["cacheRead"], 0.4);
+    assert_eq!(records[0]["pricing"]["output"], 40.0);
+
+    assert_eq!(records[1]["model"], "some-unpriced-model");
+    assert!(
+        records[1].get("pricing").is_none(),
+        "未收录定价的模型省略 pricing"
+    );
+    assert_eq!(records[1]["apiKeyName"], "短 Key");
+    assert_eq!(records[1]["apiKeyMasked"], "****");
+
+    assert_eq!(records[2]["model"], "claude-opus-4.6");
+    assert_eq!(records[2]["pricing"]["input"], 5.0);
+    assert_eq!(records[2]["pricing"]["cacheRead"], 0.5);
+    assert_eq!(records[2]["pricing"]["output"], 25.0);
+
+    // 主密钥（id=0）：无 Key 名称/脱敏
+    assert_eq!(records[3]["apiKeyId"], 0);
+    assert!(records[3].get("apiKeyName").is_none());
+    assert!(records[3].get("apiKeyMasked").is_none());
+    assert_eq!(records[3]["pricing"]["input"], 5.0);
+}

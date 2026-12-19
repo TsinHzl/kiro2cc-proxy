@@ -255,7 +255,10 @@ pub async fn get_key_usage_records(
     })
     .await
     {
-        Ok(paged) => Json(paged).into_response(),
+        Ok(mut paged) => {
+            fill_record_metadata(&mut paged.records, state.api_key_manager.as_deref());
+            Json(paged).into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(AdminErrorResponse::internal_error(format!(
@@ -295,7 +298,10 @@ pub async fn get_credential_usage_records(
     })
     .await
     {
-        Ok(paged) => Json(paged).into_response(),
+        Ok(mut paged) => {
+            fill_record_metadata(&mut paged.records, state.api_key_manager.as_deref());
+            Json(paged).into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(AdminErrorResponse::internal_error(format!(
@@ -416,6 +422,34 @@ fn mask_api_key_for_stats(key: &str) -> String {
     let head: String = chars.iter().take(7).collect();
     let tail: String = chars.iter().skip(chars.len() - 4).collect();
     format!("{head}...{tail}")
+}
+
+/// 补齐明细记录的 API Key 名称 / 脱敏串与模型公开定价（仅管理端调用）。
+///
+/// `api_key_id = 0`（主密钥）或查不到时 Key 名称保持 None；
+/// Codex 模型优先用 Codex 参考价（与模型页口径一致），其余走公开定价表。
+fn fill_record_metadata(
+    records: &mut [crate::model::usage::UsageRecordItem],
+    api_key_manager: Option<&crate::model::api_key::ApiKeyManager>,
+) {
+    for item in records.iter_mut() {
+        if item.api_key_id != 0
+            && let Some(key) = api_key_manager.and_then(|m| m.get_by_id(item.api_key_id))
+        {
+            item.api_key_name = Some(key.name);
+            item.api_key_masked = Some(mask_api_key_for_stats(&key.key));
+        }
+        let pricing = if crate::codex::models::is_codex_model(&item.model) {
+            super::model_pricing::codex_model_pricing(&item.model)
+        } else {
+            super::model_pricing::model_pricing(&item.model)
+        };
+        item.pricing = pricing.map(|p| crate::model::usage::UsageRecordPricing {
+            input: p.input,
+            cache_read: p.cache_read,
+            output: p.output,
+        });
+    }
 }
 
 /// GET /api/admin/credentials/:id/usage/summary
@@ -570,7 +604,10 @@ pub async fn get_daily_usage_records(
     })
     .await
     {
-        Ok(paged) => Json(paged).into_response(),
+        Ok(mut paged) => {
+            fill_record_metadata(&mut paged.records, state.api_key_manager.as_deref());
+            Json(paged).into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(AdminErrorResponse::internal_error(format!(
@@ -617,7 +654,10 @@ pub async fn get_usage_records(
     })
     .await
     {
-        Ok(paged) => Json(paged).into_response(),
+        Ok(mut paged) => {
+            fill_record_metadata(&mut paged.records, state.api_key_manager.as_deref());
+            Json(paged).into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(AdminErrorResponse::internal_error(format!(

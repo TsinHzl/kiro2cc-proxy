@@ -68,6 +68,8 @@ pub struct AdminState {
     pub kiro_login_sessions: Arc<KiroLoginSessions>,
     /// 管理密码连续失败限流（按来源 IP，进程内存）
     pub auth_throttle: Arc<AdminAuthThrottle>,
+    /// Codex 账号池（codexEnabled 开关关闭时仍存在，只是不参与路由）
+    pub codex: Option<Arc<crate::codex::CodexService>>,
 }
 
 impl AdminState {
@@ -91,7 +93,13 @@ impl AdminState {
             persist_lock: Arc::new(parking_lot::Mutex::new(())),
             kiro_login_sessions: Arc::new(KiroLoginSessions::new()),
             auth_throttle: Arc::new(AdminAuthThrottle::new()),
+            codex: None,
         }
+    }
+
+    pub fn with_codex(mut self, codex: Arc<crate::codex::CodexService>) -> Self {
+        self.codex = Some(codex);
+        self
     }
 
     pub fn with_api_key_manager(mut self, manager: Arc<ApiKeyManager>) -> Self {

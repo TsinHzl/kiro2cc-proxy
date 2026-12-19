@@ -107,6 +107,10 @@ pub struct ApiKey {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bound_credential_ids: Option<Vec<u64>>,
+    /// 绑定的 Codex 账号 ID 列表，None 或空列表表示可使用全部 Codex 账号
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bound_codex_ids: Option<Vec<u64>>,
 }
 
 fn default_enabled() -> bool {
@@ -141,6 +145,7 @@ impl ApiKey {
             duration_days,
             activated_at: None,
             bound_credential_ids,
+            bound_codex_ids: None,
         };
         // 创建即激活：duration_days 有值时从当前时刻起算有效期
         api_key.activate();
@@ -200,6 +205,7 @@ pub enum ApiKeyAuthResult {
         spending_limit: Option<f64>,
         limit_unit: Arc<str>,
         bound_credential_ids: Option<Vec<u64>>,
+        bound_codex_ids: Option<Vec<u64>>,
     },
     /// Key 已被禁用
     Disabled,
@@ -471,6 +477,7 @@ impl ApiKeyManager {
                         spending_limit: api_key.spending_limit,
                         limit_unit: Arc::clone(&meta.limit_unit),
                         bound_credential_ids: api_key.bound_credential_ids.clone(),
+                        bound_codex_ids: api_key.bound_codex_ids.clone(),
                     }
                 }
             }
@@ -489,6 +496,7 @@ impl ApiKeyManager {
                 spending_limit: api_key.spending_limit,
                 limit_unit: Arc::clone(&meta.limit_unit),
                 bound_credential_ids: api_key.bound_credential_ids.clone(),
+                bound_codex_ids: api_key.bound_codex_ids.clone(),
             },
             None => ApiKeyAuthResult::NotFound,
         }
@@ -514,6 +522,7 @@ impl ApiKeyManager {
         limit_unit: Option<String>,
         duration_days: Option<f64>,
         bound_credential_ids: Option<Vec<u64>>,
+        bound_codex_ids: Option<Vec<u64>>,
     ) -> anyhow::Result<ApiKey> {
         validate_api_key_params(duration_days, spending_limit, limit_unit.as_deref())?;
         let mut counter = self.save_lock.lock();
@@ -521,7 +530,7 @@ impl ApiKeyManager {
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("API Key ID 已耗尽"))?;
         self.save_id_counter_at_least(next_id)?;
-        let api_key = ApiKey::new(
+        let mut api_key = ApiKey::new(
             next_id,
             name,
             expires_at,
@@ -530,6 +539,7 @@ impl ApiKeyManager {
             duration_days,
             bound_credential_ids,
         );
+        api_key.bound_codex_ids = bound_codex_ids;
         let store = self.store.upgradable_read();
         self.save_snapshot(store.keys.iter().chain(std::iter::once(&api_key)))?;
         RwLockUpgradableReadGuard::upgrade(store).push(api_key.clone());
@@ -549,6 +559,7 @@ impl ApiKeyManager {
         limit_unit: Option<String>,
         duration_days: Option<Option<f64>>,
         bound_credential_ids: Option<Option<Vec<u64>>>,
+        bound_codex_ids: Option<Option<Vec<u64>>>,
     ) -> anyhow::Result<Option<ApiKey>> {
         validate_api_key_params(
             duration_days.flatten(),
@@ -625,6 +636,9 @@ impl ApiKeyManager {
         if let Some(ids) = bound_credential_ids {
             api_key.bound_credential_ids = ids;
         }
+        if let Some(ids) = bound_codex_ids {
+            api_key.bound_codex_ids = ids;
+        }
         self.save_replacement(&store, idx, &api_key)?;
         let mut store = RwLockUpgradableReadGuard::upgrade(store);
         store.keys[idx] = api_key.clone();
@@ -674,7 +688,7 @@ mod tests {
     }
 
     fn create_key(mgr: &ApiKeyManager, name: &str) -> ApiKey {
-        mgr.create(name.to_string(), None, None, None, None, None)
+        mgr.create(name.to_string(), None, None, None, None, None, None)
             .unwrap()
     }
 
@@ -684,7 +698,7 @@ mod tests {
         let path = dir.keys_path();
         let mgr = ApiKeyManager::load(&path).unwrap();
         let key = mgr
-            .create("active".into(), None, None, None, Some(1.0), None)
+            .create("active".into(), None, None, None, Some(1.0), None, None)
             .unwrap();
         let original_expiry = mgr.get_by_id(key.id).unwrap().expires_at.unwrap();
         let renew = || {
@@ -697,6 +711,7 @@ mod tests {
                 None,
                 Some(Some(2.0)),
                 None,
+                None,
             )
         };
 
@@ -704,7 +719,7 @@ mod tests {
         fs::rename(&path, dir.0.join("previous")).unwrap();
         fs::create_dir(&path).unwrap();
         assert!(
-            mgr.create("failed".into(), None, None, None, None, None)
+            mgr.create("failed".into(), None, None, None, None, None, None)
                 .is_err()
         );
         assert_eq!(*mgr.save_lock.lock(), key.id);
@@ -810,7 +825,17 @@ mod tests {
 
         let before = Utc::now();
         let updated = mgr
-            .update(key.id, None, None, None, None, None, Some(Some(7.0)), None)
+            .update(
+                key.id,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(Some(7.0)),
+                None,
+                None,
+            )
             .unwrap()
             .unwrap();
         let after = Utc::now();
@@ -830,14 +855,34 @@ mod tests {
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
         let key = create_key(&mgr, "k1");
         let disabled = mgr
-            .update(key.id, None, Some(false), None, None, None, None, None)
+            .update(
+                key.id,
+                None,
+                Some(false),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
             .unwrap()
             .unwrap();
         assert!(disabled.activated_at.is_none());
 
         let before = Utc::now();
         let updated = mgr
-            .update(key.id, None, None, None, None, None, Some(Some(7.0)), None)
+            .update(
+                key.id,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(Some(7.0)),
+                None,
+                None,
+            )
             .unwrap()
             .unwrap();
         let after = Utc::now();
@@ -861,12 +906,22 @@ mod tests {
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
         // 创建 7 天有效期的 Key（创建即激活，expires_at = now + 7d）
         let key = mgr
-            .create("k1".to_string(), None, None, None, Some(7.0), None)
+            .create("k1".to_string(), None, None, None, Some(7.0), None, None)
             .unwrap();
         assert!(key.activated_at.is_some() && key.expires_at.is_some());
         // 禁用（此时仍在有效期内）
         let disabled = mgr
-            .update(key.id, None, Some(false), None, None, None, None, None)
+            .update(
+                key.id,
+                None,
+                Some(false),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
             .unwrap()
             .unwrap();
         assert!(
@@ -876,7 +931,17 @@ mod tests {
 
         let before = Utc::now();
         let updated = mgr
-            .update(key.id, None, None, None, None, None, Some(Some(30.0)), None)
+            .update(
+                key.id,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(Some(30.0)),
+                None,
+                None,
+            )
             .unwrap()
             .unwrap();
         let after = Utc::now();
@@ -900,7 +965,7 @@ mod tests {
 
         let before = Utc::now();
         let key = mgr
-            .create("k1".to_string(), None, None, None, Some(3.0), None)
+            .create("k1".to_string(), None, None, None, Some(3.0), None, None)
             .unwrap();
         let after = Utc::now();
 
@@ -984,23 +1049,83 @@ mod tests {
     }
 
     #[test]
+    fn bound_codex_ids_roundtrip_through_create_update_and_auth() {
+        let dir = TempDirGuard::new();
+        let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
+        let key = mgr
+            .create("c".into(), None, None, None, None, None, Some(vec![3, 5]))
+            .unwrap();
+        let bound = |k: &str| match mgr.authenticate(k) {
+            ApiKeyAuthResult::Valid {
+                bound_codex_ids, ..
+            } => bound_codex_ids,
+            _ => panic!("认证应通过"),
+        };
+        assert_eq!(bound(&key.key), Some(vec![3, 5]));
+        // 未传字段不改动绑定
+        mgr.update(
+            key.id,
+            Some("c2".into()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(bound(&key.key), Some(vec![3, 5]));
+        // null 清除绑定
+        mgr.update(key.id, None, None, None, None, None, None, None, Some(None))
+            .unwrap();
+        assert_eq!(bound(&key.key), None);
+        // 落盘后重新加载仍保留
+        mgr.update(
+            key.id,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(Some(vec![9])),
+        )
+        .unwrap();
+        let reloaded = ApiKeyManager::load(dir.keys_path()).unwrap();
+        assert_eq!(
+            reloaded.get_by_id(key.id).unwrap().bound_codex_ids,
+            Some(vec![9])
+        );
+    }
+
+    #[test]
     fn test_extreme_duration_days_rejected_without_panic() {
         let dir = TempDirGuard::new();
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
         assert!(
-            mgr.create("bad1".into(), None, None, None, Some(1e12), None)
+            mgr.create("bad1".into(), None, None, None, Some(1e12), None, None)
                 .is_err()
         );
         assert!(
-            mgr.create("bad2".into(), None, None, None, Some(f64::INFINITY), None)
+            mgr.create(
+                "bad2".into(),
+                None,
+                None,
+                None,
+                Some(f64::INFINITY),
+                None,
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            mgr.create("bad3".into(), None, None, None, Some(-1.0), None, None)
                 .is_err()
         );
         assert!(
-            mgr.create("bad3".into(), None, None, None, Some(-1.0), None)
-                .is_err()
-        );
-        assert!(
-            mgr.create("bad4".into(), None, Some(-5.0), None, None, None)
+            mgr.create("bad4".into(), None, Some(-5.0), None, None, None, None)
                 .is_err()
         );
     }
@@ -1011,13 +1136,23 @@ mod tests {
         let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
         let key = create_key(&mgr, "k1");
         let active = mgr
-            .update(key.id, None, None, None, None, None, Some(Some(7.0)), None)
+            .update(
+                key.id,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(Some(7.0)),
+                None,
+                None,
+            )
             .unwrap()
             .unwrap();
         assert!(active.expires_at.is_some());
 
         let never = mgr
-            .update(key.id, None, None, None, None, None, Some(None), None)
+            .update(key.id, None, None, None, None, None, Some(None), None, None)
             .unwrap()
             .unwrap();
         assert!(never.duration_days.is_none());

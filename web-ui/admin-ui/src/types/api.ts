@@ -207,6 +207,7 @@ export interface ApiKeyItem {
   durationDays: number | null
   activatedAt: string | null
   boundCredentialIds?: number[]
+  boundCodexIds?: number[]
 }
 
 export interface CreateApiKeyRequest {
@@ -216,6 +217,7 @@ export interface CreateApiKeyRequest {
   limitUnit?: 'usd' | 'credits'
   durationDays?: number | null
   boundCredentialIds?: number[] | null
+  boundCodexIds?: number[] | null
 }
 
 export interface UpdateApiKeyRequest {
@@ -226,6 +228,7 @@ export interface UpdateApiKeyRequest {
   limitUnit?: 'usd' | 'credits'
   durationDays?: number | null
   boundCredentialIds?: number[] | null
+  boundCodexIds?: number[] | null
 }
 
 // API Key 用量汇总

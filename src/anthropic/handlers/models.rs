@@ -17,9 +17,15 @@ use std::time::Duration;
 pub async fn get_models(State(state): State<AppState>) -> impl IntoResponse {
     tracing::info!("Received GET /v1/models request");
 
+    let mut data = fetch_models_dynamic(&state).await;
+    if crate::codex::enabled() && state.codex.as_ref().is_some_and(|c| c.has_accounts()) {
+        // Codex 模型名优先于同名的 Kiro 模型（与请求路由一致）
+        data.retain(|m| !crate::codex::models::is_codex_model(&m.id));
+        data.extend(crate::codex::models::model_entries());
+    }
     Json(ModelsResponse {
         object: "list".to_string(),
-        data: fetch_models_dynamic(&state).await,
+        data,
     })
 }
 

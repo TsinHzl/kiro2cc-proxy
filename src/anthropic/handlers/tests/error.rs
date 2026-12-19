@@ -101,6 +101,7 @@ mod tests {
             let identity = axum::Extension(ApiKeyContext {
                 id: 7,
                 bound_credential_ids: None,
+                bound_codex_ids: None,
             });
             let addr = "127.0.0.1:12345".parse().unwrap();
             let body = bytes::Bytes::from(

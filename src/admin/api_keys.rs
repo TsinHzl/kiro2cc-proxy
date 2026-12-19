@@ -64,6 +64,7 @@ pub async fn create_api_key(
             payload.limit_unit,
             payload.duration_days,
             payload.bound_credential_ids,
+            payload.bound_codex_ids,
         )
     })
     .await
@@ -106,6 +107,7 @@ pub async fn update_api_key(
             payload.limit_unit,
             payload.duration_days,
             payload.bound_credential_ids,
+            payload.bound_codex_ids,
         )
     })
     .await

@@ -78,6 +78,10 @@ pub(crate) async fn post_chat_completions(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if let Some(svc) = crate::codex::route(&state, &body) {
+        let caller = crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
+        return crate::codex::handlers::chat_completions(caller, &headers, &body).await;
+    }
     let incoming = match parse_json_body(&body) {
         Ok(v) => v,
         Err(response) => return *response,
@@ -129,6 +133,10 @@ pub(crate) async fn post_responses(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if let Some(svc) = crate::codex::route(&state, &body) {
+        let caller = crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
+        return crate::codex::handlers::responses(caller, &headers, &body).await;
+    }
     let incoming = match parse_json_body(&body) {
         Ok(v) => v,
         Err(response) => return *response,

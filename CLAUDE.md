@@ -54,6 +54,7 @@ cargo run -- --config app/config/config.json --credentials app/config/credential
 
 - `src/anthropic/` — 协议层：`router.rs`（端点装配）、`middleware.rs`（认证/RPM/用量）、`handlers/`（`post_messages`、`post_messages_cc`、`nonstream`、`stream`、`helpers`）、`converter/`（请求转换）、`stream/`（SSE 状态机）、`types.rs`、`websearch.rs`
   - `stream/` 内部：`state.rs`（状态流转）、`context/`（流式请求上下文与 usage 聚合）、`thinking*.rs`（thinking 标签重建）、`calib.rs`（客户端 token 展示口径）、`credits_footer.rs`（会话 credits 汇总，opt-in）、`echo_guard.rs`（剔除模型回声的 system-reminder）
+- `src/codex/` — Codex 代理（`codexEnabled` 开关，默认关）：ChatGPT Codex 账号池（`account.rs` 存储、`service.rs` 调度/刷新/额度探测、`oauth.rs`）+ 三个协议直连 Codex 上游（`anthropic.rs` / `chat.rs` / `handlers.rs::responses` 透传），在 `post_messages`、`post_messages_cc`、`post_chat_completions`、`post_responses` 入口按 `codex::route`（开关开 + 模型属 `codex/models.rs` + 有未禁用账号）接管，不走 Kiro 链路；Admin 端点 `/api/admin/codex/*`，前端 `components/codex/`
 - `src/openai/` — OpenAI 兼容层，翻译后调用 `anthropic::handlers::post_messages`，不改动 anthropic 实现
 - `src/kiro/` — 上游客户端：`provider/`（发送、重试、故障转移、并发信号量）、`token_manager/`（多账号池、保活）、`parser/`（二进制帧解码）、`model/`（请求/事件/凭据类型）、`endpoint.rs`（4 个限流桶）
 - `src/cache/` — prompt cache 记账：`mod.rs`（四层降级链 `select_final_usage`）、`fingerprint.rs`（账号级前缀指纹）、`breakpoint.rs`（cache_control 断点模拟）、`simulation.rs`（比例兜底）、`cache_miss_diag.rs`（credits 反推命中率 <80% 时的失配诊断）

@@ -38,6 +38,10 @@ pub async fn post_messages(
     headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Response {
+    if let Some(svc) = crate::codex::route(&state, &body) {
+        let caller = crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
+        return crate::codex::handlers::messages(caller, &headers, &body).await;
+    }
     post_messages_inner(state, identity, addr, headers, body, ApiProtocol::Anthropic).await
 }
 
@@ -51,6 +55,9 @@ pub(crate) async fn post_messages_inner(
     body: Bytes,
     protocol: ApiProtocol,
 ) -> Response {
+    if identity.as_ref().is_some_and(|ext| ext.0.codex_only()) {
+        return crate::anthropic::middleware::codex_only_key_rejection();
+    }
     let mut payload = match parse_messages_request(&body) {
         Ok(p) => p,
         Err(resp) => return resp,

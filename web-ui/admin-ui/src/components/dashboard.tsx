@@ -9,6 +9,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { type AccountStatusFilter } from '@/components/account-toolbar'
 import { ApiKeysPanel } from '@/components/api-keys-panel'
+import { CodexAccountsPage } from '@/components/codex/codex-accounts-page'
+import { Segmented } from '@/components/toolbar'
+import { useCodexEnabled } from '@/hooks/use-codex'
 import { ApiKeyDetailPage } from '@/components/api-key-detail-page'
 import { CredentialDetailPage } from '@/components/credential-detail-page'
 import { ThrottleLogPage } from '@/components/throttle-log-page'
@@ -149,6 +152,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const { mutate: resetFailure } = useResetFailure()
   const { mutate: refreshModelCounts } = useRefreshModelCounts()
   const { data: dailyUsageData } = useDailyUsage()
+  const { data: codexEnabledData } = useCodexEnabled()
+  // 账号管理页的数据源：Codex 开关开启时多出一个 Codex 标签，关闭时页面与此前完全一致
+  const [provider, setProvider] = useState<'kiro' | 'codex'>('kiro')
+  const codexOn = codexEnabledData?.enabled === true
   const { data: uiPreferences } = useUiPreferences()
   const { mutate: saveUiPreferences } = useUpdateUiPreferences()
   // 余额拉取逻辑群（缓存清理 / 首次拉取 / 返回刷新 / 切 tab 刷新 / 新增账号拉取 / 积分重算）
@@ -981,6 +988,25 @@ export function Dashboard({ onLogout }: DashboardProps) {
         /* 整页撑满视口的 flex 列：页头/指标条/工具栏自然高度，凭据列表面板吃满剩余空间并在内部滚动。
            56px 补偿 <main> 的 py-7（28px × 2），与使用日志页同口径 */
         <div className="flex h-[calc(100vh-56px)] min-h-[480px] flex-col">
+        {codexOn && (
+          <div className="mb-3 flex shrink-0">
+            <Segmented
+              value={provider}
+              onChange={setProvider}
+              groupLabel={t('codex.providerTabs')}
+              options={[
+                { key: 'kiro', label: 'Kiro', count: allCredentials.length },
+                { key: 'codex', label: 'Codex' },
+              ]}
+            />
+          </div>
+        )}
+        {codexOn && provider === 'codex' ? (
+          <CodexAccountsPage
+            onOpenDocs={() => { setActiveTab('docs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) }}
+          />
+        ) : (
+        <>
         {/* 页头 + 指标条（自本文件拆出，纯代码搬移） */}
         <DashboardHeadMetrics
           total={data?.total ?? 0}
@@ -1072,6 +1098,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
           setDetailCredentialId={setDetailCredentialId}
           handleRefetchBalance={handleRefetchBalance}
         />
+        </>
+        )}
         </div>
         )}
       </main>

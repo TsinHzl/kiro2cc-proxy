@@ -1,0 +1,446 @@
+// Copyright (c) 2026 Harllan He. Licensed under MIT.
+//! Codex 上游协议：请求头与请求体规整、额度窗口（响应头 / wham 接口）解析、429 冷却时长推导。
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use reqwest::header::HeaderMap;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::account::{CodexAccount, CodexUsage};
+
+pub const RESPONSES_URL: &str = "https://chatgpt.com/backend-api/codex/responses";
+pub const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
+const CLIENT_VERSION: &str = "0.177.3";
+const ORIGINATOR: &str = "codex-tui";
+const USER_AGENT: &str =
+    "codex-tui/0.177.3 (Mac OS 15.5.0; arm64) xterm-256color (codex-tui; 0.177.3)";
+const REASONING_INCLUDE: &str = "reasoning.encrypted_content";
+/// 上游一个请求最多接受的工具数
+pub const MAX_TOOLS: usize = 128;
+/// 429 未带重置时间时的默认冷却
+const DEFAULT_COOLDOWN: Duration = Duration::from_secs(120);
+
+/// 给上游请求附上 Codex CLI 形态的请求头
+pub fn with_codex_headers(
+    request: reqwest::RequestBuilder,
+    account: &CodexAccount,
+) -> reqwest::RequestBuilder {
+    let request = request
+        .bearer_auth(&account.access_token)
+        .header("Version", CLIENT_VERSION)
+        .header("Originator", ORIGINATOR)
+        .header("User-Agent", USER_AGENT);
+    if account.chatgpt_account_id.is_empty() {
+        request
+    } else {
+        request.header("Chatgpt-Account-Id", &account.chatgpt_account_id)
+    }
+}
+
+/// 对话请求专用头：事件流 + 会话标识
+pub fn with_session_headers(
+    request: reqwest::RequestBuilder,
+    session_id: &str,
+) -> reqwest::RequestBuilder {
+    request
+        .header("Accept", "text/event-stream")
+        .header("X-Codex-Beta-Features", "remote_compaction_v2")
+        .header("Session-Id", session_id)
+        .header("Thread-Id", session_id)
+        .header("X-Client-Request-Id", session_id)
+}
+
+/// 把 reasoning effort 钳到上游接受的取值
+pub fn normalize_effort(effort: &str) -> Option<&'static str> {
+    match effort.trim().to_lowercase().as_str() {
+        "" => None,
+        "none" => Some("none"),
+        "minimal" => Some("minimal"),
+        "low" => Some("low"),
+        "medium" => Some("medium"),
+        "xhigh" | "max" => Some("xhigh"),
+        "ultra" => Some("ultra"),
+        _ => Some("high"),
+    }
+}
+
+/// 上游 /responses 不接受的顶层字段（采样参数、客户端元数据等）
+const UNSUPPORTED_FIELDS: [&str; 24] = [
+    "max_output_tokens",
+    "max_tokens",
+    "max_completion_tokens",
+    "temperature",
+    "top_p",
+    "frequency_penalty",
+    "presence_penalty",
+    "logprobs",
+    "top_logprobs",
+    "n",
+    "seed",
+    "stop",
+    "user",
+    "logit_bias",
+    "response_format",
+    "serviceTier",
+    "metadata",
+    "stream_options",
+    "reasoning_effort",
+    "truncation",
+    "context_management",
+    "verbosity",
+    "previous_response_id",
+    "prompt_cache_retention",
+];
+
+/// 把任意来源的 Responses 请求规整成 Codex 上游能接受的形态
+pub fn prepare_body(body: &mut Value, session_id: &str) {
+    let Some(map) = body.as_object_mut() else {
+        return;
+    };
+    for field in UNSUPPORTED_FIELDS {
+        map.remove(field);
+    }
+    for field in ["safety_identifier", "disable_response_storage", "type"] {
+        map.remove(field);
+    }
+    // 上游只接受 priority / ultrafast 两档，其余取值（auto、default、flex 等）一律去掉
+    match map.get("service_tier").and_then(Value::as_str) {
+        Some("fast" | "priority") => {
+            map.insert("service_tier".into(), json!("priority"));
+        }
+        Some("ultrafast") => {}
+        Some(_) => {
+            map.remove("service_tier");
+        }
+        None => {}
+    }
+    map.insert("stream".into(), Value::Bool(true));
+    map.insert("store".into(), Value::Bool(false));
+    map.entry("instructions").or_insert_with(|| json!(""));
+    map.insert("prompt_cache_key".into(), json!(session_id));
+    if let Some(input) = map.get_mut("input")
+        && let Some(text) = input.as_str()
+    {
+        *input = json!([{"role": "user", "content": text}]);
+    }
+    if let Some(effort) = map
+        .get_mut("reasoning")
+        .and_then(|r| r.get_mut("effort"))
+        .filter(|e| e.is_string())
+    {
+        match normalize_effort(effort.as_str().unwrap_or_default()) {
+            Some(normalized) => *effort = json!(normalized),
+            None => {
+                map.get_mut("reasoning")
+                    .and_then(Value::as_object_mut)
+                    .map(|r| r.remove("effort"));
+            }
+        }
+    }
+    let include = map.entry("include").or_insert_with(|| json!([]));
+    if let Some(list) = include.as_array_mut()
+        && !list.iter().any(|v| v.as_str() == Some(REASONING_INCLUDE))
+    {
+        list.push(json!(REASONING_INCLUDE));
+    }
+    if let Some(tools) = map.get_mut("tools").and_then(Value::as_array_mut) {
+        tools.truncate(MAX_TOOLS);
+    }
+}
+
+/// 没有显式会话标识时，用「API Key + 模型 + 首条用户消息」派生稳定 ID，让同一对话命中上游缓存
+pub fn derive_session_id(api_key_id: u32, model: &str, first_user_text: &str) -> String {
+    let digest = Sha256::digest(format!("{api_key_id}\0{model}\0{first_user_text}").as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    uuid::Builder::from_random_bytes(bytes)
+        .into_uuid()
+        .to_string()
+}
+
+/// 一个额度窗口的观测值
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowObservation {
+    pub used_percent: f64,
+    pub window_minutes: f64,
+    pub reset_after_secs: Option<f64>,
+}
+
+/// 窗口属于 5h 还是 7d（以上）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Window {
+    FiveHour,
+    Weekly,
+}
+
+fn classify(window_minutes: f64) -> Option<Window> {
+    if window_minutes >= 1440.0 {
+        Some(Window::Weekly)
+    } else if window_minutes >= 60.0 {
+        Some(Window::FiveHour)
+    } else {
+        None
+    }
+}
+
+fn header_f64(headers: &HeaderMap, name: &str) -> Option<f64> {
+    headers.get(name)?.to_str().ok()?.trim().parse().ok()
+}
+
+fn observe_header_window(headers: &HeaderMap, prefix: &str) -> Option<WindowObservation> {
+    let used_percent = header_f64(headers, &format!("{prefix}used-percent"))?;
+    let window_minutes = header_f64(headers, &format!("{prefix}window-minutes"))?;
+    let reset_after_secs =
+        header_f64(headers, &format!("{prefix}reset-after-seconds")).or_else(|| {
+            let reset_at = header_f64(headers, &format!("{prefix}reset-at"))?;
+            Some((reset_at - Utc::now().timestamp() as f64).max(0.0))
+        });
+    Some(WindowObservation {
+        used_percent,
+        window_minutes,
+        reset_after_secs,
+    })
+}
+
+/// 把观测到的窗口写入额度快照。返回是否有任何窗口被更新。
+fn apply_window(usage: &mut CodexUsage, obs: WindowObservation, now: DateTime<Utc>) -> bool {
+    let Some(window) = classify(obs.window_minutes) else {
+        return false;
+    };
+    let reset_at = match obs.reset_after_secs {
+        Some(secs) => now + chrono::Duration::seconds(secs as i64),
+        None => now + chrono::Duration::minutes(obs.window_minutes as i64),
+    };
+    let (percent, reset) = match window {
+        Window::FiveHour => (&mut usage.percent_5h, &mut usage.reset_5h_at),
+        Window::Weekly => (&mut usage.percent_7d, &mut usage.reset_7d_at),
+    };
+    *percent = Some(obs.used_percent);
+    *reset = Some(reset_at);
+    usage.updated_at = Some(now);
+    true
+}
+
+/// 用响应头里的 primary / secondary 窗口刷新额度快照
+pub fn apply_usage_headers(usage: &mut CodexUsage, headers: &HeaderMap) -> bool {
+    let now = Utc::now();
+    let observations: Vec<_> = ["x-codex-primary-", "x-codex-secondary-"]
+        .into_iter()
+        .filter_map(|prefix| observe_header_window(headers, prefix))
+        .collect();
+    observations
+        .into_iter()
+        .map(|obs| apply_window(usage, obs, now))
+        .fold(false, |changed, applied| changed | applied)
+}
+
+/// 从 wham/usage 响应体取窗口并刷新额度快照，返回套餐类型
+pub fn apply_wham_usage(usage: &mut CodexUsage, body: &Value) -> Option<String> {
+    let now = Utc::now();
+    let rate_limit = body.get("rate_limit");
+    for key in ["primary_window", "secondary_window"] {
+        let Some(window) = rate_limit.and_then(|r| r.get(key)) else {
+            continue;
+        };
+        let num = |name: &str| window.get(name).and_then(Value::as_f64);
+        let (Some(used_percent), Some(limit_seconds)) =
+            (num("used_percent"), num("limit_window_seconds"))
+        else {
+            continue;
+        };
+        let reset_after_secs = num("reset_after_seconds")
+            .or_else(|| num("reset_at").map(|at| (at - now.timestamp() as f64).max(0.0)));
+        apply_window(
+            usage,
+            WindowObservation {
+                used_percent,
+                window_minutes: limit_seconds / 60.0,
+                reset_after_secs,
+            },
+            now,
+        );
+    }
+    usage.updated_at = Some(now);
+    body.get("plan_type")
+        .and_then(Value::as_str)
+        .filter(|p| !p.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// 429 之后该账号应冷却多久：优先取错误体里的重置时间，其次取已用满窗口的重置时间
+pub fn cooldown_after_429(body: &str, headers: &HeaderMap) -> Duration {
+    let parsed: Option<Value> = serde_json::from_str(body).ok();
+    let error = parsed.as_ref().and_then(|v| v.get("error"));
+    if let Some(secs) = error
+        .and_then(|e| e.get("resets_at"))
+        .and_then(Value::as_i64)
+        .map(|at| at - Utc::now().timestamp())
+        .filter(|s| *s > 0)
+        .or_else(|| {
+            error
+                .and_then(|e| e.get("resets_in_seconds"))
+                .and_then(Value::as_i64)
+                .filter(|s| *s > 0)
+        })
+    {
+        return Duration::from_secs(secs as u64);
+    }
+    ["x-codex-primary-", "x-codex-secondary-"]
+        .into_iter()
+        .filter_map(|prefix| observe_header_window(headers, prefix))
+        .filter(|obs| obs.used_percent >= 100.0)
+        .filter_map(|obs| obs.reset_after_secs)
+        .fold(None, |best: Option<f64>, secs| {
+            Some(best.map_or(secs, |b| b.max(secs)))
+        })
+        .filter(|secs| *secs > 0.0)
+        .map_or(DEFAULT_COOLDOWN, Duration::from_secs_f64)
+}
+
+/// 请求体里的 usage 汇总（Responses `response.usage`）
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TokenUsage {
+    pub input: u64,
+    pub output: u64,
+    pub cached: u64,
+    pub reasoning: u64,
+}
+
+impl TokenUsage {
+    pub fn from_response_usage(usage: &Value) -> Self {
+        let num = |path: &[&str]| {
+            path.iter()
+                .try_fold(usage, |v, k| v.get(k))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        };
+        Self {
+            input: num(&["input_tokens"]),
+            output: num(&["output_tokens"]),
+            cached: num(&["input_tokens_details", "cached_tokens"]),
+            reasoning: num(&["output_tokens_details", "reasoning_tokens"]),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::header::HeaderValue;
+
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (k, v) in pairs {
+            map.insert(*k, HeaderValue::from_str(v).unwrap());
+        }
+        map
+    }
+
+    #[test]
+    fn prepare_body_forces_codex_shape_and_drops_unsupported_fields() {
+        let mut body = json!({
+            "model": "gpt-5.5", "input": "hi", "temperature": 0.2, "max_output_tokens": 10,
+            "previous_response_id": "x", "reasoning": {"effort": "max"}, "tools": [],
+        });
+        prepare_body(&mut body, "sess");
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["store"], false);
+        assert_eq!(body["instructions"], "");
+        assert_eq!(body["prompt_cache_key"], "sess");
+        assert_eq!(body["input"][0]["content"], "hi");
+        assert_eq!(body["reasoning"]["effort"], "xhigh");
+        assert_eq!(body["include"], json!([REASONING_INCLUDE]));
+        for field in ["temperature", "max_output_tokens", "previous_response_id"] {
+            assert!(body.get(field).is_none(), "{field}");
+        }
+    }
+
+    #[test]
+    fn prepare_body_keeps_only_upstream_service_tiers() {
+        for (given, expected) in [
+            ("fast", Some("priority")),
+            ("priority", Some("priority")),
+            ("ultrafast", Some("ultrafast")),
+            ("flex", None),
+            ("auto", None),
+        ] {
+            let mut body = json!({"service_tier": given});
+            prepare_body(&mut body, "s");
+            assert_eq!(
+                body.get("service_tier").and_then(Value::as_str),
+                expected,
+                "{given}"
+            );
+        }
+    }
+
+    #[test]
+    fn prepare_body_keeps_client_instructions_and_existing_include() {
+        let mut body = json!({"instructions": "be brief", "include": ["a", REASONING_INCLUDE]});
+        prepare_body(&mut body, "s");
+        assert_eq!(body["instructions"], "be brief");
+        assert_eq!(body["include"], json!(["a", REASONING_INCLUDE]));
+    }
+
+    #[test]
+    fn usage_headers_fill_matching_windows() {
+        let map = headers(&[
+            ("x-codex-primary-used-percent", "42.5"),
+            ("x-codex-primary-window-minutes", "300"),
+            ("x-codex-primary-reset-after-seconds", "600"),
+            ("x-codex-secondary-used-percent", "10"),
+            ("x-codex-secondary-window-minutes", "10080"),
+        ]);
+        let mut usage = CodexUsage::default();
+        assert!(apply_usage_headers(&mut usage, &map));
+        assert_eq!(usage.percent_5h, Some(42.5));
+        assert_eq!(usage.percent_7d, Some(10.0));
+        let reset = usage.reset_5h_at.unwrap() - Utc::now();
+        assert!((590..=610).contains(&reset.num_seconds()));
+        assert!(!apply_usage_headers(
+            &mut CodexUsage::default(),
+            &HeaderMap::new()
+        ));
+    }
+
+    #[test]
+    fn wham_usage_maps_windows_and_plan() {
+        let body = json!({
+            "plan_type": "Plus",
+            "rate_limit": {
+                "primary_window": {"used_percent": 30.0, "limit_window_seconds": 18000, "reset_after_seconds": 100},
+                "secondary_window": {"used_percent": 55.0, "limit_window_seconds": 604800, "reset_after_seconds": 5000}
+            }
+        });
+        let mut usage = CodexUsage::default();
+        assert_eq!(apply_wham_usage(&mut usage, &body).as_deref(), Some("plus"));
+        assert_eq!(
+            (usage.percent_5h, usage.percent_7d),
+            (Some(30.0), Some(55.0))
+        );
+    }
+
+    #[test]
+    fn cooldown_prefers_error_body_then_exhausted_window() {
+        let none = HeaderMap::new();
+        let body = r#"{"error":{"type":"usage_limit_reached","resets_in_seconds":3600}}"#;
+        assert_eq!(cooldown_after_429(body, &none), Duration::from_secs(3600));
+        let map = headers(&[
+            ("x-codex-primary-used-percent", "100"),
+            ("x-codex-primary-window-minutes", "300"),
+            ("x-codex-primary-reset-after-seconds", "900"),
+        ]);
+        assert_eq!(cooldown_after_429("{}", &map), Duration::from_secs(900));
+        assert_eq!(cooldown_after_429("oops", &none), DEFAULT_COOLDOWN);
+    }
+
+    #[test]
+    fn derived_session_id_is_stable_per_conversation() {
+        let a = derive_session_id(1, "gpt-5.5", "hello");
+        assert_eq!(a, derive_session_id(1, "gpt-5.5", "hello"));
+        assert_ne!(a, derive_session_id(2, "gpt-5.5", "hello"));
+        assert!(uuid::Uuid::parse_str(&a).is_ok());
+    }
+}

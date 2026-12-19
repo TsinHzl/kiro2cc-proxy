@@ -994,7 +994,7 @@ fn persist_client_token_passthrough(
 
 /// config.json 通用读改写：修改字段后经临时文件 + rename 原子替换，
 /// 避免进程在写入中途崩溃产生半截文件。调用方须先持有 `AdminState.persist_lock`。
-fn persist_config_field(
+pub(crate) fn persist_config_field(
     config_path: &std::path::Path,
     mutate: impl FnOnce(&mut serde_json::Value),
 ) -> anyhow::Result<()> {

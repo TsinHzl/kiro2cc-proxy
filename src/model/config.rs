@@ -232,6 +232,12 @@ pub struct Config {
     #[serde(default)]
     pub show_session_credits: bool,
 
+    /// Codex 代理开关：开启后可在账号管理页添加 ChatGPT Codex 账号，
+    /// 并让 Anthropic / OpenAI 三个协议端点把 Codex 模型（gpt-5.5、gpt-5.6-* 等）路由到这些账号。
+    /// 关闭时 Codex 模块不参与任何请求，Admin UI 与现有行为完全不变。默认 false。
+    #[serde(default)]
+    pub codex_enabled: bool,
+
     /// 隐私脱敏（机密）：请求发往上游前把 API key、私钥、token、密码赋值替换为占位符，
     /// 响应（含流式与工具参数）中再还原。原值只存内存；开启却无法运行时返回 503。默认 false。
     #[serde(default)]
@@ -385,6 +391,7 @@ impl Default for Config {
             thinking_as_text: true,
             thinking_collapse: default_true(),
             show_session_credits: false,
+            codex_enabled: false,
             redact_secrets: false,
             redact_personal: false,
             credential_keep_alive_hours: default_credential_keep_alive_hours(),
@@ -555,6 +562,11 @@ impl Config {
         {
             self.show_session_credits = b;
         }
+        if let Ok(v) = env::var("CODEX_ENABLED")
+            && let Ok(b) = v.parse::<bool>()
+        {
+            self.codex_enabled = b;
+        }
         if let Ok(v) = env::var("REDACT_SECRETS")
             && let Ok(b) = v.parse::<bool>()
         {
@@ -667,6 +679,15 @@ mod tests {
         assert!(config.thinking_collapse);
         let config: Config = serde_json::from_str(r#"{"thinkingCollapse": false}"#).unwrap();
         assert!(!config.thinking_collapse);
+    }
+
+    #[test]
+    fn test_codex_enabled_defaults_to_false() {
+        assert!(!Config::default().codex_enabled);
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert!(!config.codex_enabled);
+        let config: Config = serde_json::from_str(r#"{"codexEnabled": true}"#).unwrap();
+        assert!(config.codex_enabled);
     }
 
     #[test]

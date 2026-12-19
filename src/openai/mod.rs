@@ -20,7 +20,7 @@
 
 mod chat_request;
 mod chat_response;
-mod error;
+pub(crate) mod error;
 mod handlers;
 mod model_map;
 mod responses_request;

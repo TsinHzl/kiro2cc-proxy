@@ -22,6 +22,7 @@ import {
   useRuntimeConfig, useSetRuntimeConfig,
   useAuthKeys, useSetAuthKeys,
 } from '@/hooks/use-credentials'
+import { useCodexEnabled, useSetCodexEnabled } from '@/hooks/use-codex'
 import { extractErrorMessage } from '@/lib/utils'
 import { useWindowScrolled } from '@/hooks/use-window-scrolled'
 import { LANG_STORAGE_KEY } from '@/i18n'
@@ -211,6 +212,8 @@ export function SettingsPanel({
   const { mutate: setDumpKiroBody, isPending: isSettingDumpKiroBody } = useSetDumpKiroBody()
   const { data: debugLogsData, isError: debugLogsError, isLoading: isLoadingDebugLogs } = useDebugLogs()
   const { mutate: setDebugLogsMut, isPending: isSettingDebugLogs } = useSetDebugLogs()
+  const { data: codexEnabledData, isError: codexEnabledError, isLoading: isLoadingCodexEnabled } = useCodexEnabled()
+  const { mutate: setCodexEnabledMut, isPending: isSettingCodexEnabled } = useSetCodexEnabled()
   const { data: authKeysData, isLoading: isLoadingAuthKeys } = useAuthKeys()
   const { mutate: setAuthKeysMut, isPending: isSettingAuthKeys } = useSetAuthKeys()
   const [adminPswDraft, setAdminPswDraft] = useState('')
@@ -369,6 +372,19 @@ export function SettingsPanel({
               <FileText aria-hidden="true" />
               {t('prompts.manage')}
             </Button>
+          </Row>
+          <Row label={t('settings.codexEnabled')} desc={codexEnabledError ? t('common.loadFailed') : t('settings.codexEnabledDesc')}>
+            <Sw
+              label={t('settings.codexEnabled')}
+              on={!!codexEnabledData?.enabled}
+              disabled={codexEnabledError || isLoadingCodexEnabled || isSettingCodexEnabled}
+              onToggle={() =>
+                setCodexEnabledMut(!codexEnabledData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
           </Row>
           <Row label={t('settings.suggestionMode')} desc={suggestionModeError ? t('common.loadFailed') : t('settings.suggestionModeDesc')}>
             <Sw

@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Harllan He. Licensed under MIT.
+// Codex 账号管理接口类型（对应 /api/admin/codex/*）
+
+export type CodexStatus = 'active' | 'rate_limited' | 'unauthorized' | 'error' | 'disabled'
+
+export interface CodexUsage {
+  percent5h: number | null
+  reset5hAt: string | null
+  percent7d: number | null
+  reset7dAt: string | null
+  updatedAt: string | null
+}
+
+export interface CodexAccount {
+  id: number
+  email: string
+  planType: string
+  chatgptAccountId: string
+  status: CodexStatus
+  errorMessage: string | null
+  /** 只有 access_token、无法续期 */
+  atOnly: boolean
+  disabled: boolean
+  cooldownUntil: string | null
+  usage: CodexUsage
+  todayRequests: number
+  todayTokens: number
+  successRequests: number
+  errorRequests: number
+  rateLimitHits: number
+  inputTokens: number
+  outputTokens: number
+  lastUsedAt: string | null
+  lastRefreshAt: string | null
+  expiresAt: string | null
+  createdAt: string
+}
+
+export interface CodexAccountsResponse {
+  accounts: CodexAccount[]
+  total: number
+}
+
+export interface CodexImportResult {
+  ok: boolean
+  email: string | null
+  error: string | null
+}
+
+export type CodexImportKind = 'refresh_token' | 'access_token'
+
+export interface CodexLoginSession {
+  sessionId: string
+  authUrl: string
+}
+
+export interface CodexTestResult {
+  success: boolean
+  message: string
+  latencyMs: number
+  model: string
+}

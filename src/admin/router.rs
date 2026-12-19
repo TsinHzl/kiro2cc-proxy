@@ -167,6 +167,48 @@ pub fn create_admin_router(state: AdminState) -> Router {
             "/config/runtime",
             get(get_runtime_config).put(set_runtime_config),
         )
+        .route(
+            "/config/codex-enabled",
+            get(crate::codex::admin::get_enabled).put(crate::codex::admin::put_enabled),
+        )
+        .route("/codex/accounts", get(crate::codex::admin::list_accounts))
+        .route(
+            "/codex/accounts/import",
+            post(crate::codex::admin::import_accounts),
+        )
+        .route(
+            "/codex/accounts/{id}",
+            delete(crate::codex::admin::delete_account),
+        )
+        .route(
+            "/codex/accounts/{id}/disabled",
+            post(crate::codex::admin::set_disabled),
+        )
+        .route(
+            "/codex/accounts/{id}/reset",
+            post(crate::codex::admin::reset_account),
+        )
+        .route(
+            "/codex/accounts/{id}/refresh",
+            post(crate::codex::admin::refresh_account),
+        )
+        .route(
+            "/codex/accounts/{id}/usage",
+            post(crate::codex::admin::refresh_usage),
+        )
+        .route(
+            "/codex/accounts/{id}/test",
+            post(crate::codex::admin::test_account),
+        )
+        .route("/codex/models", get(crate::codex::admin::list_models))
+        .route(
+            "/codex/oauth/auth-url",
+            post(crate::codex::admin::start_login),
+        )
+        .route(
+            "/codex/oauth/exchange",
+            post(crate::codex::admin::finish_login),
+        )
         .route("/server-info", get(get_server_info))
         .route("/api-keys", get(list_api_keys).post(create_api_key))
         .route("/api-keys/usage", get(get_all_usage))
@@ -262,7 +304,7 @@ mod tests {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let keys = crate::model::api_key::ApiKeyManager::load(dir.join("keys.json")).unwrap();
         let key = keys
-            .create("one".into(), None, None, None, None, None)
+            .create("one".into(), None, None, None, None, None, None)
             .unwrap();
         let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
         let mut state = AdminState::new(

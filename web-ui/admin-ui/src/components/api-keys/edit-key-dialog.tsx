@@ -46,6 +46,7 @@ import {
   type LimitMode,
   type QuotaUnit,
 } from '@/lib/api-key-form'
+import { CodexKeyAccountSection } from '@/components/api-keys/codex-key-account-section'
 import type { ApiKeyItem, BalanceResponse, CredentialStatusItem, UsageSummary } from '@/types/api'
 
 interface EditKeyDialogProps {
@@ -66,6 +67,8 @@ interface EditKeyDialogProps {
   setEditDurationUnit: (v: DurationUnit) => void
   editBoundCredentialIds: number[]
   setEditBoundCredentialIds: (ids: number[]) => void
+  editBoundCodexIds: number[]
+  setEditBoundCodexIds: (ids: number[]) => void
   editSpendingLimitInput: string
   setEditSpendingLimitInput: (v: string) => void
   editLimitUnit: QuotaUnit
@@ -104,6 +107,8 @@ export function EditKeyDialog({
   setEditDurationUnit,
   editBoundCredentialIds,
   setEditBoundCredentialIds,
+  editBoundCodexIds,
+  setEditBoundCodexIds,
   editSpendingLimitInput,
   setEditSpendingLimitInput,
   editLimitUnit,
@@ -446,6 +451,12 @@ export function EditKeyDialog({
               onOpenChange={setEditCredDropdownOpen}
               searchQuery={credSearchQuery}
               onSearchChange={setCredSearchQuery}
+              disabled={isUpdating}
+            />
+
+            <CodexKeyAccountSection
+              selected={editBoundCodexIds}
+              onChange={setEditBoundCodexIds}
               disabled={isUpdating}
             />
           </div>

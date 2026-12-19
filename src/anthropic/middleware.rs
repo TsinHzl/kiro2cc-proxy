@@ -38,6 +38,28 @@ pub struct ApiKeyContext {
     pub id: u32,
     /// 绑定的账号 ID 列表，None 表示不限制
     pub bound_credential_ids: Option<Vec<u64>>,
+    /// 绑定的 Codex 账号 ID 列表，None 表示不限制
+    pub bound_codex_ids: Option<Vec<u64>>,
+}
+
+impl ApiKeyContext {
+    /// 只绑定了 Codex 账号（未绑定任何 Kiro 账号）：这类 Key 不得使用 Kiro 账号池
+    pub fn codex_only(&self) -> bool {
+        self.bound_codex_ids.as_ref().is_some_and(|v| !v.is_empty())
+            && self
+                .bound_credential_ids
+                .as_ref()
+                .is_none_or(|v| v.is_empty())
+    }
+}
+
+/// Codex 专用 Key 请求 Kiro 链路时的拒绝响应
+pub fn codex_only_key_rejection() -> Response {
+    let error = ErrorResponse::new(
+        "permission_error",
+        "This API key is bound to Codex accounts only and cannot use Kiro models",
+    );
+    (StatusCode::FORBIDDEN, Json(error)).into_response()
 }
 
 /// 应用共享状态
@@ -65,6 +87,8 @@ pub struct AppState {
     /// Arc<AtomicBool> 支持运行时热切换：Admin API（PUT /api/admin/config/suggestion-mode）
     /// 修改后即时生效，无需重启；请求 handler 每次读取最新值。
     pub forward_suggestion_mode: Arc<std::sync::atomic::AtomicBool>,
+    /// Codex 账号池（`codexEnabled` 开启且请求模型属于 Codex 模型表时接管请求）
+    pub codex: Option<Arc<crate::codex::CodexService>>,
 }
 
 impl AppState {
@@ -81,7 +105,14 @@ impl AppState {
             breakpoint_cache: None,
             model_cache: Arc::new(RwLock::new(None)),
             forward_suggestion_mode: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            codex: None,
         }
+    }
+
+    /// 设置 Codex 账号池
+    pub fn with_codex(mut self, codex: Arc<crate::codex::CodexService>) -> Self {
+        self.codex = Some(codex);
+        self
     }
 
     /// 设置 KiroProvider
@@ -176,6 +207,7 @@ pub async fn auth_middleware(
                 spending_limit,
                 limit_unit,
                 bound_credential_ids,
+                bound_codex_ids,
             } => {
                 // 额度检查：limit_unit = "credits" 按真实 credits 累计计量，否则按美元估算计量
                 if let (Some(limit), Some(tracker)) = (spending_limit, &state.usage_tracker) {
@@ -222,6 +254,7 @@ pub async fn auth_middleware(
                 request.extensions_mut().insert(ApiKeyContext {
                     id,
                     bound_credential_ids,
+                    bound_codex_ids,
                 });
                 if let Some(text) = preset {
                     return crate::model::system_prompts::ACTIVE
@@ -275,6 +308,20 @@ pub fn cors_layer() -> tower_http::cors::CorsLayer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn codex_only_means_codex_bound_without_kiro_bound() {
+        let ctx = |kiro: Option<Vec<u64>>, codex: Option<Vec<u64>>| ApiKeyContext {
+            id: 1,
+            bound_credential_ids: kiro,
+            bound_codex_ids: codex,
+        };
+        assert!(ctx(None, Some(vec![1])).codex_only());
+        assert!(ctx(Some(vec![]), Some(vec![1])).codex_only());
+        assert!(!ctx(Some(vec![2]), Some(vec![1])).codex_only());
+        assert!(!ctx(None, None).codex_only());
+        assert!(!ctx(None, Some(vec![])).codex_only());
+    }
+
     use super::*;
     use crate::model::api_key::ApiKey;
     use axum::handler::Handler;

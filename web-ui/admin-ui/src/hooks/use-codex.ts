@@ -1,0 +1,72 @@
+// Copyright (c) 2026 Harllan He. Licensed under MIT.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  deleteCodexAccount,
+  finishCodexLogin,
+  getCodexAccounts,
+  getCodexEnabled,
+  importCodexAccounts,
+  refreshCodexAccount,
+  refreshCodexUsage,
+  resetCodexAccount,
+  setCodexAccountDisabled,
+  setCodexEnabled,
+  startCodexLogin,
+  testCodexAccount,
+} from '@/api/codex'
+import type { CodexImportKind } from '@/types/codex'
+
+const ACCOUNTS_KEY = ['codexAccounts']
+
+export function useCodexEnabled() {
+  return useQuery({ queryKey: ['codexEnabled'], queryFn: getCodexEnabled })
+}
+
+export function useSetCodexEnabled() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: setCodexEnabled,
+    // 持久化失败时运行时可能已变化，失败路径也要刷新以与后端对齐
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['codexEnabled'] })
+    },
+  })
+}
+
+/** 开关开启时才拉取账号列表；30s 轮询让用量与状态保持新鲜 */
+export function useCodexAccounts(enabled: boolean) {
+  return useQuery({
+    queryKey: ACCOUNTS_KEY,
+    queryFn: getCodexAccounts,
+    enabled,
+    refetchInterval: 30_000,
+  })
+}
+
+function useAccountMutation<TArg, TResult>(fn: (arg: TArg) => Promise<TResult>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ACCOUNTS_KEY })
+    },
+  })
+}
+
+export const useDeleteCodexAccount = () => useAccountMutation(deleteCodexAccount)
+export const useResetCodexAccount = () => useAccountMutation(resetCodexAccount)
+export const useRefreshCodexAccount = () => useAccountMutation(refreshCodexAccount)
+export const useRefreshCodexUsage = () => useAccountMutation(refreshCodexUsage)
+export const useTestCodexAccount = () =>
+  useAccountMutation(({ id, model }: { id: number; model?: string }) => testCodexAccount(id, model))
+export const useSetCodexDisabled = () =>
+  useAccountMutation(({ id, disabled }: { id: number; disabled: boolean }) => setCodexAccountDisabled(id, disabled))
+export const useImportCodexAccounts = () =>
+  useAccountMutation(({ kind, tokens }: { kind: CodexImportKind; tokens: string[] }) =>
+    importCodexAccounts(kind, tokens),
+  )
+export const useStartCodexLogin = () => useMutation({ mutationFn: startCodexLogin })
+export const useFinishCodexLogin = () =>
+  useAccountMutation(({ sessionId, callbackUrl }: { sessionId: string; callbackUrl: string }) =>
+    finishCodexLogin(sessionId, callbackUrl),
+  )

@@ -1,0 +1,76 @@
+// Copyright (c) 2026 Harllan He. Licensed under MIT.
+import { api } from '@/api/credentials'
+import type { SuccessResponse } from '@/types/api'
+import type {
+  CodexAccount,
+  CodexAccountsResponse,
+  CodexImportKind,
+  CodexImportResult,
+  CodexLoginSession,
+  CodexTestResult,
+} from '@/types/codex'
+
+export async function getCodexEnabled(): Promise<{ enabled: boolean }> {
+  const { data } = await api.get<{ enabled: boolean }>('/config/codex-enabled')
+  return data
+}
+
+export async function setCodexEnabled(enabled: boolean): Promise<SuccessResponse> {
+  const { data } = await api.put<SuccessResponse>('/config/codex-enabled', { enabled })
+  return data
+}
+
+export async function getCodexAccounts(): Promise<CodexAccountsResponse> {
+  const { data } = await api.get<CodexAccountsResponse>('/codex/accounts')
+  return data
+}
+
+export async function importCodexAccounts(
+  kind: CodexImportKind,
+  tokens: string[],
+): Promise<CodexImportResult[]> {
+  const { data } = await api.post<{ results: CodexImportResult[] }>('/codex/accounts/import', { kind, tokens })
+  return data.results
+}
+
+export async function startCodexLogin(): Promise<CodexLoginSession> {
+  const { data } = await api.post<CodexLoginSession>('/codex/oauth/auth-url', {})
+  return data
+}
+
+export async function finishCodexLogin(sessionId: string, callbackUrl: string): Promise<SuccessResponse> {
+  const { data } = await api.post<SuccessResponse>('/codex/oauth/exchange', { sessionId, callbackUrl })
+  return data
+}
+
+export async function deleteCodexAccount(id: number): Promise<SuccessResponse> {
+  const { data } = await api.delete<SuccessResponse>(`/codex/accounts/${id}`)
+  return data
+}
+
+export async function setCodexAccountDisabled(id: number, disabled: boolean): Promise<SuccessResponse> {
+  const { data } = await api.post<SuccessResponse>(`/codex/accounts/${id}/disabled`, { disabled })
+  return data
+}
+
+export async function resetCodexAccount(id: number): Promise<SuccessResponse> {
+  const { data } = await api.post<SuccessResponse>(`/codex/accounts/${id}/reset`, {})
+  return data
+}
+
+/** 刷新令牌并拉取最新额度 */
+export async function refreshCodexAccount(id: number): Promise<CodexAccount> {
+  const { data } = await api.post<CodexAccount>(`/codex/accounts/${id}/refresh`, {})
+  return data
+}
+
+/** 只拉取额度 */
+export async function refreshCodexUsage(id: number): Promise<CodexAccount> {
+  const { data } = await api.post<CodexAccount>(`/codex/accounts/${id}/usage`, {})
+  return data
+}
+
+export async function testCodexAccount(id: number, model?: string): Promise<CodexTestResult> {
+  const { data } = await api.post<CodexTestResult>(`/codex/accounts/${id}/test`, { model })
+  return data
+}

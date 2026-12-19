@@ -841,6 +841,9 @@ pub struct CreateApiKeyRequest {
     /// 绑定的账号 ID 列表
     #[serde(default)]
     pub bound_credential_ids: Option<Vec<u64>>,
+    /// 绑定的 Codex 账号 ID 列表
+    #[serde(default)]
+    pub bound_codex_ids: Option<Vec<u64>>,
 }
 
 /// 更新 API Key 请求
@@ -868,6 +871,9 @@ pub struct UpdateApiKeyRequest {
     /// 绑定的账号 ID 列表（null 表示清除绑定）
     #[serde(default, deserialize_with = "deserialize_optional_vec_u64")]
     pub bound_credential_ids: Option<Option<Vec<u64>>>,
+    /// 绑定的 Codex 账号 ID 列表（null 表示清除绑定）
+    #[serde(default, deserialize_with = "deserialize_optional_vec_u64")]
+    pub bound_codex_ids: Option<Option<Vec<u64>>>,
 }
 
 /// 区分 JSON 中"字段缺失"与"字段为 null"

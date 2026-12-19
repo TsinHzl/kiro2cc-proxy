@@ -498,7 +498,7 @@ fn run_all_benchmarks() {
         let mut last_id = 0u32;
         for i in 0..500 {
             let k = mgr
-                .create(format!("key-{i}"), None, None, None, None, None)
+                .create(format!("key-{i}"), None, None, None, None, None, None)
                 .unwrap();
             last_key = k.key;
             last_id = k.id;

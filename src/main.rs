@@ -6,6 +6,7 @@ mod admin;
 mod admin_ui;
 mod anthropic;
 mod cache;
+mod codex;
 mod common;
 mod http_client;
 mod http_server;
@@ -283,6 +284,24 @@ async fn main() {
         throttle_data_dir.join("failure_log.json")
     );
 
+    // Codex 代理：账号池始终加载（开关只决定是否参与路由），维护任务随进程停机收尾落盘
+    codex::set_enabled(config.codex_enabled);
+    if config.codex_enabled {
+        tracing::info!(
+            "Codex 代理已开启（codexEnabled=true）：Codex 模型请求将路由到 Codex 账号池"
+        );
+    }
+    let codex_service = codex::CodexService::new(
+        throttle_data_dir.join("codex_accounts.json"),
+        proxy_config.as_ref(),
+        config.tls_backend,
+    )
+    .unwrap_or_else(|e| {
+        tracing::error!("加载 Codex 账号失败: {}", e);
+        std::process::exit(1);
+    });
+    let codex_task = codex_service.start_maintenance(shutdown_rx.clone());
+
     // 用 Arc 共享：Admin「测试连接」探针必须与 /v1 链路复用同一 provider
     // （并发信号量与端点级 429 桶状态），因此先包装再分别交给两边
     let kiro_provider = std::sync::Arc::new(
@@ -357,7 +376,8 @@ async fn main() {
         .with_rpm_tracker(rpm_tracker.clone())
         .with_forward_suggestion_mode(config.forward_suggestion_mode)
         .with_forward_suggestion_mode_arc(suggestion_mode.clone())
-        .with_fingerprint_tracker(fingerprint_tracker.clone());
+        .with_fingerprint_tracker(fingerprint_tracker.clone())
+        .with_codex(codex_service.clone());
     let mut cache_maintenance = None;
     let mut breakpoint_cache_handle: Option<Arc<cache::breakpoint::BreakpointCache>> = None;
     if config.prompt_cache_accounting {
@@ -443,7 +463,8 @@ async fn main() {
                 .with_rpm_tracker(rpm_tracker.clone())
                 .with_config_lock(config_lock.clone())
                 .with_config_path(std::path::PathBuf::from(&config_path))
-                .with_geo_resolver(geo_resolver.clone());
+                .with_geo_resolver(geo_resolver.clone())
+                .with_codex(codex_service.clone());
             if let Some(ref manager) = api_key_manager {
                 admin_state = admin_state.with_api_key_manager(manager.clone());
             }
@@ -566,6 +587,10 @@ async fn main() {
         && let Err(e) = task.await
     {
         tracing::error!(error = %e, "断点缓存维护任务异常退出");
+        success = false;
+    }
+    if let Err(e) = codex_task.await {
+        tracing::error!(error = %e, "Codex 维护任务异常退出");
         success = false;
     }
     success &= report_flush(

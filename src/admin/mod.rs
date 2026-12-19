@@ -38,6 +38,7 @@ pub mod types;
 mod ui_preferences_handler;
 mod zip;
 
+pub(crate) use handlers::persist_config_field;
 pub use handlers::remove_legacy_max_rpm_key;
 pub use middleware::AdminState;
 pub use router::create_admin_router;

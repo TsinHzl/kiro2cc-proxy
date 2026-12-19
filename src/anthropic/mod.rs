@@ -27,7 +27,7 @@ pub(crate) mod converter;
 pub(crate) mod handlers;
 pub mod middleware;
 mod router;
-mod stream;
+pub(crate) mod stream;
 pub mod types;
 mod websearch;
 

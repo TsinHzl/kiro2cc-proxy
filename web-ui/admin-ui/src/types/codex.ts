@@ -3,13 +3,18 @@
 
 import type { ModelItem } from '@/types/api'
 
+export interface OfficialClientSplit {
+  credits: number
+  turns: number
+}
+
 export interface OfficialDay {
   date: string
   credits: number
   tokens: number | null
   turns: number | null
   settled: boolean
-  clients: Record<string, number>
+  clients: Record<string, OfficialClientSplit>
   models: Record<string, number>
   modelTurns: Record<string, number>
 }

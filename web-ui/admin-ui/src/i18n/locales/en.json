@@ -684,7 +684,8 @@
     "clientSetupSecretWarn": "Persisted at user level. This file contains an API key — do not commit it to a project repository.",
     "clientSetupSessionHint": "These environment variables apply to the current terminal session. For a permanent setup, add them to ~/.bashrc, ~/.zshrc or the equivalent config file.",
     "clientSetupCodexHint": "Restart Codex after saving config.toml; the client loads the remote model catalog.",
-    "clientSetupOpencodeHint": "Config path: ~/.config/opencode/opencode.json (or opencode.jsonc) — create it manually if missing. The models list comes from currently available models; add or remove entries as needed."
+    "clientSetupOpencodeHint": "Config path: ~/.config/opencode/opencode.json (or opencode.jsonc) — create it manually if missing. The models list comes from currently available models; add or remove entries as needed.",
+    "colRequestShare": "Share"
   },
   "dailyStats": {
     "pageTitle": "Usage Log",
@@ -1490,7 +1491,8 @@
     "trend": "Cost trend · Last {{n}} active days",
     "retries": "Successful failovers",
     "compact": "Compact share",
-    "unknown": "Not collected"
+    "unknown": "Not collected",
+    "clientTurnUnit": "turns"
   },
   "codex": {
     "title": "Codex accounts",

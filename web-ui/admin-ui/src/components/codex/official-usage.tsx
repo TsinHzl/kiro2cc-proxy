@@ -1,12 +1,13 @@
+import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { RefreshCw } from 'lucide-react'
+import { ChevronDown, RefreshCw } from 'lucide-react'
 import { getOfficialHistory } from '@/api/codex'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DistributionRow, HighlightStrip, SignalRow } from '@/components/account-usage-dialog/primitives'
 import { fmtInt, metricPercent } from '@/components/account-usage-dialog/format'
-import { cycleEstimate, officialCredits, officialSummary, officialUsd, splitTotals, unpriced } from '@/lib/codex-usage'
+import { cycleEstimate, officialCredits, officialSummary, officialUsd, splitClientTotals, splitTotals, unpriced } from '@/lib/codex-usage'
 import { formatCompactToken } from '@/lib/locale'
 import type { CodexAccount, OfficialHistory } from '@/types/codex'
 import { UsageTrend } from './local-usage'
@@ -24,8 +25,23 @@ function Breakdown({ title, items, divisor }: { title: string; items: [string, n
   </Card>
 }
 
+function ClientBreakdown({ rows, creditsPerUsd }: { rows: OfficialHistory['rows']; creditsPerUsd: number }) {
+  const { t } = useTranslation()
+  const clients = splitClientTotals(rows)
+  const total = clients.reduce((n, c) => n + c.turns, 0)
+  return <Card className="min-w-0 space-y-2 p-4">
+    <strong>{t('codexStats.clients')}</strong>
+    {!clients.length && <p>{t('codexStats.unavailable')}</p>}
+    {clients.map(client => <DistributionRow key={client.client} label={client.client}
+      valueText={`${fmtInt(client.turns)} ${t('codexStats.clientTurnUnit')}`}
+      detailText={`${officialUsd(client.credits / creditsPerUsd)} · ${officialCredits(client.credits)}`}
+      percent={metricPercent(client.turns, total)} />)}
+  </Card>
+}
+
 function History({ data, account }: { data: OfficialHistory; account: CodexAccount }) {
   const { t } = useTranslation()
+  const [byDayOpen, setByDayOpen] = useState(false)
   const { rows, creditsPerUsd } = data
   if (!rows.length) return <p className="py-8 text-center">{t('codexStats.unavailable')}</p>
   const cycle = cycleEstimate(data, account.usage, Date.now())
@@ -63,14 +79,36 @@ function History({ data, account }: { data: OfficialHistory; account: CodexAccou
     {rows.some(r => r.credits > 0 && !Object.keys(r.models).length) &&
       <p className="text-xs text-warn">{t('codexStats.partial')}</p>}
     <div className="grid gap-3 md:grid-cols-2">
-      <Breakdown title={t('codexStats.clients')} items={splitTotals(rows, 'clients')} divisor={creditsPerUsd} />
+      <ClientBreakdown rows={rows} creditsPerUsd={creditsPerUsd} />
       <Breakdown title={models.length ? t('codexStats.modelCost') : t('codexStats.modelTurns')}
         items={models.length ? models : splitTotals(rows, 'modelTurns')} divisor={models.length ? creditsPerUsd : undefined} />
     </div>
-    <details><summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">{t('codexStats.byDay')}</summary>
-      {rows.map(row => <SignalRow key={row.date} label={`${row.date}${row.settled ? '' : ' *'}`}
-        value={`${unpriced(row) ? '—' : officialUsd(row.credits / creditsPerUsd)} · ${row.tokens == null ? '—' : formatCompactToken(row.tokens)} tok`} />)}
-    </details>
+    <div>
+      <div className="flex">
+        <button
+          type="button"
+          onClick={() => setByDayOpen((open) => !open)}
+          aria-expanded={byDayOpen}
+          className="flex items-center gap-1.5 rounded-[6px] text-left text-[12.5px] font-semibold text-ink transition-colors hover:bg-surface-3 hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <ChevronDown
+            className={`size-[14px] flex-none text-ink-3 transition-transform ${byDayOpen ? '' : '-rotate-90'}`}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          {t('codexStats.byDay')}
+        </button>
+      </div>
+      {byDayOpen && (
+        <div className="mt-2 space-y-2">
+          {rows.map(row => {
+            const tokens = row.tokens == null ? '—' : formatCompactToken(row.tokens)
+            const value = unpriced(row) ? `${tokens} tok` : `${officialUsd(row.credits / creditsPerUsd)} · ${tokens} tok`
+            return <SignalRow key={row.date} label={`${row.date}${row.settled ? '' : ' *'}`} value={value} />
+          })}
+        </div>
+      )}
+    </div>
   </>
 }
 

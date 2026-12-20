@@ -33,6 +33,15 @@ struct Amounts {
 struct Client {
     client_id: String,
     credits: f64,
+    #[serde(default)]
+    turns: Option<u64>,
+}
+
+/// 按客户端聚合后的用量拆分（credits 与轮次分别累加）
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+struct ClientSplit {
+    credits: f64,
+    turns: u64,
 }
 
 #[derive(Deserialize)]
@@ -70,7 +79,7 @@ struct Row {
     turns: Option<u64>,
     tokens: Option<u64>,
     settled: bool,
-    clients: BTreeMap<String, f64>,
+    clients: BTreeMap<String, ClientSplit>,
     models: BTreeMap<String, f64>,
     model_turns: BTreeMap<String, u64>,
 }
@@ -122,11 +131,15 @@ fn rows(
         if credits < 0.0 || result.contains_key(&d.date) {
             return Err(StatusCode::BAD_GATEWAY);
         }
-        let mut clients = BTreeMap::new();
+        let mut clients: BTreeMap<String, ClientSplit> = BTreeMap::new();
         for client in d.clients.unwrap_or_default() {
-            if client.credits > 0.0 {
-                *clients.entry(client.client_id).or_default() += client.credits;
+            let turns = client.turns.unwrap_or(0);
+            if client.credits <= 0.0 && turns == 0 {
+                continue;
             }
+            let entry = clients.entry(client.client_id).or_default();
+            entry.credits += client.credits;
+            entry.turns += turns;
         }
         let models = allocate(shares.remove(&d.date).unwrap_or_default(), credits);
         let model_turns = d
@@ -222,7 +235,12 @@ mod tests {
     fn official_history_normalizes_each_day_and_preserves_missing_values() {
         let date = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
         let raw = json!({"group_by":"day","data":[
-            {"date":"2026-12-10","totals":{"credits":20,"turns":3,"text_total_tokens":123}},
+            {"date":"2026-12-10","totals":{"credits":20,"turns":3,"text_total_tokens":123},
+             "clients":[
+                {"client_id":"CODEX_CLI","credits":0.0,"turns":3883},
+                {"client_id":"CODEX_DESKTOP_APP","credits":5.0,"turns":11},
+                {"client_id":"CODEX_UNKNOWN_DEFAULT","credits":0.0,"turns":0}
+             ]},
             {"date":"2026-12-11","totals":{"credits":4}}
         ]});
         let split = json!({"group_by":"day","units":"percent","data":[
@@ -237,6 +255,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(parsed[0].models["A · standard"], 15.0);
+        // clients：credits 为 0 但 turns > 0 的客户端保留轮次；全 0 的丢弃
+        assert_eq!(parsed[0].clients.len(), 2);
+        assert_eq!(parsed[0].clients["CODEX_CLI"].credits, 0.0);
+        assert_eq!(parsed[0].clients["CODEX_CLI"].turns, 3883);
+        assert_eq!(parsed[0].clients["CODEX_DESKTOP_APP"].credits, 5.0);
+        assert_eq!(parsed[0].clients["CODEX_DESKTOP_APP"].turns, 11);
+        assert!(!parsed[0].clients.contains_key("CODEX_UNKNOWN_DEFAULT"));
         assert!(parsed[0].settled);
         assert!(!parsed[1].settled);
         assert_eq!(parsed[1].tokens, None);

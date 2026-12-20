@@ -684,7 +684,8 @@
     "clientSetupSecretWarn": "用户级持久配置。此文件包含 API 密钥，请勿提交到项目仓库。",
     "clientSetupSessionHint": "这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。",
     "clientSetupCodexHint": "保存 config.toml 后重启 Codex；客户端会加载远程模型目录。",
-    "clientSetupOpencodeHint": "配置文件路径：~/.config/opencode/opencode.json（或 opencode.jsonc），不存在需手动创建；models 清单来自当前可用模型，可按需增删。"
+    "clientSetupOpencodeHint": "配置文件路径：~/.config/opencode/opencode.json（或 opencode.jsonc），不存在需手动创建；models 清单来自当前可用模型，可按需增删。",
+    "colRequestShare": "占比"
   },
   "dailyStats": {
     "pageTitle": "使用日志",
@@ -1488,7 +1489,8 @@
     "trend": "费用趋势 · 最近 {{n}} 个活跃日",
     "retries": "换号后成功的请求",
     "compact": "Compact 占比",
-    "unknown": "未采集此项数据"
+    "unknown": "未采集此项数据",
+    "clientTurnUnit": "轮"
   },
   "codex": {
     "title": "Codex 账号",

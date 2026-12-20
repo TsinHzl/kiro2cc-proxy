@@ -64,3 +64,19 @@ test('无数据不生成日均；趋势截取最近 60 个活跃日不改变统�
   assert.equal(result.trend.length, 60)
   assert.equal(result.trend[0].date, '2026-01-02')
 })
+
+test('按客户端拆分累加整个窗口的 credits 与轮次，按金额降序并列按轮次降序', async () => {
+  const { splitClientTotals } = await import('../src/lib/codex-usage.ts')
+  const rows = [
+    { clients: { CODEX_CLI: { credits: 0, turns: 100 }, CODEX_DESKTOP_APP: { credits: 5, turns: 2 } } },
+    { clients: { CODEX_CLI: { credits: 0, turns: 50 }, CODEX_DESKTOP_APP: { credits: 1, turns: 1 } } },
+  ]
+  const result = splitClientTotals(rows)
+  assert.equal(result[0].client, 'CODEX_DESKTOP_APP')
+  assert.equal(result[0].credits, 6)
+  assert.equal(result[0].turns, 3)
+  assert.equal(result[1].client, 'CODEX_CLI')
+  assert.equal(result[1].credits, 0)
+  assert.equal(result[1].turns, 150)
+  assert.deepEqual(splitClientTotals([]), [])
+})

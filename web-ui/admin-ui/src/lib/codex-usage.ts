@@ -22,6 +22,22 @@ export function officialCredits(value: number) {
   return value > 0 && value < 0.01 ? '<0.01 credits' : `${value.toFixed(2)} credits`
 }
 
+/** 按客户端聚合整个窗口的 credits 与轮次，按金额降序、并列按轮次降序 */
+export function splitClientTotals(
+  rows: OfficialDay[],
+): Array<{ client: string; credits: number; turns: number }> {
+  const totals = new Map<string, { client: string; credits: number; turns: number }>()
+  for (const day of rows) {
+    for (const [client, value] of Object.entries(day.clients)) {
+      const entry = totals.get(client) ?? { client, credits: 0, turns: 0 }
+      entry.credits += value.credits ?? 0
+      entry.turns += value.turns ?? 0
+      totals.set(client, entry)
+    }
+  }
+  return [...totals.values()].sort((a, b) => b.credits - a.credits || b.turns - a.turns)
+}
+
 export function splitTotals(rows: OfficialDay[], key: 'clients' | 'models' | 'modelTurns') {
   const totals = new Map<string, number>()
   for (const day of rows) {

@@ -568,6 +568,7 @@ export function useCredentialUsageStats(id: number | null, days: number, enabled
     },
     enabled: enabled && id !== null && id > 0,
     refetchInterval: 60000,
+    placeholderData: keepPreviousData,
   })
 }
 

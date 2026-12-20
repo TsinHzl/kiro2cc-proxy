@@ -13,6 +13,7 @@ import type { UsageLogFilter } from '@/types/api'
 const MODEL_COLS: { labelKey: string; num?: boolean }[] = [
   { labelKey: 'common.colModel' },
   { labelKey: 'apiKeys.colRequests', num: true },
+  { labelKey: 'apiKeys.colRequestShare', num: true },
   { labelKey: 'apiKeys.colInputTokens', num: true },
   { labelKey: 'apiKeys.colOutputTokens', num: true },
   { labelKey: 'common.colCost', num: true },
@@ -47,6 +48,7 @@ export function ModelAggPanel({
     return <div className="mt-[15px] text-[12px] text-ink-3">{t('common.loadFailed')}</div>
   }
   if (!data || data.length === 0) return null
+  const totalRequests = data.reduce((sum, m) => sum + m.requests, 0)
 
   return (
     <div className="mt-[15px]">
@@ -81,13 +83,18 @@ export function ModelAggPanel({
                 </tr>
               </thead>
               <tbody className="[&_tr:last-child>td]:border-b-0">
-                {data.map((m) => (
+                {data.map((m) => {
+                  const share = totalRequests > 0 ? (m.requests / totalRequests) * 100 : 0
+                  return (
                   <tr key={m.model} className={ROW_HOVER}>
                     <td className={CELL}>
                       <span className={`font-mono text-[12px] ${getModelColor(m.model)}`}>{m.model}</span>
                     </td>
-                    <td className={`${CELL} text-right font-mono text-[12px] tabular-nums text-ink-2`}>
+                    <td className={`${CELL} text-right font-mono text-[12px] font-semibold tabular-nums text-ink`}>
                       {m.requests.toLocaleString(localeTag())}
+                    </td>
+                    <td className={`${CELL} text-right font-mono text-[12px] tabular-nums text-ink-2`}>
+                      {share.toFixed(2)}%
                     </td>
                     {/* 紧凑缩写避免超长数字撑高行高；完整值挂在 title 上，悬停可查 */}
                     <td
@@ -109,7 +116,8 @@ export function ModelAggPanel({
                       {m.credits.toFixed(4)}
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </TableScroll>

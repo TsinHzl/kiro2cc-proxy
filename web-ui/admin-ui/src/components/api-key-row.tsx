@@ -188,8 +188,8 @@ export function ApiKeyRow({
       {/* 绑定账号（原「权限范围」降级）：未绑定即全局策略，余额明细挂 title */}
       <td className={CELL}>
         {bound.length === 0 ? (
-          <span className="inline-flex items-center gap-[5px] whitespace-nowrap text-[11.5px] text-ink-3">
-            <Globe className="size-[13px] flex-none" strokeWidth={1.7} />
+          <span className="inline-flex items-center gap-[5px] whitespace-nowrap rounded-[6px] border border-transparent bg-brand-soft px-[7px] py-px text-[11px] font-medium text-brand">
+            <Globe className="size-[12px] flex-none" strokeWidth={1.7} />
             {t('apiKeys.boundAll')}
           </span>
         ) : (

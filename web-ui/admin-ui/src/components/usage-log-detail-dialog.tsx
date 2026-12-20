@@ -75,6 +75,9 @@ export function UsageLogDetailDialog({ record, geo, onClose }: UsageLogDetailDia
   const breakdown = shown ? buildUsageCostBreakdown(shown, shown.pricing) : null
   const billed = shown ? shown.outcome == null : false
   const credits = shown ? recordCredits(shown) : 0
+  // Codex 请求没有 Kiro credits，只展示美元估算；失败 / 取消不计费
+  const showCredits = billed && shown?.isCodex !== true
+  const creditsText = showCredits ? t('usageLogDetail.creditsValue', { value: credits.toFixed(4) }) : null
   const hitRate = shown ? cacheHitRate(shown) : null
   const speed = shown
     ? outputSpeedTokPerSec(shown.outputTokens, shown.durationMs, shown.firstTokenMs)
@@ -151,7 +154,7 @@ export function UsageLogDetailDialog({ record, geo, onClose }: UsageLogDetailDia
               <div className="rounded-xl bg-surface-2 px-3 py-2.5">
                 <div className="text-[11px] text-ink-3">{t('usageLogDetail.summaryCost')}</div>
                 <div className="mt-1 font-mono text-[14px] font-semibold tabular-nums text-ink">
-                  {billed ? `${credits.toFixed(4)} Credits` : '—'}
+                  {creditsText ?? (billed && breakdown?.totalCost != null ? formatCost(breakdown.totalCost) : '—')}
                 </div>
               </div>
             </div>
@@ -194,8 +197,9 @@ export function UsageLogDetailDialog({ record, geo, onClose }: UsageLogDetailDia
                     : t('usageLogDetail.noPricingHint')}
                 </span>
                 <span className="font-mono tabular-nums text-ink">
-                  {billed && breakdown.totalCost != null && `${formatCost(breakdown.totalCost)} · `}
-                  {billed ? `${credits.toFixed(4)} Credits` : '—'}
+                  {billed && breakdown.totalCost != null && formatCost(breakdown.totalCost)}
+                  {billed && breakdown.totalCost != null && creditsText && ' · '}
+                  {creditsText ?? (billed && breakdown.totalCost != null ? null : '—')}
                 </span>
               </div>
             )}

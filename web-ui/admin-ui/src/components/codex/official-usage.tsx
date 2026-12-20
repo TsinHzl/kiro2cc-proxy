@@ -103,7 +103,8 @@ function History({ data, account }: { data: OfficialHistory; account: CodexAccou
         <div className="mt-2 space-y-2">
           {rows.map(row => {
             const tokens = row.tokens == null ? '—' : formatCompactToken(row.tokens)
-            const value = unpriced(row) ? `${tokens} tok` : `${officialUsd(row.credits / creditsPerUsd)} · ${tokens} tok`
+            const tokenText = t('usageDetail.tokCount', { n: tokens })
+            const value = unpriced(row) ? tokenText : `${officialUsd(row.credits / creditsPerUsd)} · ${tokenText}`
             return <SignalRow key={row.date} label={`${row.date}${row.settled ? '' : ' *'}`} value={value} />
           })}
         </div>

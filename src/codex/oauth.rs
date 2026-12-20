@@ -12,6 +12,8 @@ pub const AUTHORIZE_URL: &str = "https://auth.openai.com/oauth/authorize";
 pub const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 /// OpenAI 只注册了这个本地回调地址，授权后浏览器会跳到该地址（页面打不开属正常）
 pub const REDIRECT_URI: &str = "http://localhost:1455/auth/callback";
+/// 令牌有效期上限（秒）：超出视为授权服务返回异常
+const MAX_EXPIRES_IN_SECS: i64 = 7 * 24 * 60 * 60;
 const SCOPES: &str = "openid profile email offline_access";
 
 /// 从 id_token / access_token 的 JWT 载荷里解析出的账号身份
@@ -98,7 +100,10 @@ impl TokenSet {
         }
         tokens.push(self.access_token.as_str());
         let mut identity = identity_from_tokens(&tokens);
-        identity.expires_at = Some(Utc::now() + chrono::Duration::seconds(self.expires_in));
+        // expires_in 来自外部响应：越界时退回 1 小时，避免 panic
+        identity.expires_at = chrono::Duration::try_seconds(self.expires_in)
+            .and_then(|d| Utc::now().checked_add_signed(d))
+            .or_else(|| Utc::now().checked_add_signed(chrono::Duration::hours(1)));
         identity
     }
 }
@@ -164,10 +169,12 @@ async fn post_token(
                 None => String::new(),
             })
             .unwrap_or_default();
-        let mut shown = body.chars().take(300).collect::<String>();
-        if let Some(secret) = redact {
-            shown = shown.replace(secret, "[REDACTED]");
-        }
+        // 先脱敏再截断：令牌跨越截断位置时不会留下残片
+        let redacted = match redact {
+            Some(secret) if !secret.is_empty() => body.replace(secret, "[REDACTED]"),
+            _ => body.clone(),
+        };
+        let shown = redacted.chars().take(300).collect::<String>();
         return Err(OauthError {
             permanent: PERMANENT_CODES.contains(&code.as_str()),
             message: format!("授权服务返回 {status}: {shown}"),
@@ -188,7 +195,10 @@ async fn post_token(
         access_token,
         refresh_token: parsed.refresh_token.filter(|t| !t.trim().is_empty()),
         id_token: parsed.id_token,
-        expires_in: parsed.expires_in.filter(|s| *s > 0).unwrap_or(3600),
+        expires_in: parsed
+            .expires_in
+            .filter(|s| (1..=MAX_EXPIRES_IN_SECS).contains(s))
+            .unwrap_or(3600),
     })
 }
 
@@ -297,6 +307,19 @@ mod tests {
     fn jwt(claims: Value) -> String {
         let enc = |v: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v);
         format!("{}.{}.sig", enc(b"{}"), enc(claims.to_string().as_bytes()))
+    }
+
+    #[test]
+    fn identity_survives_absurd_expires_in() {
+        let set = TokenSet {
+            access_token: jwt(serde_json::json!({})),
+            refresh_token: None,
+            id_token: None,
+            expires_in: i64::MAX,
+        };
+        // 不 panic，并回退到一个合理的未来时间
+        let expires = set.identity().expires_at.expect("fallback expiry");
+        assert!(expires > Utc::now());
     }
 
     #[test]

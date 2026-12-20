@@ -74,7 +74,12 @@ export function CodexAccountsPage({
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [page, setPage] = useState(1)
-  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [selectedRaw, setSelected] = useState<Set<number>>(new Set())
+  // 已删除的账号（单行删除、其他页面操作）不能继续留在选中集合里，否则页脚计数与批量操作会带上它们
+  const selected = useMemo(() => {
+    const live = new Set(accounts.map((a) => a.id))
+    return new Set([...selectedRaw].filter((id) => live.has(id)))
+  }, [selectedRaw, accounts])
   const [addOpen, setAddOpen] = useState(false)
   const [testId, setTestId] = useState<number | null>(null)
   const [usage, setUsage] = useState<CodexAccount | null>(null)

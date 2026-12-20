@@ -29,6 +29,10 @@ const REASONING_INCLUDE: &str = "reasoning.encrypted_content";
 pub const MAX_TOOLS: usize = 128;
 /// 429 未带重置时间时的默认冷却
 const DEFAULT_COOLDOWN: Duration = Duration::from_secs(120);
+/// 429 冷却上限：更长的值视为上游异常，按上限处理
+const MAX_COOLDOWN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// 单个额度窗口最长按 366 天计；inf / NaN / 负数 / 超界一律视为非法观测值
+const MAX_WINDOW_SECS: f64 = 366.0 * 24.0 * 60.0 * 60.0;
 
 /// 给上游请求附上 Codex CLI 形态的请求头
 pub fn with_codex_headers(
@@ -207,7 +211,22 @@ fn classify(window_minutes: f64) -> Option<Window> {
 }
 
 fn header_f64(headers: &HeaderMap, name: &str) -> Option<f64> {
-    headers.get(name)?.to_str().ok()?.trim().parse().ok()
+    headers
+        .get(name)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+}
+
+/// `now` 之后 `secs` 秒；非有限、负数或超过窗口上限时返回 None，绝不 panic
+fn checked_reset_at(now: DateTime<Utc>, secs: f64) -> Option<DateTime<Utc>> {
+    if !secs.is_finite() || !(0.0..=MAX_WINDOW_SECS).contains(&secs) {
+        return None;
+    }
+    now.checked_add_signed(chrono::Duration::try_seconds(secs as i64)?)
 }
 
 fn observe_header_window(headers: &HeaderMap, prefix: &str) -> Option<WindowObservation> {
@@ -231,8 +250,12 @@ fn apply_window(usage: &mut CodexUsage, obs: WindowObservation, now: DateTime<Ut
         return false;
     };
     let reset_at = match obs.reset_after_secs {
-        Some(secs) => now + chrono::Duration::seconds(secs as i64),
-        None => now + chrono::Duration::minutes(obs.window_minutes as i64),
+        Some(secs) => checked_reset_at(now, secs),
+        None => checked_reset_at(now, obs.window_minutes * 60.0),
+    };
+    // 非法观测值：放弃本次窗口更新，不让账号被长期标记为用满
+    let Some(reset_at) = reset_at else {
+        return false;
     };
     let (percent, reset) = match window {
         Window::FiveHour => (&mut usage.percent_5h, &mut usage.reset_5h_at),
@@ -457,30 +480,31 @@ pub async fn get_subscription(
 pub fn cooldown_after_429(body: &str, headers: &HeaderMap) -> Duration {
     let parsed: Option<Value> = serde_json::from_str(body).ok();
     let error = parsed.as_ref().and_then(|v| v.get("error"));
-    if let Some(secs) = error
+    let body_secs = error
         .and_then(|e| e.get("resets_at"))
         .and_then(Value::as_i64)
-        .map(|at| at - Utc::now().timestamp())
+        .and_then(|at| at.checked_sub(Utc::now().timestamp()))
         .filter(|s| *s > 0)
         .or_else(|| {
             error
                 .and_then(|e| e.get("resets_in_seconds"))
                 .and_then(Value::as_i64)
                 .filter(|s| *s > 0)
-        })
-    {
-        return Duration::from_secs(secs as u64);
+        });
+    if let Some(secs) = body_secs {
+        return Duration::from_secs(secs as u64).min(MAX_COOLDOWN);
     }
     ["x-codex-primary-", "x-codex-secondary-"]
         .into_iter()
         .filter_map(|prefix| observe_header_window(headers, prefix))
         .filter(|obs| obs.used_percent >= 100.0)
         .filter_map(|obs| obs.reset_after_secs)
+        .filter(|secs| secs.is_finite() && *secs > 0.0)
         .fold(None, |best: Option<f64>, secs| {
             Some(best.map_or(secs, |b| b.max(secs)))
         })
-        .filter(|secs| *secs > 0.0)
-        .map_or(DEFAULT_COOLDOWN, Duration::from_secs_f64)
+        .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+        .map_or(DEFAULT_COOLDOWN, |d| d.min(MAX_COOLDOWN))
 }
 
 /// 请求体里的 usage 汇总（Responses `response.usage`）
@@ -702,6 +726,40 @@ mod tests {
         ]);
         assert_eq!(cooldown_after_429("{}", &map), Duration::from_secs(900));
         assert_eq!(cooldown_after_429("oops", &none), DEFAULT_COOLDOWN);
+    }
+
+    #[test]
+    fn abnormal_header_numbers_neither_panic_nor_poison_windows() {
+        for bad in ["inf", "1e400", "NaN", "-5", "1e18", "9e15"] {
+            let map = headers(&[
+                ("x-codex-primary-used-percent", "100"),
+                ("x-codex-primary-window-minutes", "300"),
+                ("x-codex-primary-reset-after-seconds", bad),
+            ]);
+            let mut usage = CodexUsage::default();
+            // 非法重置时间：不 panic；非有限值丢弃后回退窗口时长，越界值不写入窗口
+            apply_usage_headers(&mut usage, &map);
+            if let Some(at) = usage.reset_5h_at {
+                assert!(at <= Utc::now() + chrono::Duration::hours(6), "{bad}");
+            }
+            let cooldown = cooldown_after_429("{}", &map);
+            assert!(cooldown <= MAX_COOLDOWN, "{bad}");
+        }
+        let map = headers(&[
+            ("x-codex-primary-used-percent", "100"),
+            ("x-codex-primary-window-minutes", "inf"),
+        ]);
+        let mut usage = CodexUsage::default();
+        assert!(!apply_usage_headers(&mut usage, &map));
+    }
+
+    #[test]
+    fn cooldown_from_error_body_is_capped() {
+        let none = HeaderMap::new();
+        let body = r#"{"error":{"resets_in_seconds":9000000000000000000}}"#;
+        assert_eq!(cooldown_after_429(body, &none), MAX_COOLDOWN);
+        let body = format!(r#"{{"error":{{"resets_at":{}}}}}"#, i64::MIN);
+        assert_eq!(cooldown_after_429(&body, &none), DEFAULT_COOLDOWN);
     }
 
     #[test]

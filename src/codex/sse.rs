@@ -28,8 +28,10 @@ pub trait Translator: Send + 'static {
 pub struct StreamOutcome {
     pub usage: TokenUsage,
     pub first_token_ms: Option<u64>,
-    /// 流在终态事件前中断，或上游以 failed 结束
+    /// 流在终态事件前中断，或上游以 failed / error 事件结束
     pub error: Option<String>,
+    /// 客户端在终态事件前断开：不是上游错误，调用方不应计入账号失败
+    pub client_aborted: bool,
 }
 
 /// 启动后台任务消费上游流，把翻译后的 SSE 作为响应体返回。
@@ -61,6 +63,16 @@ pub fn stream_response<T: Translator>(
                 let SseItem::Event { data, .. } = item else {
                     continue;
                 };
+                // 失败终态仍原样翻译转发给客户端，但记账必须按失败处理
+                match data["type"].as_str() {
+                    Some("response.failed") => {
+                        error.get_or_insert_with(|| failure_message(&data["response"]["error"]));
+                    }
+                    Some("error") => {
+                        error.get_or_insert_with(|| failure_message(&data));
+                    }
+                    _ => {}
+                }
                 for out in translator.on_event(&data) {
                     first_token_ms.get_or_insert_with(|| started.elapsed().as_millis() as u64);
                     if tx.send(Ok(Bytes::from(out))).is_err() {
@@ -74,7 +86,8 @@ pub fn stream_response<T: Translator>(
             }
         }
 
-        if !translator.terminated() && error.is_none() {
+        // 客户端先断开时不归因为上游中断
+        if !client_gone && !translator.terminated() && error.is_none() {
             error = Some("上游响应在完成前中断".into());
         }
         if !client_gone {
@@ -88,6 +101,7 @@ pub fn stream_response<T: Translator>(
             usage: translator.usage(),
             first_token_ms,
             error,
+            client_aborted: client_gone && !translator.terminated(),
         });
     });
     Body::from_stream(futures::stream::unfold(rx, |mut rx| async move {
@@ -287,6 +301,61 @@ mod tests {
         let outcome = rx.await.unwrap();
         assert_eq!((outcome.usage.input, outcome.usage.output), (9, 4));
         assert!(outcome.error.is_none() && outcome.first_token_ms.is_some());
+    }
+
+    #[tokio::test]
+    async fn stream_response_records_failed_event_as_error() {
+        for event in [
+            json!({"type": "response.failed", "response": {"error": {"message": "quota"}}}),
+            json!({"type": "error", "message": "quota"}),
+        ] {
+            let response = upstream(vec![json!({"type": "response.created"}), event]).await;
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let body = stream_response(
+                response,
+                AnthropicStream::new("m"),
+                Instant::now(),
+                move |o| {
+                    tx.send(o).ok();
+                },
+            );
+            let text = String::from_utf8(
+                axum::body::to_bytes(body, usize::MAX)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            // 错误事件仍转发给客户端，但记账按失败处理
+            assert!(text.contains("event: error"));
+            let outcome = rx.await.unwrap();
+            assert_eq!(outcome.error.as_deref(), Some("quota"));
+            assert!(!outcome.client_aborted);
+        }
+    }
+
+    #[tokio::test]
+    async fn client_disconnect_is_not_an_upstream_error() {
+        let response = upstream(vec![
+            json!({"type": "response.output_text.delta", "delta": "a"}),
+            json!({"type": "response.output_text.delta", "delta": "b"}),
+            completed(),
+        ])
+        .await;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let body = stream_response(
+            response,
+            AnthropicStream::new("m"),
+            Instant::now(),
+            move |o| {
+                tx.send(o).ok();
+            },
+        );
+        // 单线程运行时：后台任务尚未开始读取，此时丢弃响应体即模拟客户端先断开
+        drop(body);
+        let outcome = rx.await.unwrap();
+        assert!(outcome.client_aborted);
+        assert!(outcome.error.is_none());
     }
 
     #[tokio::test]

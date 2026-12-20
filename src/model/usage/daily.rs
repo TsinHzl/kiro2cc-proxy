@@ -527,6 +527,7 @@ impl UsageTracker {
                 let credits_saved = r
                     .credits_used
                     .map(|cu| r.estimated_cost * get_k_ref(&r.model) - cu);
+                let is_codex = r.codex.is_some();
                 UsageRecordItem {
                     api_key_id: r.api_key_id,
                     api_key_name: None,
@@ -553,6 +554,7 @@ impl UsageTracker {
                     error_message: r.error_message,
                     protocol: r.protocol,
                     pricing: None,
+                    is_codex,
                 }
             })
             .collect();

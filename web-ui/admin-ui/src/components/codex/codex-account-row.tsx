@@ -77,6 +77,11 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
   const { t } = useTranslation()
   const nowMs = useNowTick()
   const numFmt = localeTag()
+  // 可见文本是请求数 / Token 数：accessible name 必须带上这两个数值，而不是只念按钮用途
+  const todayLabel = t('codex.todayTitle', {
+    requests: account.todayRequests.toLocaleString(numFmt),
+    tokens: account.todayTokens.toLocaleString(numFmt),
+  })
   const label = codexLabel(account)
   const visual = codexStatusVisual(account.status)
   const setDisabled = useSetCodexDisabled()
@@ -210,22 +215,19 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
         <Button
           variant="ghost"
           className="gap-2.5 px-1 font-mono text-[11.5px] tabular-nums"
-          aria-label={t('usageDetail.title')}
           onClick={() => onUsage(account)}
-          title={t('codex.todayTitle', {
-            requests: account.todayRequests.toLocaleString(numFmt),
-            tokens: account.todayTokens.toLocaleString(numFmt),
-          })}
+          title={todayLabel}
+          aria-label={todayLabel}
         >
           <span className={`inline-flex items-center gap-1 ${account.todayRequests > 0 ? 'font-semibold text-ink' : 'text-ink-3'}`}>
             <Activity className="size-3 flex-none text-brand" aria-hidden="true" />
             {account.todayRequests.toLocaleString(numFmt)}
-            <span className="font-sans text-[10.5px] font-normal text-ink-3">req</span>
+            <span className="font-sans text-[10.5px] font-normal text-ink-3">{t('codex.unitRequests')}</span>
           </span>
           <span className={`inline-flex items-center gap-1 ${account.todayTokens > 0 ? 'font-semibold text-ink' : 'text-ink-3'}`}>
             <Sparkles className="size-3 flex-none text-ok" aria-hidden="true" />
             {formatCompactToken(account.todayTokens)}
-            <span className="font-sans text-[10.5px] font-normal text-ink-3">tok</span>
+            <span className="font-sans text-[10.5px] font-normal text-ink-3">{t('codex.unitTokens')}</span>
           </span>
         </Button>
       </td>

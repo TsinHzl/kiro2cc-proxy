@@ -375,6 +375,8 @@ export interface UsageRecord {
   protocol?: ApiProtocol
   /** 模型公开定价（仅管理端返回，未收录模型缺省） */
   pricing?: ModelPricing | null
+  /** 由 Codex 账号池处理：没有 Kiro credits，界面只展示美元估算 */
+  isCodex?: boolean
 }
 
 /** 请求入口协议 */

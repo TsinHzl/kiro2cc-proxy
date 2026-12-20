@@ -346,18 +346,31 @@ pub(crate) fn is_suggestion_mode_request(payload: &MessagesRequest) -> bool {
         .messages
         .last()
         .filter(|m| m.role == "user")
-        .is_some_and(|m| match &m.content {
-            serde_json::Value::String(s) => s.starts_with("[SUGGESTION MODE"),
-            // 标记固定位于消息首部：仅检查首块，避免首块为普通文本、
-            // 后续块恰好以标记开头时误吞整条正常消息
-            serde_json::Value::Array(blocks) => blocks.first().is_some_and(|b| {
-                b.get("type").and_then(|v| v.as_str()) == Some("text")
-                    && b.get("text")
-                        .and_then(|t| t.as_str())
-                        .is_some_and(|t| t.starts_with("[SUGGESTION MODE"))
-            }),
-            _ => false,
-        })
+        .is_some_and(|m| is_suggestion_content(&m.content))
+}
+
+/// 与 [`is_suggestion_mode_request`] 同一判据，直接作用于原始请求 JSON（Codex 直连路径用）
+pub(crate) fn is_suggestion_mode_json(req: &serde_json::Value) -> bool {
+    req["messages"]
+        .as_array()
+        .and_then(|m| m.last())
+        .filter(|m| m["role"] == "user")
+        .is_some_and(|m| is_suggestion_content(&m["content"]))
+}
+
+fn is_suggestion_content(content: &serde_json::Value) -> bool {
+    match content {
+        serde_json::Value::String(s) => s.starts_with("[SUGGESTION MODE"),
+        // 标记固定位于消息首部：仅检查首块，避免首块为普通文本、
+        // 后续块恰好以标记开头时误吞整条正常消息
+        serde_json::Value::Array(blocks) => blocks.first().is_some_and(|b| {
+            b.get("type").and_then(|v| v.as_str()) == Some("text")
+                && b.get("text")
+                    .and_then(|t| t.as_str())
+                    .is_some_and(|t| t.starts_with("[SUGGESTION MODE"))
+        }),
+        _ => false,
+    }
 }
 
 /// 取文本前 `max_chars` 个字符作预览：控制字符（换行、制表等）替换为空格，
@@ -662,6 +675,18 @@ mod tests {
     fn suggestion_marker_not_at_start_misses() {
         let p = request_with_last_message("user", json!("请问 [SUGGESTION MODE 是什么协议？"));
         assert!(!is_suggestion_mode_request(&p));
+    }
+
+    #[test]
+    fn suggestion_json_matches_typed_detection() {
+        let hit = json!({"messages": [
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": [{"type": "text", "text": "[SUGGESTION MODE: x]"}]}
+        ]});
+        assert!(is_suggestion_mode_json(&hit));
+        let miss = json!({"messages": [{"role": "user", "content": "请问 [SUGGESTION MODE"}]});
+        assert!(!is_suggestion_mode_json(&miss));
+        assert!(!is_suggestion_mode_json(&json!({})));
     }
 
     #[test]

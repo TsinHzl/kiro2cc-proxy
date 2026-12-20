@@ -296,3 +296,19 @@ async fn test_usage_records_fill_api_key_metadata_and_pricing() {
     assert!(records[3].get("apiKeyMasked").is_none());
     assert_eq!(records[3]["pricing"]["input"], 5.0);
 }
+
+#[test]
+fn usage_filter_treats_blank_codex_account_id_as_unset() {
+    let state = super::tests::empty_admin_state();
+    for query in [
+        "codex_account_id=",
+        "codex_account_id= ",
+        "api_key_id=&codex_account_id=",
+    ] {
+        let filter = super::parse_usage_filter(&state, &parse_test_query(query))
+            .unwrap_or_else(|e| panic!("{query}: {e}"));
+        assert!(filter.codex.is_none(), "{query}");
+    }
+    // 非空但非法的值仍然报错
+    assert!(super::parse_usage_filter(&state, &parse_test_query("codex_account_id=abc")).is_err());
+}

@@ -51,6 +51,7 @@ impl UsageTracker {
                 let credits_saved = r
                     .credits_used
                     .map(|cu| r.estimated_cost * get_k_ref(&r.model) - cu);
+                let is_codex = r.codex.is_some();
                 UsageRecordItem {
                     api_key_id: r.api_key_id,
                     api_key_name: None,
@@ -77,6 +78,7 @@ impl UsageTracker {
                     error_message: r.error_message,
                     protocol: r.protocol,
                     pricing: None,
+                    is_codex,
                 }
             })
             .collect();
@@ -179,6 +181,9 @@ pub struct UsageRecordItem {
     /// 模型公开定价（仅管理端补齐，未收录模型为 None）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pricing: Option<UsageRecordPricing>,
+    /// 是否由 Codex 账号池处理：这类记录没有 Kiro credits，前端不展示 credits
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_codex: bool,
 }
 
 impl UsageTracker {
@@ -225,6 +230,7 @@ impl UsageTracker {
                 let credits_saved = r
                     .credits_used
                     .map(|cu| r.estimated_cost * get_k_ref(&r.model) - cu);
+                let is_codex = r.codex.is_some();
                 UsageRecordItem {
                     api_key_id: r.api_key_id,
                     api_key_name: None,
@@ -251,6 +257,7 @@ impl UsageTracker {
                     error_message: r.error_message,
                     protocol: r.protocol,
                     pricing: None,
+                    is_codex,
                 }
             })
             .collect();

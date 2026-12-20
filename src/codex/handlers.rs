@@ -157,10 +157,15 @@ struct Finished {
     started: Instant,
     is_stream: bool,
     error: Option<String>,
+    /// 客户端中途取消：不计账号失败，也不写用量
+    client_aborted: bool,
 }
 
 /// 记账：账号统计 + API Key 用量
 fn finish(caller: &Caller, dialect: Dialect, done: Finished) {
+    if done.client_aborted && done.error.is_none() {
+        return;
+    }
     if let Some(error) = &done.error {
         caller
             .svc
@@ -219,6 +224,16 @@ async fn execute<T: Translator>(
         session,
         stream,
     } = job;
+    // Codex 直连不经过隐私脱敏链：开关开启时拒绝转发，避免密钥 / 个人信息原文外发
+    if crate::redact::Scope::current().any() {
+        tracing::error!("隐私脱敏已开启，但 Codex 直连路径尚不支持脱敏，拒绝转发请求");
+        return dialect.error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "api_error",
+            "Privacy redaction is enabled but not supported for Codex models; request was not forwarded"
+                .into(),
+        );
+    }
     prepare_body(&mut body, &session);
     let effort = body["reasoning"]["effort"].as_str().map(str::to_string);
     let started = Instant::now();
@@ -252,6 +267,7 @@ async fn execute<T: Translator>(
                         started,
                         is_stream: true,
                         error: outcome.error,
+                        client_aborted: outcome.client_aborted,
                     },
                 );
             },
@@ -276,6 +292,7 @@ async fn execute<T: Translator>(
                     started,
                     is_stream: false,
                     error: None,
+                    client_aborted: false,
                 },
             );
             Json(payload).into_response()
@@ -294,6 +311,7 @@ async fn execute<T: Translator>(
                     started,
                     is_stream: false,
                     error: Some(message.clone()),
+                    client_aborted: false,
                 },
             );
             dialect.error(StatusCode::BAD_GATEWAY, "api_error", message)
@@ -321,6 +339,19 @@ pub async fn messages(caller: Caller, headers: &HeaderMap, body: &[u8]) -> Respo
         Ok(v) => v,
         Err(resp) => return *resp,
     };
+    // 与 Kiro 链路一致：默认拦截 Claude Code 的输入建议请求，不转发、不消耗 Codex 额度
+    if !caller
+        .state
+        .forward_suggestion_mode
+        .load(std::sync::atomic::Ordering::Relaxed)
+        && crate::anthropic::handlers::is_suggestion_mode_json(&req)
+    {
+        tracing::info!("拦截 Suggestion Mode 输入建议请求，返回空响应（不转发 Codex）");
+        return crate::anthropic::handlers::suggestion_mode_response(
+            req["stream"].as_bool().unwrap_or(false),
+            req["model"].as_str().unwrap_or_default(),
+        );
+    }
     let converted = match anthropic::convert_request(&req) {
         Ok(c) => c,
         Err(message) => return bad_request(dialect, message),

@@ -714,7 +714,17 @@ impl UsageTracker {
             user_agent,
             protocol,
         } = options;
-        let cost = calculate_cost(&model, input_tokens, output_tokens);
+        // Codex 请求按 Codex 公开价估算，不能落入 Claude 的 Sonnet 兜底价
+        let cost = if codex.is_some() {
+            pricing::calculate_codex_cost(
+                &model,
+                input_tokens,
+                output_tokens,
+                cache_read_input_tokens.unwrap_or(0),
+            )
+        } else {
+            calculate_cost(&model, input_tokens, output_tokens)
+        };
         let mut records = self.records.write();
         let record = UsageRecord {
             api_key_id,

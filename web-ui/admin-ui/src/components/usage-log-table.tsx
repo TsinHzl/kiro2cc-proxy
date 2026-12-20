@@ -303,7 +303,7 @@ export function UsageLogTable({
                     {billed ? formatCost(record.estimatedCost) : <span className="text-ink-3">—</span>}
                   </td>
                   <td className={`${CELL} text-right font-mono text-[12px] font-medium tabular-nums text-brand`}>
-                    {billed ? recordCredits(record).toFixed(4) : <span className="text-ink-3">—</span>}
+                    {billed && !record.isCodex ? recordCredits(record).toFixed(4) : <span className="text-ink-3">—</span>}
                   </td>
                 </tr>
               )

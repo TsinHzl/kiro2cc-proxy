@@ -350,6 +350,20 @@ async fn main() {
         // 此刻尚未开始服务请求，无并发风险。
         manager.seed_id_counter_at_least(tracker.max_api_key_id());
 
+        // Codex 账号编号同理：存量 Key 绑定里出现过的最大编号也要纳入计数器，
+        // 否则已删除账号的编号会被新账号复用，旧 Key 随之获得新账号的使用权。
+        let max_bound_codex_id = manager
+            .list()
+            .iter()
+            .filter_map(|k| k.bound_codex_ids.as_ref())
+            .flatten()
+            .copied()
+            .max()
+            .unwrap_or(0);
+        codex_service
+            .store
+            .seed_id_counter_at_least(max_bound_codex_id);
+
         tracing::info!("API Key 多用户管理已启用");
         (Some(manager), Some(tracker))
     } else {

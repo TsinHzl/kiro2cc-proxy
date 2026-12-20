@@ -81,9 +81,9 @@ function Overview({ stats, days }: Props & { days: number }) {
       </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-3">
-      <HighlightStrip label={t('codexStats.peakCost')} value={s.peakCost.date} detail={`${usd(s.peakCost.cost)} · ${fmtInt(s.peakCost.requests)} req`} />
-      <HighlightStrip label={t('usageDetail.highestRequestDay')} value={s.peakRequests.date} detail={`${fmtInt(s.peakRequests.requests)} req · ${usd(s.peakRequests.cost)}`} />
-      <HighlightStrip label={t('usageDetail.topModel')} value={s.topModel.model} detail={`${fmtInt(s.topModel.requests)} req · ${formatCompactToken(tokens(s.topModel))} tok`} />
+      <HighlightStrip label={t('codexStats.peakCost')} value={s.peakCost.date} detail={`${usd(s.peakCost.cost)} · ${t('usageDetail.reqCount', { n: fmtInt(s.peakCost.requests) })}`} />
+      <HighlightStrip label={t('usageDetail.highestRequestDay')} value={s.peakRequests.date} detail={`${t('usageDetail.reqCount', { n: fmtInt(s.peakRequests.requests) })} · ${usd(s.peakRequests.cost)}`} />
+      <HighlightStrip label={t('usageDetail.topModel')} value={s.topModel.model} detail={`${t('usageDetail.reqCount', { n: fmtInt(s.topModel.requests) })} · ${t('usageDetail.tokCount', { n: formatCompactToken(tokens(s.topModel)) })}`} />
     </div>
   </>
 }
@@ -111,7 +111,7 @@ function Distribution({ title, rows }: { title: string; rows: Row[] }) {
     <div className="max-h-72 space-y-2 overflow-y-auto">
       {sorted.map(row => <DistributionRow key={row.id} label={row.label} badge={row.badge} percent={share(row)}
         valueText={metric === 'cost' ? usd(row.cost) : metric === 'tokens' ? formatCompactToken(tokens(row)) : fmtInt(row.requests)}
-        detailText={`${fmtInt(row.requests)} req · ${formatCompactToken(tokens(row))} tok · ${usd(row.cost)}`} />)}
+        detailText={`${t('usageDetail.reqCount', { n: fmtInt(row.requests) })} · ${t('usageDetail.tokCount', { n: formatCompactToken(tokens(row)) })} · ${usd(row.cost)}`} />)}
     </div>
   </Card>
 }

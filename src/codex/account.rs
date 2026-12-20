@@ -171,6 +171,8 @@ impl CodexAccount {
 /// 账号池：内存快照 + 脏标记，由后台任务与关停流程落盘
 pub struct AccountStore {
     path: PathBuf,
+    /// 历史最大已分配编号：删除账号不回退，避免旧 Key 绑定被新账号继承
+    counter_path: PathBuf,
     accounts: RwLock<Vec<CodexAccount>>,
     next_id: AtomicU64,
     dirty: AtomicBool,
@@ -184,9 +186,16 @@ impl AccountStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e.into()),
         };
-        let next_id = accounts.iter().map(|a| a.id).max().unwrap_or(0) + 1;
+        let counter_path = path.with_file_name("codex_account_id_counter.json");
+        let counter = std::fs::read_to_string(&counter_path)
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let live_max = accounts.iter().map(|a| a.id).max().unwrap_or(0);
+        let next_id = live_max.max(counter) + 1;
         Ok(Self {
             path,
+            counter_path,
             accounts: RwLock::new(accounts),
             next_id: AtomicU64::new(next_id),
             dirty: AtomicBool::new(false),
@@ -227,11 +236,29 @@ impl AccountStore {
             existing.clone()
         } else {
             account.id = self.next_id.fetch_add(1, Ordering::Relaxed);
+            self.persist_counter(account.id);
             accounts.push(account.clone());
             account
         };
         self.dirty.store(true, Ordering::Release);
         saved
+    }
+
+    /// 持久化历史最大编号（先落盘再发放，删除不回退）
+    fn persist_counter(&self, id: u64) {
+        if let Err(e) = atomic_write(&self.counter_path, id.to_string().as_bytes()) {
+            tracing::warn!(error = %e, "写入 Codex 账号编号计数器失败");
+        }
+    }
+
+    /// 用存量 API Key 绑定里出现过的最大编号补齐计数器。
+    /// 计数器文件首次不存在时（所有存量部署），仅凭当前账号推算会漏掉已删除账号的高位编号。
+    pub fn seed_id_counter_at_least(&self, max_id: u64) {
+        let _guard = self.accounts.write();
+        if max_id >= self.next_id.load(Ordering::Relaxed) {
+            self.next_id.store(max_id + 1, Ordering::Relaxed);
+            self.persist_counter(max_id);
+        }
     }
 
     pub fn remove(&self, id: u64) -> bool {
@@ -415,5 +442,30 @@ mod tests {
         assert_eq!(saved.stats.today_tokens, 15);
         assert_eq!(saved.last_error.as_deref(), Some("boom"));
         assert_eq!(reloaded.upsert(account("n@x.com")).id, a.id + 1);
+    }
+
+    #[test]
+    fn ids_are_not_reused_after_removing_the_highest_account() {
+        let store = store();
+        store.upsert(account("a@x.com"));
+        let b = store.upsert(account("b@x.com"));
+        assert!(store.remove(b.id));
+        // 同进程内不回退
+        let c = store.upsert(account("c@x.com"));
+        assert!(c.id > b.id);
+        // 重启后也不回退
+        assert!(store.remove(c.id));
+        let reloaded = AccountStore::load(store.path.clone()).unwrap();
+        assert!(reloaded.upsert(account("d@x.com")).id > c.id);
+    }
+
+    #[test]
+    fn counter_can_be_seeded_from_existing_key_bindings() {
+        let store = store();
+        store.seed_id_counter_at_least(7);
+        assert_eq!(store.upsert(account("a@x.com")).id, 8);
+        // 种子低于当前计数器时不回退
+        store.seed_id_counter_at_least(3);
+        assert_eq!(store.upsert(account("b@x.com")).id, 9);
     }
 }

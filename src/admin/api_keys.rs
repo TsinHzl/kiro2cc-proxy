@@ -713,8 +713,8 @@ fn parse_usage_filter(
         None | Some("") => None,
         Some(v) => Some(v.parse::<u64>().map_err(|_| "credential_id 须为非负整数")?),
     };
-    let codex = match params.get("codex_account_id") {
-        None => None,
+    let codex = match params.get("codex_account_id").map(|s| s.trim()) {
+        None | Some("") => None,
         Some(_) if credential_id.is_some() => return Err("不能同时筛选 Kiro 和 Codex 账号"),
         Some(raw) => {
             let id = raw.parse::<u64>().map_err(|_| "Codex 账号编号无效")?;

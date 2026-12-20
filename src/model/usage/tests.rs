@@ -3251,3 +3251,41 @@ fn canonical_model_name_keeps_codex_models_and_still_merges_kiro_aliases() {
     );
     assert_eq!(canonical_model_name("GPT 6.2 Astra"), "gpt-6.2-astra");
 }
+
+#[tokio::test]
+async fn codex_requests_are_priced_with_codex_rates_not_the_claude_fallback() {
+    use crate::model::usage::{CodexIdentity, CodexRequest};
+    let path = temp_usage_path("codex_pricing");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let codex = Some(CodexRequest {
+        account: CodexIdentity {
+            id: 1,
+            created_at: chrono::Utc::now(),
+        },
+        retried: false,
+    });
+    // gpt-6.2-astra：输入 $8 / 缓存读取 $0.4 / 输出 $40（每百万 tokens）
+    // 1M 输入中 500K 命中缓存，另 100K 输出：0.5×8 + 0.5×0.4 + 0.1×40 = 8.2
+    tracker.record(
+        1,
+        "gpt-6.2-astra".to_string(),
+        1_000_000,
+        100_000,
+        RecordOptions {
+            codex,
+            cache_read_input_tokens: Some(500_000),
+            ..Default::default()
+        },
+    );
+    let page = tracker.get_records_paged(1, 1, 10, &HashMap::new());
+    let item = &page.records[0];
+    assert!(
+        (item.estimated_cost - 8.2).abs() < 1e-9,
+        "{}",
+        item.estimated_cost
+    );
+    assert!(item.is_codex);
+    // 同一模型名走 Kiro 链路仍是原兜底价，不受影响
+    assert!((calculate_cost("gpt-6.2-astra", 1_000_000, 100_000) - 4.5).abs() < 1e-9);
+    cleanup_usage_path(&path);
+}

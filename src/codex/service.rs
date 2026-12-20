@@ -73,7 +73,8 @@ pub struct CodexService {
     reset_credits_url: String,
     reset_credits_consume_url: String,
     subscriptions_url: String,
-    refresh_lock: tokio::sync::Mutex<()>,
+    /// 按账号加锁：一个账号的慢续期不拖住其它账号的请求前续期与后台维护
+    refresh_locks: Mutex<HashMap<u64, Arc<tokio::sync::Mutex<()>>>>,
     reset_locks: Mutex<HashMap<u64, Arc<tokio::sync::Mutex<()>>>>,
     logins: Mutex<HashMap<String, PendingLogin>>,
 }
@@ -97,7 +98,7 @@ impl CodexService {
             reset_credits_url: upstream::RESET_CREDITS_URL.to_string(),
             reset_credits_consume_url: upstream::RESET_CREDITS_CONSUME_URL.to_string(),
             subscriptions_url: upstream::SUBSCRIPTIONS_URL.to_string(),
-            refresh_lock: tokio::sync::Mutex::new(()),
+            refresh_locks: Mutex::new(HashMap::new()),
             reset_locks: Mutex::new(HashMap::new()),
             logins: Mutex::new(HashMap::new()),
         })
@@ -145,8 +146,7 @@ impl CodexService {
                 Err(err @ SendError::Rejected { status, .. })
                     if !matches!(status.as_u16(), 401 | 403 | 429 | 500..=599) =>
                 {
-                    self.store
-                        .record_error(account.id, &format!("上游返回 {status}"));
+                    // send_via 已按状态码落账，这里只决定不换账号，不能重复计数
                     return Err(err);
                 }
                 Err(err) => last = Some(err),
@@ -247,7 +247,13 @@ impl CodexService {
 
     /// 刷新账号令牌。`force=false` 时若令牌已被他人刷新（不再临近过期）则直接返回现状。
     pub async fn refresh_account(&self, id: u64, force: bool) -> Result<CodexAccount, String> {
-        let _guard = self.refresh_lock.lock().await;
+        let lock = self
+            .refresh_locks
+            .lock()
+            .entry(id)
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone();
+        let _guard = lock.lock().await;
         let account = self.store.get(id).ok_or("账号不存在")?;
         if !force && !account.expires_within(REFRESH_BEFORE_REQUEST_SECS) {
             return Ok(account);
@@ -401,7 +407,7 @@ impl CodexService {
             .ok_or_else(|| "账号不存在".to_string())?;
         // wham/usage 实测不返回订阅到期字段：额度刷新后顺带同步一次订阅到期时间
         // （best-effort，失败不影响额度刷新结果）
-        if account.subscription_expires_at.is_none() {
+        if subscription_needs_sync(&account) {
             let _ = self.sync_subscription(id).await;
         }
         self.store.get(id).ok_or_else(|| "账号不存在".to_string())
@@ -662,19 +668,27 @@ impl CodexService {
             {
                 tracing::warn!(account = account.id, error = %e, "Codex 令牌刷新失败");
             }
+            // refresh_usage 成功时已在内部补查订阅到期；这里只在它失败时兜底，避免每轮重复请求
             if probe_usage && let Err(e) = self.refresh_usage(account.id).await {
                 tracing::warn!(account = account.id, error = %e, "Codex 额度探测失败");
-            }
-            if probe_usage
-                && self
+                if self
                     .store
                     .get(account.id)
-                    .is_some_and(|a| a.subscription_expires_at.is_none())
-            {
-                let _ = self.sync_subscription(account.id).await;
+                    .is_some_and(|a| subscription_needs_sync(&a))
+                {
+                    let _ = self.sync_subscription(account.id).await;
+                }
             }
         }
     }
+}
+
+/// 订阅到期时间缺失或已过期（可能已续费）时需要重新同步；
+/// 仅判断「缺失」会让已过期的旧日期永远阻止续费后的同步
+fn subscription_needs_sync(account: &CodexAccount) -> bool {
+    account
+        .subscription_expires_at
+        .is_none_or(|expires| expires <= Utc::now())
 }
 
 fn new_account(
@@ -800,6 +814,29 @@ mod tests {
         Arc::new(svc)
     }
 
+    #[test]
+    fn subscription_sync_is_needed_when_missing_or_expired() {
+        let mut account = new_account(
+            "t".into(),
+            None,
+            oauth::Identity {
+                email: "a@x.com".into(),
+                chatgpt_account_id: "acct".into(),
+                plan_type: "plus".into(),
+                expires_at: None,
+                subscription_expires_at: None,
+            },
+        );
+        assert!(subscription_needs_sync(&account));
+        account.subscription_expires_at = Some(Utc::now() - chrono::Duration::days(1));
+        assert!(
+            subscription_needs_sync(&account),
+            "旧日期已过期，续费后必须重新同步"
+        );
+        account.subscription_expires_at = Some(Utc::now() + chrono::Duration::days(20));
+        assert!(!subscription_needs_sync(&account));
+    }
+
     #[tokio::test]
     async fn rate_limited_account_is_cooled_down_and_next_account_serves() {
         let hits = Arc::new(AtomicUsize::new(0));
@@ -839,6 +876,10 @@ mod tests {
             _ => panic!("400 应原样返回而不是换账号"),
         }
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+        // 单次 400 只计一次失败，不能被 send / send_via 重复落账
+        let stats = svc.store.get(1).unwrap().stats;
+        assert_eq!(stats.error_requests, 1);
+        assert_eq!(stats.today_requests, 1);
     }
 
     #[tokio::test]

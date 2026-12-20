@@ -128,7 +128,7 @@ Client (Anthropic SSE format)
 | `outputTokensIncludeThinking` | `false` | 客户端 output_tokens 是否含 thinking（Anthropic 官方口径为包含） |
 | `thinkingAsText` / `thinkingCollapse` | `true` / `true` | 出站 thinking 改写为 text 块 / 结束后折叠为可折叠块（仅 Claude Code 入口；回传历史时自动剥离，上游看不到） |
 | `showSessionCredits` | `false` | 回复末尾附 turn/session credits 汇总（`stream/credits_footer.rs`） |
-| `redactSecrets` / `redactPersonal` | `false` / `false` | 隐私脱敏：发往上游前把密钥类 / 个人信息类内容替换为确定性占位符 `{{KIND_xxxxxxxx}}`，响应（非流式、SSE、工具参数）自动还原；原文只存内存；开启但引擎不可用返回 503 不转发。实现在 `src/redact/`，HMAC 密钥落 `redact.key`（已 gitignore） |
+| `redactSecrets` / `redactPersonal` | `false` / `false` | 隐私脱敏：发往上游前把密钥类 / 个人信息类内容替换为确定性占位符 `{{KIND_xxxxxxxx}}`，响应（非流式、SSE、工具参数）自动还原；原文只存内存；开启但引擎不可用返回 503 不转发；Codex 直连路径尚不支持脱敏，开关开启时 Codex 模型请求返回 503。实现在 `src/redact/`，HMAC 密钥落 `redact.key`（已 gitignore） |
 | `forwardSuggestionMode` | `false` | Claude Code 输入建议请求（末条含 `[SUGGESTION MODE`）默认拦截返回空、不转发不计费 |
 | `writeChunkingMaxLines` | `300` | 工具参数分块写入行数上限；设 0 关闭，大块参数可能触发上游约 240s 重置 |
 | `modelsOfficialAliases` | `false` | `/v1/models` 为点号 ID 追加连字符别名，供下游网关生成映射 |

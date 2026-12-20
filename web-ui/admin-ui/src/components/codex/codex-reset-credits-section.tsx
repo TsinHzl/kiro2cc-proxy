@@ -52,7 +52,9 @@ export function CodexResetCreditsSection({ account }: { account: CodexAccount })
         </div>
       )}
       {done && !error && (
-        <div className="text-[11.5px] text-ok">{t('codexResetCredits.resetCreditsSuccess')}</div>
+        <div className="text-[11.5px] text-ok" role="status">
+          {t('codexResetCredits.resetCreditsSuccess')}
+        </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">

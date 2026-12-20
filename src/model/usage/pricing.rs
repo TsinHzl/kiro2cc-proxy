@@ -65,6 +65,28 @@ fn pricing_of_lower(model_lower: &str) -> ModelPricing {
     }
 }
 
+/// Codex 请求的美元估算：按 Codex 公开参考价计费（与详情弹窗 / 模型页同一口径）。
+///
+/// Responses 的 `input_tokens` 已含缓存命中，故普通输入 = 总输入 − 缓存读取。
+/// 未收录的 Codex 模型没有参考价，按 0 处理，不套用 Claude 兜底价。
+pub(crate) fn calculate_codex_cost(
+    model: &str,
+    input_tokens: i32,
+    output_tokens: i32,
+    cache_read_tokens: i32,
+) -> f64 {
+    let Some(price) = crate::admin::codex_model_pricing(&model.trim().to_lowercase()) else {
+        return 0.0;
+    };
+    let input = input_tokens.max(0);
+    let cached = cache_read_tokens.max(0).min(input);
+    let uncached = input - cached;
+    let per_mtok = |tokens: i32, rate: f64| tokens.max(0) as f64 / 1_000_000.0 * rate;
+    per_mtok(uncached, price.input)
+        + per_mtok(cached, price.cache_read)
+        + per_mtok(output_tokens, price.output)
+}
+
 /// 平台级 credits/USD 换算率，按模型档位差异化（代理实测 2026-06-25）。
 /// 仅供 usage 报表 credits_saved（estimated_cost × k_ref - credits_used）使用；
 /// 缓存读取反推已改用 `get_claude_credit_rates` 的实测费率，不再依赖本值。

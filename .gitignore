@@ -42,6 +42,9 @@ server.env
 /app/config/chat_sessions/
 /app/config/ui_preferences.json
 system_prompt_presets.json
+# Codex 账号池（明文 access_token / refresh_token）与编号计数器；不带路径前缀以覆盖自定义配置目录
+codex_accounts.json
+codex_account_id_counter.json
 
 # Playwright MCP 调试临时文件
 /.playwright-mcp/

@@ -103,7 +103,7 @@ function History({ data, account, todayUtc }: { data: OfficialHistory; account: 
       </div>
       {byDayOpen && (
         <div className="mt-2 space-y-2">
-          {rows.map(row => {
+          {[...rows].sort((a, b) => b.date.localeCompare(a.date)).map(row => {
             const tokens = row.tokens == null ? '—' : formatCompactToken(row.tokens)
             const tokenText = t('usageDetail.tokCount', { n: tokens })
             const value = unpriced(row) ? tokenText : `${officialUsd(row.credits / creditsPerUsd)} · ${tokenText}`

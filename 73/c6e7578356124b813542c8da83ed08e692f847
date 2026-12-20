@@ -1,0 +1,25 @@
+src/admin/changelog_data.rs
+  afa95bd18919144b 72-88
+Cargo.toml
+  afa95bd18919144b 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "73c6e7578356124b813542c8da83ed08e692f847",
+  "prompts": {
+    "afa95bd18919144b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed3b0f77-1ad4-4695-909a-ec7823d4cdd4",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 23,
+      "total_deletions": 5,
+      "accepted_lines": 19,
+      "overriden_lines": 0
+    }
+  }
+}

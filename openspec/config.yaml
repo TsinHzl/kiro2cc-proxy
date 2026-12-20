@@ -6,41 +6,42 @@
 schema: spec-driven
 
 context: |
-  Tech stack: Rust 2024 edition；axum 0.8（HTTP 路由）、tokio 1.x full（async runtime）、reqwest 0.12（rustls-tls + socks）、serde/serde_json、tracing + tracing-subscriber（可热重载日志）、parking_lot 0.12、rust-embed 8（静态资源嵌入）、tiktoken-rs 0.12（cl100k_base BPE 计数）、clap 4.5、crc 3（CRC32C 帧校验）；前端 React 18.3 + Vite + Tailwind 3.4（TypeScript）
-  Package manager: Cargo（Cargo.toml / Cargo.lock）；前端 CI 用 pnpm（admin-ui）、npm（user-ui）
-  Architecture: 反向代理；Anthropic Messages API ↔ Kiro（AWS Q Developer）API 协议转换；外挂式 OpenAI 兼容层复用 anthropic 下游链路；多账号池 + 故障转移；AWS Event Stream 二进制帧解码；SSE 流式状态机；prompt cache 四层降级记账
+  Tech stack: Rust 2024；axum 0.8、tokio 1、hyper 1、reqwest 0.12、serde、tracing、parking_lot、rust-embed 8、tiktoken-rs 0.12、crc32fast 1；React 18.3、TypeScript 5.6、Vite 5.4、Tailwind 3.4、TanStack Query 5
+  Package manager: Cargo（Cargo.toml / Cargo.lock）；CI 使用 Node.js 22，管理端用 pnpm 9，用户端用 npm
+  Architecture: 客户端协议与上游账号池分离。四个推理入口先按原始模型名判断是否直连 Codex，否则走 Kiro。客户端 API Key 与管理密码不是同一种凭据。
   Source layout:
-    src/anthropic/ — 协议层：router（端点装配）、middleware（认证/RPM/用量）、handlers/（post_messages、post_messages_cc）、converter/（请求转换）、stream/（SSE 状态机）、types、websearch
-    src/openai/ — OpenAI 兼容层（chat_request/chat_response/responses_request/responses_response），翻译后调用 anthropic::handlers::post_messages
-    src/kiro/ — 上游客户端：provider/（发送、重试、故障转移）、token_manager/（多账号池、刷新、负载均衡）、parser/（二进制帧解码）、model/（请求/事件/凭据类型）、endpoint.rs（4 个限流桶）
-    src/cache/ — prompt cache 记账：四层降级链 select_final_usage、fingerprint/、breakpoint/、simulation.rs、cache_miss_diag.rs
-    src/model/ — 配置、API Key、用量（usage/ 子模块）、RPM、限流/失败日志、geo、chat_session
-    src/admin/ — Admin REST API：handlers/、service/、api_keys/、kiro_login/（OAuth 双链路）、changelog_data/、dump_handler/、types/
-    src/admin_ui/ + src/user_ui/ — rust-embed 嵌入前端静态资源路由
-    src/user/ — 用户端 API
-    src/token.rs（tiktoken 计数）、src/http_client.rs、src/logging.rs + src/log_capture.rs、src/common/
-    web-ui/admin-ui、web-ui/user-ui — React + Vite 前端源码，dist 由 rust-embed 内嵌
-  Test framework: Rust 内置 #[cfg(test)]，无顶层 tests/ 目录；模块内 mod tests，大型模块用例放所属模块的 tests/ 子目录（如 src/anthropic/converter/tests/）
-  Target platform: macOS（arm64/x64）、Linux、Windows、Docker
-  Min deployment target: N/A（服务端代理，无移动端）
+    src/main.rs、src/http_server.rs — 共享状态、路由挂载、维护任务与有界停机
+    src/anthropic/ — 鉴权、Messages 入口、Kiro 请求转换、WebSearch 桥接及 SSE 状态机
+    src/openai/ — Chat / Responses 未直连时转换为 Messages，调用 post_messages_inner，再转回客户端协议
+    src/codex/ — 模型分流、独立账号池、OAuth、上游请求、三种协议适配与管理接口
+    src/kiro/ — provider/ 发送与重试、token_manager/ 刷新与调度、parser/ 解码 AWS Event Stream、endpoint.rs 隔离限流桶
+    src/cache/、src/token.rs — select_final_usage 四层降级、断点模拟与 BPE 计数
+    src/model/、src/redact/ — 配置、API Key、用量、系统提示词、会话及隐私脱敏
+    src/admin/、src/user/ — 管理端和用户端 API；src/admin_ui/、src/user_ui/ 嵌入 web-ui 下两套前端的 dist
+  Test framework: Rust 模块内 #[cfg(test)] 及模块 tests/ 子目录；管理端 node --test；Python 3 发布脚本测试与主题对比度检查
+  Target platform: macOS（arm64/x64）、Windows x64、Linux、Docker
+  Min deployment target: 未声明最低操作系统版本
 
 rules:
   specs:
     - 使用 WHEN/THEN 场景格式描述可观测行为变化（协议转换、状态流转、错误响应码）
-    - 涉及 Kiro 私有协议的场景需注明帧格式约束（CRC32、字段类型、null 容忍度）
-    - 接口变更需同时说明 /v1/messages 与 /cc/v1/messages（300s deadline）两端点的差异
-    - 账号选择/负载均衡/故障转移逻辑须列出所有分支条件（priority / balanced / retry 上限 / 429 桶级封禁）
+    - 涉及 Kiro 私有协议时说明 AWS Event Stream 的 CRC32 校验、字段类型、null 容忍度和异常帧处理
+    - 推理接口变更说明受影响的协议与上游；区分 /v1/messages 和 /cc/v1/messages 的 Kiro 流式 300s deadline
+    - 调度变更覆盖 Kiro 的 priority / balanced、重试上限与账号 × 端点的 429 隔离，或 Codex 开关、模型命中、账号可用性与 Key 绑定
+    - 涉及统计时区分 Kiro credits、Codex 本地美元估算和官方工作区数据；本地自然日按北京时间，官方日汇总按 UTC
     - 改动 history[0] 相关逻辑（系统提示、agentContinuationId 派生）须说明对 prompt cache 稳定性的影响
   tasks:
-    - 每个任务粒度：单一模块或单一函数变更，可独立通过 cargo check + cargo test 验证
-    - 涉及协议层（converter/stream/parser）的任务须附带对应单元测试要求
-    - 涉及 token_manager 或 provider 的任务须说明对现有多账号逻辑的影响评估
-    - 前端（web-ui/admin-ui、web-ui/user-ui）与后端任务分离，各自独立可验证
-    - 新增配置字段须同步 config.example.json 与 README 配置字段表
+    - 按可独立验证的模块拆分任务；Rust 使用 cargo check 和相关 cargo test，协议转换、帧解析及流式变更须有对应测试
+    - 涉及账号池或 provider 时验证绑定、刷新、故障转移和最终账号的用量归属；持久化变更覆盖旧数据加载与编号防复用
+    - 管理端、用户端和后端分别验证；管理端运行 pnpm build、pnpm test、pnpm check:contrast，用户端运行 npm run build
+    - 前端遵循 DESIGN.md，管理端中英文同步，验证窄屏与至少 1024px 桌面布局
+    - 新增配置同步 config.example.json；配置、模型映射或端点变更核对 README.md、README.en.md、使用指南和管理端内置文档
   design:
     - 优先复用已有 axum extractor / middleware 模式，不引入新框架
-    - 不新增外部 crate（例外：ip2region 已引入）
+    - 优先复用已有依赖，不新增外部 crate；IP 归属地由 src/model/geo.rs 查询本地 XDB
     - 状态共享通过 Arc<T> 传递，禁止全局 static mut
     - async 函数优先，阻塞操作必须放入 tokio::task::spawn_blocking
-    - 改动必须通过 cargo fmt + cargo clippy clean
-    - 运行时行为开关默认值需明确（clientTokenPassthrough / cliProtocol 默认 true，其余多为 false），不得把 opt-in 行为当默认
+    - Rust 变更须通过 cargo fmt --all -- --check 和 cargo clippy --all-targets
+    - 明确开关默认值、环境变量覆盖和热更新边界；以 src/model/config.rs 和 src/main.rs 为准
+    - 保持客户端与管理端鉴权边界；仅绑定 Codex 的 Key 不得回退至 Kiro，启用脱敏时不支持脱敏的直连路径必须拒绝转发
+    - Kiro 断点缓存按 API Key 与映射后模型隔离，成功后提交；本地模拟值不代表上游真实成本

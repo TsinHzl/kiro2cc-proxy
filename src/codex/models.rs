@@ -131,10 +131,10 @@ impl AccountModels {
                     model.max_tokens = limit;
                     Some(AdminModelItem {
                         pricing: codex_model_pricing(&model.id),
+                        released_at: (model.id == "gpt-6.3-astra").then(|| "2026-12-20".to_owned()),
                         model,
                         input_types,
                         rate_multiplier: None,
-                        released_at: None,
                         description: None,
                     })
                 })
@@ -170,9 +170,11 @@ mod tests {
         let data = serde_json::to_value(&result.data).unwrap();
         assert_eq!(data.as_array().unwrap().len(), 3);
         assert_eq!(data[0]["id"], "gpt-6.3-astra");
+        assert_eq!(data[0]["released_at"], "2026-12-20");
         assert_eq!(data[0]["max_tokens"], 0);
         assert_eq!(data[0]["input_types"], serde_json::json!([]));
         assert_eq!(data[0]["pricing"]["cacheRead"], 0.4);
+        assert!(data[1]["released_at"].is_null());
         assert_eq!(data[1]["input_types"], serde_json::json!(["text", "image"]));
         assert_eq!(data[2]["id"], "gpt-5.5");
         assert_eq!(data[2]["max_tokens"], 32000);

@@ -44,7 +44,7 @@ function toCopyModelId(id: string): string {
 }
 
 /** 「最近新增」窗口（天），与后端 src/admin/model_release.rs 的口径保持一致 */
-const RECENT_WINDOW_DAYS = 31
+const RECENT_WINDOW_DAYS = 14
 
 /** 发布日期是否落在「最近新增」窗口内（按当前时间实时判定，避免页面久留后徽章不消失） */
 function isRecentlyAdded(releasedAt: string | null | undefined): boolean {

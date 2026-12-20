@@ -94,7 +94,7 @@ export function ModelAggPanel({
                       {m.requests.toLocaleString(localeTag())}
                     </td>
                     <td className={`${CELL} text-right font-mono text-[12px] tabular-nums text-ink-2`}>
-                      {share.toFixed(2)}%
+                      {Number(share.toFixed(2))}%
                     </td>
                     {/* 紧凑缩写避免超长数字撑高行高；完整值挂在 title 上，悬停可查 */}
                     <td

@@ -100,6 +100,7 @@ export function SearchBox({
 export interface SegmentedOption<T extends string> {
   key: T
   label: string
+  icon?: ReactNode
   /** 圆点色类名（如 bg-ok）；须为源码中的静态字符串，否则被 Tailwind purge */
   pipClass?: string
   /** 计数徽标；undefined 时不渲染 */
@@ -152,6 +153,11 @@ export function Segmented<T extends string>({
             }`}
           >
             {opt.pipClass && <span aria-hidden="true" className={`size-[5px] shrink-0 rounded-full ${opt.pipClass}`} />}
+            {opt.icon && (
+              <span aria-hidden="true" className={`flex shrink-0 ${on ? '' : 'grayscale opacity-60'}`}>
+                {opt.icon}
+              </span>
+            )}
             {opt.label}
             {opt.count !== undefined && (
               <span

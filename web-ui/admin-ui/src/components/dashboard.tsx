@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { type AccountStatusFilter } from '@/components/account-toolbar'
 import { ApiKeysPanel } from '@/components/api-keys-panel'
 import { CodexAccountsPage } from '@/components/codex/codex-accounts-page'
+import { CodexIcon } from '@/components/brand-icons'
 import { Segmented } from '@/components/toolbar'
 import { useCodexAccounts, useCodexEnabled } from '@/hooks/use-codex'
 import { ApiKeyDetailPage } from '@/components/api-key-detail-page'
@@ -222,8 +223,13 @@ export function Dashboard({ onLogout }: DashboardProps) {
       groupLabel={t('codex.providerTabs')}
       size="sm"
       options={[
-        { key: 'kiro', label: 'Kiro', count: allCredentials.length },
-        { key: 'codex', label: 'Codex', count: codexAccountCount },
+        {
+          key: 'kiro',
+          label: 'Kiro',
+          icon: <img src={`${import.meta.env.BASE_URL}logo-aurora-${theme}.svg`} alt="" className="size-[14px]" />,
+          count: allCredentials.length,
+        },
+        { key: 'codex', label: 'Codex', icon: <CodexIcon className="size-[14px]" />, count: codexAccountCount },
       ]}
     />
   ) : undefined

@@ -1,0 +1,23 @@
+src/codex/models.rs
+  bdb92a0e2525761c 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a460bd0b20c5b90702dc0e347e2a8ea9fb22ec1d",
+  "prompts": {
+    "bdb92a0e2525761c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9413a365-571c-4d0f-a810-268719e84ae0",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
+}

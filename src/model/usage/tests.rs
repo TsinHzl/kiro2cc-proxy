@@ -2254,6 +2254,34 @@ async fn test_usage_models_normalize_aliases_and_ignore_model_filter() {
     cleanup_usage_path(&path);
 }
 
+#[tokio::test]
+async fn test_usage_models_exclude_invalid_model_names() {
+    use crate::model::usage::{UsageFilter, is_valid_model_filter};
+    let path = temp_usage_path("usage_models_invalid");
+    let tracker = UsageTracker::load(&path).unwrap();
+    inject_model_record_at(
+        &tracker,
+        1,
+        "bad\u{0001}model",
+        utc_at("2026-10-01T02:00:00Z"),
+        1.0,
+    );
+    inject_model_record_at(
+        &tracker,
+        1,
+        &"x".repeat(201),
+        utc_at("2026-10-01T03:00:00Z"),
+        1.0,
+    );
+    inject_model_record_at(&tracker, 1, "all", utc_at("2026-10-01T04:00:00Z"), 1.0);
+    assert!(!is_valid_model_filter("bad\u{0001}model"));
+    assert!(!is_valid_model_filter(&"x".repeat(201)));
+    assert!(is_valid_model_filter("all"));
+    let all = tracker.get_usage_models(None, &UsageFilter::default());
+    assert_eq!(all, vec!["all"]);
+    cleanup_usage_path(&path);
+}
+
 /// 协议字段分页透传：两种来源与旧数据（None）在 Key / 日期路径上都正确返回
 #[tokio::test]
 async fn test_record_protocol_persisted_and_paged() {

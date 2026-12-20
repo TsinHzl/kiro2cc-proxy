@@ -764,7 +764,8 @@
     "filterApiKeyLabel": "Filter by API Key",
     "filterAccountLabel": "Filter by account",
     "filterAllModels": "All Models",
-    "filterModelLabel": "Filter by model"
+    "filterModelLabel": "Filter by model",
+    "modelOptionsFailed": "Failed to load model options; the dropdown may be incomplete"
   },
   "logs": {
     "toastLogRefreshed": "Logs refreshed",

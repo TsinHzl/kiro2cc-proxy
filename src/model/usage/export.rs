@@ -1,4 +1,4 @@
-//! 使用日志 CSV 导出：按 API Key / 账号 / CST 日期区间筛出全部明细并渲染为 CSV。
+//! 使用日志 CSV 导出：按 API Key / 账号 / 模型 / CST 日期区间筛出全部明细并渲染为 CSV。
 //!
 //! 与分页接口的差异：导出不分页、不套用分页接口的 2000 / 10000 条截断，
 //! 返回范围内仍留存于明细缓冲的全部记录（单 Key / 账号上限见 `MAX_RECORDS_PER_KEY`）。
@@ -16,7 +16,7 @@ pub enum ExportScope<'a> {
     ApiKey(u32),
     /// 单个账号的全部明细
     Credential(u64),
-    /// CST（UTC+8）日期闭区间 `[from, to]`（`YYYY-MM-DD`，两端含），可选按 API Key / 账号过滤
+    /// CST（UTC+8）日期闭区间 `[from, to]`（`YYYY-MM-DD`，两端含），可选按 API Key / 账号 / 模型过滤
     DateRange {
         from: &'a str,
         to: &'a str,

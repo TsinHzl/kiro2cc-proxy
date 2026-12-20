@@ -49,6 +49,7 @@ const REFRESH_QUERY_ROOTS = [
   'dailyUsageRecords',
   'usageRecordsByRange',
   'usageByModel',
+  'usageModels',
 ] as const
 
 export function DailyStatsPage({
@@ -85,7 +86,8 @@ export function DailyStatsPage({
     range === 'custom' && customRange
       ? customRange
       : (fixedRangeObj ?? { from: todayCst, to: todayCst })
-  const { data: usageModels } = useUsageModels(displayRange.from, displayRange.to, filter)
+  const { data: usageModels, isError: modelsError } =
+    useUsageModels(displayRange.from, displayRange.to, filter)
   const modelFilter: ModelFilter = {
     value: model,
     options: usageModels ?? [],
@@ -191,6 +193,11 @@ export function DailyStatsPage({
       />
 
       <Toolbar className="-mt-1.5 pb-[14px] pt-0 2xl:hidden">{filterControls}</Toolbar>
+      {modelsError && (
+        <p role="alert" className="pb-2 text-[11.5px] text-danger">
+          {t('dailyStats.modelOptionsFailed')}
+        </p>
+      )}
 
       {/* 三态均为明细记录表：今日 / 自定义区间 / 最近 N 天固定区间（与自定义区间呈现一致） */}
       {range === 'today' ? (
@@ -313,13 +320,13 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter, modelFilter
         <h3 className={PANEL_TITLE}>{t('common.requestLog')}</h3>
         <section className={`${PANEL} flex min-h-0 flex-1 flex-col`}>
           <TableScroll className="relative min-h-0 flex-1 overflow-y-auto">
-            {isError ? (
-              <div className="px-4 py-12 text-center text-[12.5px] text-ink-3">
-                {t('common.loadFailed')}
-              </div>
-            ) : (
-              <UsageLogTable records={records} geoMap={geoMap} isLoading={isLoading} modelFilter={modelFilter} />
-            )}
+            <UsageLogTable
+              records={records}
+              geoMap={geoMap}
+              isLoading={isLoading}
+              isError={isError}
+              modelFilter={modelFilter}
+            />
           </TableScroll>
 
           <div className={PANEL_FOOT}>
@@ -411,13 +418,13 @@ function CustomRangeRecordsView({
         </div>
         <section className={`${PANEL} flex min-h-0 flex-1 flex-col`}>
           <TableScroll className="relative min-h-0 flex-1 overflow-y-auto">
-            {isError ? (
-              <div className="px-4 py-12 text-center text-[12.5px] text-ink-3">
-                {t('common.loadFailed')}
-              </div>
-            ) : (
-              <UsageLogTable records={records} geoMap={geoMap} isLoading={isLoading} modelFilter={modelFilter} />
-            )}
+            <UsageLogTable
+              records={records}
+              geoMap={geoMap}
+              isLoading={isLoading}
+              isError={isError}
+              modelFilter={modelFilter}
+            />
           </TableScroll>
 
           <div className={PANEL_FOOT}>

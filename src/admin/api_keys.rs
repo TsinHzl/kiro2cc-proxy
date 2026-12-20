@@ -554,8 +554,8 @@ pub async fn get_rpm(State(state): State<AdminState>) -> impl IntoResponse {
     .into_response()
 }
 
-/// GET /api/admin/usage/daily?api_key_id=1&credential_id=2
-/// 获取所有日期的用量汇总（按日期降序，可选按 API Key / 账号过滤）
+/// GET /api/admin/usage/daily?api_key_id=1&credential_id=2&model=claude-opus-4.6
+/// 获取所有日期的用量汇总（按日期降序，可选按 API Key / 账号 / 模型过滤）
 pub async fn get_daily_usage(
     State(state): State<AdminState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -571,8 +571,8 @@ pub async fn get_daily_usage(
     Json(tracker.get_daily_summaries_filtered(filter)).into_response()
 }
 
-/// GET /api/admin/usage/daily/{date}/records?page=1&page_size=50&api_key_id=1&credential_id=2
-/// 分页获取指定日期的原始请求记录（最多 2000 条，可选按 API Key / 账号过滤）
+/// GET /api/admin/usage/daily/{date}/records?page=1&page_size=50&api_key_id=1&credential_id=2&model=claude-opus-4.6
+/// 分页获取指定日期的原始请求记录（最多 2000 条，可选按 API Key / 账号 / 模型过滤）
 pub async fn get_daily_usage_records(
     State(state): State<AdminState>,
     Path(date): Path<String>,
@@ -620,8 +620,8 @@ pub async fn get_daily_usage_records(
     }
 }
 
-/// GET /api/admin/usage/records?from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&page_size=50&api_key_id=1&credential_id=2
-/// 分页获取 CST 闭区间 [from, to] 的原始请求记录（降序保留最新 10000 条，可选按 API Key / 账号过滤）
+/// GET /api/admin/usage/records?from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&page_size=50&api_key_id=1&credential_id=2&model=claude-opus-4.6
+/// 分页获取 CST 闭区间 [from, to] 的原始请求记录（降序保留最新 10000 条，可选按 API Key / 账号 / 模型过滤）
 pub async fn get_usage_records(
     State(state): State<AdminState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -670,8 +670,8 @@ pub async fn get_usage_records(
     }
 }
 
-/// GET /api/admin/usage/by-model?from=YYYY-MM-DD&to=YYYY-MM-DD&api_key_id=1&credential_id=2
-/// 按模型聚合的全量用量（日汇总口径）。from/to 须同时给出或同时省略（省略即不限日期）
+/// GET /api/admin/usage/by-model?from=YYYY-MM-DD&to=YYYY-MM-DD&api_key_id=1&credential_id=2&model=claude-opus-4.6
+/// 按模型聚合的全量用量（日汇总口径，可选按 API Key / 账号 / 模型过滤）。from/to 须同时给出或同时省略（省略即不限日期）
 pub async fn get_usage_by_model(
     State(state): State<AdminState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -743,7 +743,8 @@ fn bad_request(message: &str) -> Response {
     (StatusCode::BAD_REQUEST, Json(error)).into_response()
 }
 
-/// 解析可选的 `api_key_id` 与 `credential_id` 过滤参数（空串视为未传，非法数值返回 400 错误文案）
+/// 解析可选的 `api_key_id` / `credential_id` / `codex_account_id` / `model` 过滤参数
+/// （空串视为未传；非法数值，或超长、含控制字符的 `model`，返回 400 错误文案）
 fn parse_usage_filter(
     state: &AdminState,
     params: &std::collections::HashMap<String, String>,
@@ -771,7 +772,7 @@ fn parse_usage_filter(
     };
     let model = match params.get("model").map(|s| s.trim()) {
         None | Some("") => None,
-        Some(v) if v.len() > 200 || v.chars().any(char::is_control) => {
+        Some(v) if !crate::model::usage::is_valid_model_filter(v) => {
             return Err("model 参数无效");
         }
         Some(v) => Some(crate::model::usage::canonical_model_name(v)),
@@ -818,8 +819,8 @@ fn export_timestamp() -> String {
     chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
-/// GET /api/admin/usage/records/download?from=YYYY-MM-DD&to=YYYY-MM-DD&api_key_id=1&credential_id=2
-/// 下载 CST 闭区间 [from, to] 内请求记录（CSV，不分页、不截断，可选按 API Key / 账号过滤）
+/// GET /api/admin/usage/records/download?from=YYYY-MM-DD&to=YYYY-MM-DD&api_key_id=1&credential_id=2&model=claude-opus-4.6
+/// 下载 CST 闭区间 [from, to] 内请求记录（CSV，不分页、不截断，可选按 API Key / 账号 / 模型过滤）
 pub async fn download_usage_records(
     State(state): State<AdminState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,

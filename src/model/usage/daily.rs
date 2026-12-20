@@ -41,21 +41,25 @@ impl UsageFilter {
                 .is_none_or(|cid| r.credential_id == Some(cid))
     }
 
+    /// 模型维度过滤：原始名直接等于筛选值时短路，否则按归一化结果比较
+    fn matches_model(&self, model: &str) -> bool {
+        self.model
+            .as_deref()
+            .is_none_or(|want| model == want || canonical_model_name(model) == want)
+    }
+
     pub(crate) fn matches_daily_key(&self, k: &DailyKey) -> bool {
-        self.matches_daily_key_without_model(k)
-            && self
-                .model
-                .as_deref()
-                .is_none_or(|want| canonical_model_name(&k.model) == want)
+        self.matches_daily_key_without_model(k) && self.matches_model(&k.model)
     }
 
     pub(crate) fn matches_record(&self, r: &UsageRecord) -> bool {
-        self.matches_record_without_model(r)
-            && self
-                .model
-                .as_deref()
-                .is_none_or(|want| canonical_model_name(&r.model) == want)
+        self.matches_record_without_model(r) && self.matches_model(&r.model)
     }
+}
+
+/// `model` 筛选值的准入规则（admin 解析与模型选项列表共用）
+pub(crate) fn is_valid_model_filter(model: &str) -> bool {
+    model.len() <= 200 && !model.chars().any(char::is_control)
 }
 
 /// 按日期汇总的用量
@@ -284,21 +288,28 @@ impl UsageTracker {
         range: Option<(&str, &str)>,
         filter: &UsageFilter,
     ) -> Vec<String> {
-        use std::collections::BTreeSet;
+        use std::collections::{BTreeSet, HashSet};
         let mut models = BTreeSet::new();
-        let daily = self.daily.read();
-        for (k, _) in daily.iter() {
-            if !filter.matches_daily_key_without_model(k) {
-                continue;
+        // 日汇总：读锁止于块尾，不与 records 锁嵌套（全仓锁序保持 records → daily）
+        {
+            let daily = self.daily.read();
+            let mut seen: HashSet<&str> = HashSet::new();
+            for (k, _) in daily.iter() {
+                if !filter.matches_daily_key_without_model(k) {
+                    continue;
+                }
+                if range.is_some_and(|(from, to)| k.date.as_str() < from || k.date.as_str() > to) {
+                    continue;
+                }
+                Self::insert_canonical(&mut models, &mut seen, &k.model);
             }
-            if range.is_some_and(|(from, to)| k.date.as_str() < from || k.date.as_str() > to) {
-                continue;
-            }
-            models.insert(canonical_model_name(&k.model));
         }
         let utc_range =
             range.and_then(|(from, to)| super::aggregate::cst_date_range_to_utc(from, to));
-        for r in self.records.read().iter() {
+        // 明细：单独取锁；下拉选项不要求两源同一快照
+        let records = self.records.read();
+        let mut seen: HashSet<&str> = HashSet::new();
+        for r in records.iter() {
             if !filter.matches_record_without_model(r) {
                 continue;
             }
@@ -316,9 +327,23 @@ impl UsageTracker {
                 }
                 (None, None) => {}
             }
-            models.insert(canonical_model_name(&r.model));
+            Self::insert_canonical(&mut models, &mut seen, &r.model);
         }
         models.into_iter().collect()
+    }
+
+    /// 归一化并入集：同一原始模型名只归一化一次；调用方按准入规则过滤
+    fn insert_canonical<'a>(
+        models: &mut std::collections::BTreeSet<String>,
+        seen: &mut std::collections::HashSet<&'a str>,
+        raw: &'a str,
+    ) {
+        if seen.insert(raw) {
+            let name = canonical_model_name(raw);
+            if is_valid_model_filter(&name) {
+                models.insert(name);
+            }
+        }
     }
 
     /// 按 CST（UTC+8）日期聚合所有请求，返回按日期降序的汇总列表
@@ -329,7 +354,7 @@ impl UsageTracker {
         self.get_daily_summaries_filtered(UsageFilter::default())
     }
 
-    /// 按 CST（UTC+8）日期聚合满足过滤条件（API Key / 账号）的请求，返回按日期降序的汇总列表
+    /// 按 CST（UTC+8）日期聚合满足过滤条件（API Key / 账号 / 模型）的请求，返回按日期降序的汇总列表
     pub fn get_daily_summaries_filtered(&self, filter: UsageFilter) -> Vec<DailySummary> {
         use std::collections::BTreeMap;
         let mut map: BTreeMap<String, DayTotals> = BTreeMap::new();
@@ -355,7 +380,7 @@ impl UsageTracker {
         result
     }
 
-    /// 按模型聚合日汇总：range 为 CST 闭区间 [from, to]，None 表示不限日期；叠加 API Key / 账号过滤。
+    /// 按模型聚合日汇总：range 为 CST 闭区间 [from, to]，None 表示不限日期；叠加 API Key / 账号 / 模型过滤。
     /// 读日汇总而非明细缓冲，只含已完成请求，不受明细截断影响；按 credits 降序。
     pub fn get_model_summaries_filtered(
         &self,
@@ -477,7 +502,7 @@ impl UsageTracker {
         )
     }
 
-    /// 单日/区间明细共用管线：按 API Key / 账号过滤 + CST 日期闭区间过滤（YYYY-MM-DD 字典序即时间序）
+    /// 单日/区间明细共用管线：按 API Key / 账号 / 模型过滤 + CST 日期闭区间过滤（YYYY-MM-DD 字典序即时间序）
     /// → 降序排序 → 按上限截断 → 分页 → DTO 映射
     #[allow(clippy::too_many_arguments)]
     fn paginate_records_in_range(
@@ -519,7 +544,7 @@ impl UsageTracker {
                     {
                         break;
                     }
-                    if !filter.matches_record(r) || !matches_date(r.created_at) {
+                    if !matches_date(r.created_at) || !filter.matches_record(r) {
                         continue;
                     }
                     matched_indices.push(idx);
@@ -546,7 +571,7 @@ impl UsageTracker {
                 // 非单调回退路径（如单测手工插入乱序时间戳）：仅收集 (idx, ts) 排序，仍只克隆当前页
                 let mut matched: Vec<(usize, chrono::DateTime<chrono::Utc>)> = store
                     .iter_indexed()
-                    .filter(|(_, r)| filter.matches_record(r) && matches_date(r.created_at))
+                    .filter(|(_, r)| matches_date(r.created_at) && filter.matches_record(r))
                     .map(|(idx, r)| (idx, r.created_at))
                     .collect();
                 matched.sort_unstable_by_key(|&(idx, ts)| (std::cmp::Reverse(ts), idx));

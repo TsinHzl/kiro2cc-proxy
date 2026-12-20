@@ -132,6 +132,9 @@ export interface ModelFilter {
   onChange: (model: string | null) => void
 }
 
+/** 「全部模型」单选哨兵值：不可见控制字符前缀，不会与通过准入校验的模型名冲突 */
+const ALL_MODELS = '\u0001all'
+
 function ModelHeaderDropdown({ value, options, onChange }: ModelFilter) {
   const { t } = useTranslation()
   const allOptions = value && !options.includes(value) ? [value, ...options] : options
@@ -160,10 +163,10 @@ function ModelHeaderDropdown({ value, options, onChange }: ModelFilter) {
         className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[300px] overflow-y-auto"
       >
         <DropdownMenuRadioGroup
-          value={value ?? 'all'}
-          onValueChange={(next) => onChange(next === 'all' ? null : next)}
+          value={value ?? ALL_MODELS}
+          onValueChange={(next) => onChange(next === ALL_MODELS ? null : next)}
         >
-          <DropdownMenuRadioItem value="all">
+          <DropdownMenuRadioItem value={ALL_MODELS}>
             <span className="truncate">{t('dailyStats.filterAllModels')}</span>
           </DropdownMenuRadioItem>
           {allOptions.map((model) => (
@@ -181,11 +184,13 @@ export function UsageLogTable({
   records,
   geoMap,
   isLoading,
+  isError = false,
   modelFilter,
 }: {
   records: UsageRecord[]
   geoMap: Map<string, GeoInfo | null>
   isLoading: boolean
+  isError?: boolean
   modelFilter?: ModelFilter
 }) {
   const { t } = useTranslation()
@@ -215,12 +220,14 @@ export function UsageLogTable({
             <tr>
               <td colSpan={LOG_COLS.length} className="px-3 py-14">
                 <div className="flex flex-col items-center gap-2.5 text-ink-3">
-                  {isLoading ? (
+                  {isLoading && !isError ? (
                     <Loader2 className="size-6 animate-spin" aria-hidden="true" />
                   ) : (
                     <SearchX className="size-6" aria-hidden="true" />
                   )}
-                  <span className="text-[12.5px]">{isLoading ? t('common.loading') : t('common.noRecords')}</span>
+                  <span className="text-[12.5px]">
+                    {isError ? t('common.loadFailed') : isLoading ? t('common.loading') : t('common.noRecords')}
+                  </span>
                 </div>
               </td>
             </tr>

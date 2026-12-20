@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, RefreshCw } from 'lucide-react'
 import { getOfficialHistory } from '@/api/codex'
@@ -125,7 +125,6 @@ export function OfficialUsage({ account, days }: { account: CodexAccount; days: 
     retry: false,
     staleTime: 60000,
     refetchOnReconnect: false,
-    placeholderData: days === 1 ? undefined : keepPreviousData,
   })
   return <>
     <div className="flex items-center justify-between gap-2 text-xs text-ink-3">

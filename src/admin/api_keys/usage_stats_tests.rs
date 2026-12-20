@@ -38,6 +38,8 @@ async fn codex_today_returns_one_calendar_day() {
     }]);
     std::fs::write(&path, rows.to_string()).unwrap();
     let svc = crate::codex::CodexService::new(path, None, Default::default()).unwrap();
+    let today = || (chrono::Utc::now() + chrono::Duration::hours(8)).date_naive();
+    let before = today();
     let response = super::get_codex_usage_stats(
         State(state.with_codex(svc)),
         Path(1),
@@ -49,7 +51,9 @@ async fn codex_today_returns_one_calendar_day() {
         .await
         .unwrap();
     let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert!(data["fromDate"].is_string());
+    let after = today();
+    let actual = data["fromDate"].as_str().unwrap();
+    assert!(actual == before.to_string() || actual == after.to_string());
     assert_eq!(data["fromDate"], data["toDate"]);
     assert_eq!(data["total"]["requests"], 0);
 }

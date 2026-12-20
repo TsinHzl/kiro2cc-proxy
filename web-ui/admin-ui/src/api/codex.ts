@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { api } from '@/api/credentials'
 import { saveBlob } from '@/lib/download'
+import { exceedsImportLimit } from '@/lib/codex-files'
 import type { SuccessResponse } from '@/types/api'
 import type {
   CodexAccount,
@@ -61,7 +62,7 @@ export async function exportCodexAccounts(ids: number[], healthy: boolean, forma
   if (count > 0) {
     saveBlob(data, `codex-${Date.now()}-${count}.${format}`)
   }
-  return count
+  return { count, oversized: exceedsImportLimit(count, data.size) }
 }
 
 export async function importCodexAccounts(

@@ -6,7 +6,7 @@ import { formatFileSize } from '@/components/playground/attachments'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { exportCodexAccounts, importCodexAccounts } from '@/api/codex'
-import { parseCodexFiles } from '@/lib/codex-files'
+import { importInOrder, parseCodexFiles, validSelection } from '@/lib/codex-files'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -95,11 +95,33 @@ function FileListPreview({ files, onChange }: { files: File[]; onChange: (files:
   )
 }
 
+type ImportReport = Awaited<ReturnType<typeof importInOrder>> & { duplicates: number }
+
+function ImportFeedback({ report }: { report: ImportReport }) {
+  const { t } = useTranslation()
+  const { success, fail, unknown, notSent, duplicates } = report
+  return (
+    <div role="status" className="space-y-1 rounded-lg bg-warn-soft p-3 text-[11.5px] text-warn">
+      <p>{t('codex.fileResult', { success, fail, duplicates })}</p>
+      {unknown > 0 && <p>{t('codex.interrupted', { unknown, notSent })}</p>}
+      <ul className="max-h-32 overflow-y-auto break-words">
+        {report.issues.map(({ file, position, reason }, index) => (
+          <li key={index}>
+            {t(/\.txt$/i.test(file) ? 'codex.lineAt' : 'codex.itemAt', { file, position })}
+            {' '}{t(`codex.${reason}`)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function CodexFileDialog({ mode, accounts, selected, onClose }: Props) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [files, setFiles] = useState<File[]>([])
+  const [report, setReport] = useState<ImportReport | null>(null)
   const [kind, setKind] = useState<CodexImportKind>('refresh_token')
   const [format, setFormat] = useState<'json' | 'txt'>('json')
   const [scope, setScope] = useState<'healthy' | 'selected'>(selected.size ? 'selected' : 'healthy')
@@ -108,37 +130,41 @@ export function CodexFileDialog({ mode, accounts, selected, onClose }: Props) {
   const healthy = accounts.filter(a => a.status === 'active').map(a => a.id)
   const ids = scope === 'healthy' ? healthy : [...selected]
 
+  function selectFiles(next: File[]) {
+    if (next.length && !validSelection(next)) {
+      toast.error(t('codex.fileLimits'))
+      return
+    }
+    setReport(null)
+    setFiles(next)
+  }
+
   async function runImport() {
     const parsed = await parseCodexFiles(files, kind).catch(() => null)
     if (!parsed) {
       toast.error(t('codex.invalidFiles'))
       return
     }
-    let success = 0
-    let fail = 0
-    try {
-      for (const [token, type] of parsed.entries) {
-        const [result] = await importCodexAccounts(type, [token])
-        if (result?.ok) success++
-        else fail++
-      }
-      const message = t('codex.fileResult', { success, fail, duplicates: parsed.duplicates })
-      if (fail) toast.warning(message)
-      else toast.success(message)
-    } catch {
-      toast.error(t('codex.interrupted', { success, fail }))
-    } finally {
-      void client.invalidateQueries({ queryKey: ['codexAccounts'] })
-      onClose()
+    const result = await importInOrder(parsed.entries, importCodexAccounts)
+    void client.invalidateQueries({ queryKey: ['codexAccounts'] })
+    const { duplicates } = parsed
+    if (result.issues.length) {
+      setFiles([])
+      setReport({ ...result, duplicates })
+      return
     }
+    toast.success(t('codex.fileResult', { success: result.success, fail: 0, duplicates }))
+    onClose()
   }
 
   async function runExport() {
     try {
-      const count = await exportCodexAccounts(ids, scope === 'healthy', format)
+      const { count, oversized } = await exportCodexAccounts(ids, scope === 'healthy', format)
       if (!count) toast.warning(t('codex.noExport', { count: ids.length }))
       else {
-        toast.success(t('codex.exportResult', { count, skipped: ids.length - count }))
+        const message = t('codex.exportResult', { count, skipped: ids.length - count })
+        if (oversized) toast.warning(message, { description: t('codex.splitExport'), duration: 8000 })
+        else toast.success(message)
         onClose()
       }
     } catch {
@@ -170,7 +196,8 @@ export function CodexFileDialog({ mode, accounts, selected, onClose }: Props) {
         <fieldset disabled={busy} className="min-w-0 space-y-3">
           {importing ? (
             <>
-              <ImportPicker files={files} onChange={setFiles} busy={busy} />
+              <ImportPicker files={files} onChange={selectFiles} busy={busy} />
+              {report && <ImportFeedback report={report} />}
               <div className="grid grid-cols-[auto_1fr] items-start gap-x-2.5 gap-y-1.5 text-[11.5px] text-ink-2">
                 <span className="font-mono font-semibold text-ink">JSON</span>
                 <span>{t('codex.jsonGuide')}</span>
@@ -209,7 +236,7 @@ export function CodexFileDialog({ mode, accounts, selected, onClose }: Props) {
           )}
         </fieldset>
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="outline" disabled={busy} onClick={onClose}>{t(report ? 'common.close' : 'common.cancel')}</Button>
           <Button disabled={busy || !(importing ? files.length : ids.length)} onClick={submit}>
             {busy ? t('common.loading') : action}
           </Button>

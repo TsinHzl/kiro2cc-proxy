@@ -1,0 +1,45 @@
+src/codex/service.rs
+  bdb92a0e2525761c 20,73-74,76,96-97,99,685-686
+src/codex/admin.rs
+  bdb92a0e2525761c 43-46,70-72,83-84,268-293
+web-ui/admin-ui/src/components/codex/official-usage.tsx
+  bdb92a0e2525761c 70
+web-ui/admin-ui/scripts/codex-reset-credits.test.mjs
+  bdb92a0e2525761c 1-56
+web-ui/admin-ui/src/components/codex/codex-usage-dialog.tsx
+  bdb92a0e2525761c 15,39,80-82
+src/admin/router.rs
+  bdb92a0e2525761c 192-194
+src/codex/oauth.rs
+  bdb92a0e2525761c 24-25,74-75,77-79
+web-ui/admin-ui/src/components/codex/codex-reset-credits-section.tsx
+  bdb92a0e2525761c 1-150
+src/codex/service/reset_credits.rs
+  bdb92a0e2525761c 1-332,334-379
+web-ui/admin-ui/src/lib/codex-reset-credits.ts
+  bdb92a0e2525761c 1-38
+src/codex/account.rs
+  bdb92a0e2525761c 35-40
+src/codex/upstream.rs
+  bdb92a0e2525761c 8,17-19,284-297,333-412,566-577,608-631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "6f251dc5c17288cb8aca7bc9495ca582f4c80a32",
+  "prompts": {
+    "bdb92a0e2525761c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9413a365-571c-4d0f-a810-268719e84ae0",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 854,
+      "total_deletions": 30,
+      "accepted_lines": 824,
+      "overriden_lines": 1
+    }
+  }
+}

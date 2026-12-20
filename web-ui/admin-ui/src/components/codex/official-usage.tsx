@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DistributionRow, HighlightStrip, SignalRow } from '@/components/account-usage-dialog/primitives'
 import { fmtInt, metricPercent } from '@/components/account-usage-dialog/format'
-import { cycleEstimate, officialCredits, officialSummary, officialUsd, splitClientTotals, splitTotals, unpriced } from '@/lib/codex-usage'
+import { cycleEstimate, officialCredits, officialRows, officialSummary, officialUsd, splitClientTotals, splitTotals, unpriced } from '@/lib/codex-usage'
+import { useNowTick } from '@/hooks/use-now-tick'
 import { formatCompactToken } from '@/lib/locale'
 import type { CodexAccount, OfficialHistory } from '@/types/codex'
 import { UsageTrend } from './local-usage'
@@ -39,10 +40,11 @@ function ClientBreakdown({ rows, creditsPerUsd }: { rows: OfficialHistory['rows'
   </Card>
 }
 
-function History({ data, account }: { data: OfficialHistory; account: CodexAccount }) {
+function History({ data, account, todayUtc }: { data: OfficialHistory; account: CodexAccount; todayUtc?: string }) {
   const { t } = useTranslation()
   const [byDayOpen, setByDayOpen] = useState(false)
-  const { rows, creditsPerUsd } = data
+  const { creditsPerUsd } = data
+  const rows = officialRows(data.rows, todayUtc)
   if (!rows.length) return <p className="py-8 text-center">{t('codexStats.unavailable')}</p>
   const cycle = cycleEstimate(data, account.usage, Date.now())
   const { credits, incomplete, metric } = officialSummary(rows)
@@ -55,7 +57,7 @@ function History({ data, account }: { data: OfficialHistory; account: CodexAccou
   const trendTitle = metric === 'credits' ? 'codexStats.trend'
     : metric === 'tokens' ? 'codexStats.tokenTrend' : 'codexStats.turnTrend'
   return <>
-    <p className="text-xs text-ink-2">{rows[0].date} — {rows[rows.length - 1].date} · UTC · {t('codexStats.days', { n: rows.length })}</p>
+    <p className="text-xs text-ink-2">{todayUtc ?? `${rows[0].date} — ${rows[rows.length - 1].date}`} · UTC · {t('codexStats.days', { n: rows.length })}</p>
     {rows.some(r => !r.settled) && <p className="text-xs text-warn">{t('codexStats.unsettled')}</p>}
     <div className="grid gap-3 sm:grid-cols-3">
       <HighlightStrip label={t('codexStats.converted')}
@@ -64,8 +66,8 @@ function History({ data, account }: { data: OfficialHistory; account: CodexAccou
       <HighlightStrip label={t('usageDetail.totalTokens')} value={sum('tokens')} detail={t('codexStats.workspace')} />
       <HighlightStrip label={t('codexStats.turns')} value={sum('turns')} detail={t('codexStats.workspace')} />
     </div>
-    {incomplete && <p className="text-xs text-warn">
-      {t(credits > 0 ? 'codexStats.partialCredits' : 'codexStats.noCredits')}
+    {incomplete && credits > 0 && <p className="text-xs text-warn">
+      {t('codexStats.partialCredits')}
     </p>}
     <Card className="space-y-3 p-4">
       <SignalRow label={t('codexStats.week')} value={account.usage.percent7d == null ? '—' : `${account.usage.percent7d}%`} />
@@ -115,13 +117,15 @@ function History({ data, account }: { data: OfficialHistory; account: CodexAccou
 
 export function OfficialUsage({ account, days }: { account: CodexAccount; days: number }) {
   const { t } = useTranslation()
+  const utcDate = new Date(useNowTick()).toISOString().slice(0, 10)
+  const historyDays = days === 1 ? 7 : days
   const query = useQuery({
-    queryKey: ['codexOfficial', account.id, account.createdAt, days],
-    queryFn: () => getOfficialHistory(account.id, days),
+    queryKey: ['codexOfficial', account.id, account.createdAt, historyDays, utcDate],
+    queryFn: () => getOfficialHistory(account.id, historyDays),
     retry: false,
     staleTime: 60000,
     refetchOnReconnect: false,
-    placeholderData: keepPreviousData,
+    placeholderData: days === 1 ? undefined : keepPreviousData,
   })
   return <>
     <div className="flex items-center justify-between gap-2 text-xs text-ink-3">
@@ -132,6 +136,6 @@ export function OfficialUsage({ account, days }: { account: CodexAccount; days: 
     </div>
     {query.isPending && <p>{t('common.loading')}</p>}
     {query.isError && <p role="alert" className="text-danger">{t('codexStats.failed')}</p>}
-    {query.data && <History data={query.data} account={account} />}
+    {query.data && <History data={query.data} account={account} todayUtc={days === 1 ? utcDate : undefined} />}
   </>
 }

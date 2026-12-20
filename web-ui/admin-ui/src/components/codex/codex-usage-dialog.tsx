@@ -1,39 +1,40 @@
 import { useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
+import { useNowTick } from '@/hooks/use-now-tick'
 import { useTranslation } from 'react-i18next'
-import { BarChart3, RefreshCw, Search } from 'lucide-react'
+import { BarChart3, RefreshCw } from 'lucide-react'
 import { getCodexStats } from '@/api/codex'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/toolbar'
 import { cstDateString } from '@/components/daily-shared'
 import { codexLabel, codexStatusVisual } from '@/lib/codex'
-import { jumpRangeForLogs, rangeSummaryText, usageRangeToDays, USAGE_RANGE_OPTIONS, type LogJumpRange, type UsageRangeKey } from '@/lib/account-usage'
+import { rangeSummaryText, usageRangeToDays, USAGE_RANGE_OPTIONS, type UsageRangeKey } from '@/lib/account-usage'
 import type { CodexAccount } from '@/types/codex'
 import { LocalUsage } from './local-usage'
 import { OfficialUsage } from './official-usage'
 import { CodexResetCreditsSection } from './codex-reset-credits-section'
 
 type Tab = 'overview' | 'detail' | 'quality' | 'official'
+type CodexRange = 'today' | UsageRangeKey
 interface Props {
   account: CodexAccount
   onClose: () => void
-  onViewLogs: (id: number, range: LogJumpRange) => void
 }
 
-export function CodexUsageDialog({ account, onClose, onViewLogs }: Props) {
+export function CodexUsageDialog({ account, onClose }: Props) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<Tab>('overview')
-  const [range, setRange] = useState<UsageRangeKey>('30')
-  const days = usageRangeToDays(range)
+  const [range, setRange] = useState<CodexRange>('30')
+  const today = cstDateString(0, useNowTick())
+  const days = range === 'today' ? 1 : usageRangeToDays(range)
   const stats = useQuery({
-    queryKey: ['codexStats', account.id, account.createdAt, days],
+    queryKey: ['codexStats', account.id, account.createdAt, days, today],
     queryFn: () => getCodexStats(account.id, days),
     retry: false,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => days === 1 || query?.queryKey[3] === 1 ? undefined : previous,
   })
   const visual = codexStatusVisual(account.status)
-  const jump = jumpRangeForLogs(range, stats.data ?? null, cstDateString(0), cstDateString)
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose() }}>
       <DialogContent className="credential-dialog flex max-h-[90dvh] max-w-[940px] flex-col gap-0 overflow-hidden p-0 sm:p-0" aria-describedby={undefined}>
@@ -45,15 +46,14 @@ export function CodexUsageDialog({ account, onClose, onViewLogs }: Props) {
                 <BarChart3 className="size-9 shrink-0 rounded-lg bg-surface-3 p-2" aria-hidden="true" />
                 <div className="min-w-0">
                   <div className="truncate font-semibold" title={codexLabel(account)}>{codexLabel(account)}</div>
-                  <p className="text-[11.5px] text-ink-3">{rangeSummaryText(range, days, t)}</p>
+                  <p className="text-[11.5px] text-ink-3">
+                    {range === 'today'
+                      ? t(tab === 'official' ? 'codexStats.todayUtc' : 'codexStats.todayLocal')
+                      : rangeSummaryText(range, days, t)}
+                  </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className={`rounded-md px-2 py-1 text-[11px] ${visual.tagClass}`}>{t(visual.labelKey)}</span>
-                <Button variant="outline" size="sm" disabled={!jump} onClick={() => {
-                  if (jump) { onClose(); onViewLogs(account.id, jump) }
-                }}><Search aria-hidden="true" />{t('usageDetail.viewLogs')}</Button>
-              </div>
+              <span className={`rounded-md px-2 py-1 text-[11px] ${visual.tagClass}`}>{t(visual.labelKey)}</span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-4">
               <Segmented<Tab> groupLabel={t('usageDetail.tabGroupLabel')} value={tab} onChange={setTab} options={[
@@ -62,8 +62,11 @@ export function CodexUsageDialog({ account, onClose, onViewLogs }: Props) {
                 { key: 'quality', label: t('usageDetail.tabQuality') },
                 { key: 'official', label: t('codexStats.official') },
               ]} />
-              <Segmented<UsageRangeKey> groupLabel={t('usageDetail.rangeLabel')} value={range} onChange={setRange}
-                options={USAGE_RANGE_OPTIONS.map(o => ({ key: o.key, label: t(o.labelKey) }))} />
+              <Segmented<CodexRange> groupLabel={t('usageDetail.rangeLabel')} value={range} onChange={setRange}
+                options={[
+                  { key: 'today', label: t('dailyStats.rangeToday') },
+                  ...USAGE_RANGE_OPTIONS.map(o => ({ key: o.key, label: t(o.labelKey) })),
+                ]} />
             </div>
             <div className="space-y-3 px-4 pb-4">
               {tab === 'official' ? <OfficialUsage account={account} days={days} /> : <>

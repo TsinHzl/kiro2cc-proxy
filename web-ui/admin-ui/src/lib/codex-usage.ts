@@ -6,6 +6,10 @@ export function unpriced(day: UsageDay) {
   return day.credits === 0 && ((day.tokens ?? 0) > 0 || (day.turns ?? 0) > 0)
 }
 
+export function officialRows(rows: OfficialDay[], todayUtc?: string) {
+  return todayUtc ? rows.filter(row => row.date === todayUtc) : rows
+}
+
 export function officialSummary(rows: UsageDay[]) {
   const credits = rows.reduce((n, row) => n + row.credits, 0)
   const incomplete = rows.some(unpriced)

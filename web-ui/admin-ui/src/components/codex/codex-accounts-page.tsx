@@ -3,7 +3,8 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Activity, Download, FileText, Gauge, Hash, RefreshCw, SearchX, Sparkles, Upload, UserRoundPlus } from 'lucide-react'
+import { Activity, FileText, Gauge, Hash, RefreshCw, SearchX, Sparkles, Upload, UserRoundPlus } from 'lucide-react'
+import { BatchImportIcon } from '@/components/dashboard/credential-action-bar'
 import { toast } from '@/lib/toast'
 import { refreshCodexUsage } from '@/api/codex'
 import { ChatGptIcon } from '@/components/brand-icons'
@@ -20,7 +21,6 @@ import { CodexAccountRow } from '@/components/codex/codex-account-row'
 import { CodexAddAccountDialog } from '@/components/codex/codex-add-account-dialog'
 import { CodexTestDialog } from '@/components/codex/codex-test-dialog'
 import { CodexUsageDialog } from './codex-usage-dialog'
-import type { LogJumpRange } from '@/lib/account-usage'
 import {
   useCodexAccounts,
   useDeleteCodexAccount,
@@ -61,11 +61,9 @@ function usedPercent(account: CodexAccount): number | null {
 /** Codex 账号管理：开关开启后挂在「账号管理」页的 Codex 标签下 */
 export function CodexAccountsPage({
   onOpenDocs,
-  onViewLogs,
   crumbExtra,
 }: {
   onOpenDocs: () => void
-  onViewLogs: (id: number, range: LogJumpRange) => void
   /** 注入面包屑行右侧的附加控件（如 Kiro / Codex 切换 Tab） */
   crumbExtra?: ReactNode
 }) {
@@ -303,7 +301,7 @@ export function CodexAccountsPage({
             </button>
           )}
           <Button variant="outline" onClick={() => setFileMode('import')} aria-label={t('codex.import')}>
-            <Upload aria-hidden="true" />
+            <BatchImportIcon />
             <span className="hidden sm:inline">{t('codex.import')}</span>
           </Button>
           <Button
@@ -312,7 +310,7 @@ export function CodexAccountsPage({
             disabled={!accounts.length}
             aria-label={t('codex.export')}
           >
-            <Download aria-hidden="true" />
+            <Upload aria-hidden="true" />
             <span className="hidden sm:inline">{t('codex.export')}</span>
           </Button>
           <button
@@ -470,7 +468,7 @@ export function CodexAccountsPage({
       )}
       <CodexAddAccountDialog open={addOpen} onOpenChange={setAddOpen} />
       <CodexTestDialog accountId={testId} onClose={() => setTestId(null)} />
-      {current && <CodexUsageDialog account={current} onClose={() => setUsage(null)} onViewLogs={onViewLogs} />}
+      {current && <CodexUsageDialog account={current} onClose={() => setUsage(null)} />}
     </>
   )
 }

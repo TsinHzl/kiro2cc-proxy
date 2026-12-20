@@ -369,9 +369,10 @@ pub async fn get_codex_usage_stats(
     let days = match params.get("days").map(String::as_str) {
         None | Some("30") => 30,
         Some("0") => 0,
+        Some("1") => 1,
         Some("7") => 7,
         Some("90") => 90,
-        _ => return bad_request("days 仅支持 0、7、30、90"),
+        _ => return bad_request("days 仅支持 0、1、7、30、90"),
     };
     let mut stats = match crate::common::blocking_query("codex/usage/stats", move || {
         tracker.codex_stats(identity, days)

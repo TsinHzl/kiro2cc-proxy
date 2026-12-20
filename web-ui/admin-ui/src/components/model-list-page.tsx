@@ -96,7 +96,7 @@ const RATE_STATUS: Readonly<Record<RateStatus, { cls: string; pip: string; label
 /** 指标卡脚注最多列出的家族数 */
 const FAMILY_PREVIEW = 3
 const COLUMN_WIDTHS: (number | undefined)[] = [44, undefined, 118, 124, 96, 158, 140, 108]
-const CODEX_COLUMN_WIDTHS = COLUMN_WIDTHS.filter((_, index) => index !== 5)
+const CODEX_COLUMN_WIDTHS = COLUMN_WIDTHS.filter((_, index) => index !== 4 && index !== 5)
 
 /**
  * 单模型定价文案：`$5 / $0.5 / $25`，单位美元/百万 tokens。
@@ -391,7 +391,7 @@ export function ModelListPage() {
                 <th className={TH_BASE}>{t('models.colModelId')}</th>
                 <th className={TH_BASE}>{t('models.colProvider')}</th>
                 <th className={TH_BASE}>{t('models.colInputTypes')}</th>
-                <th className={`${TH_BASE} text-right`}>{t('models.colMaxTokens')}</th>
+                {!codex && <th className={`${TH_BASE} text-right`}>{t('models.colMaxTokens')}</th>}
                 {!codex && <th className={TH_BASE}>{t('models.colRateMultiplier')}</th>}
                 <th className={TH_BASE}>{t('models.colPricing')}</th>
                 <th className={TH_BASE}>{t('models.colStatus')}</th>
@@ -499,14 +499,14 @@ export function ModelListPage() {
                           <td className={CELL}>
                             <InputTypesCell inputTypes={model.input_types} />
                           </td>
-                          <td className={`${CELL} text-right`}>
+                          {!codex && <td className={`${CELL} text-right`}>
                             <span
                               className="whitespace-nowrap font-mono text-[12px] tabular-nums text-ink-2"
                               title={model.max_tokens > 0 ? model.max_tokens.toLocaleString(localeTag()) : undefined}
                             >
                               {model.max_tokens > 0 ? formatK(model.max_tokens) : '—'}
                             </span>
-                          </td>
+                          </td>}
                           {!codex && <td className={CELL}>
                             {rate == null ? (
                               <span className="font-mono text-[12px] text-ink-3">—</span>

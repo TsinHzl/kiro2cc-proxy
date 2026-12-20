@@ -18,7 +18,7 @@ interface CredentialActionBarProps {
   openKiroLoginChoice: () => void
 }
 
-function BatchImportIcon() {
+export function BatchImportIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
       <path d="M6 3h8l3 3v6" />

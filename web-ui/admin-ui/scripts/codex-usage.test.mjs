@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cycleEstimate, officialCredits, officialSummary, officialUsd, rank, splitTotals, summarize, unpriced } from '../src/lib/codex-usage.ts'
+import { cycleEstimate, officialCredits, officialRows, officialSummary, officialUsd, rank, splitTotals, summarize, unpriced } from '../src/lib/codex-usage.ts'
+
+test('官方今日只统计 UTC 当天，缺失时不回退到最近一天，不改动周数据', () => {
+  const rows = [
+    { date: '2026-12-19', credits: 100 },
+    { date: '2026-12-20', credits: 25 },
+  ]
+  assert.equal(officialSummary(officialRows(rows, '2026-12-20')).credits, 25)
+  assert.deepEqual(officialRows(rows, '2026-12-21'), [])
+  assert.equal(officialSummary(officialRows(rows)).credits, 125)
+})
 
 test('零积分区分有用量与无用量，优先展示 Token，其次轮次', () => {
   const day = { credits: 0, tokens: 2340000000, turns: 3700 }

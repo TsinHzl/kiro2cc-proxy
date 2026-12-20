@@ -29,6 +29,32 @@ async fn call_credential_usage_stats(
 }
 
 #[tokio::test]
+async fn codex_today_returns_one_calendar_day() {
+    let (state, _tracker, guard) = admin_state_with_usage_tracker();
+    let path = guard.0.join("accounts.json");
+    let rows = serde_json::json!([{
+        "id": 1, "email": "test@example.invalid", "chatgptAccountId": "sample",
+        "planType": "free", "accessToken": "sample", "createdAt": "2026-01-01T00:00:00Z"
+    }]);
+    std::fs::write(&path, rows.to_string()).unwrap();
+    let svc = crate::codex::CodexService::new(path, None, Default::default()).unwrap();
+    let response = super::get_codex_usage_stats(
+        State(state.with_codex(svc)),
+        Path(1),
+        axum::extract::Query(parse_test_query("days=1")),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(data["fromDate"].is_string());
+    assert_eq!(data["fromDate"], data["toDate"]);
+    assert_eq!(data["total"]["requests"], 0);
+}
+
+#[tokio::test]
 async fn test_credential_usage_stats_days_validation_and_503() {
     let (state, tracker, _guard) = admin_state_with_usage_tracker();
     let rec = crate::model::usage::UsageRecord {

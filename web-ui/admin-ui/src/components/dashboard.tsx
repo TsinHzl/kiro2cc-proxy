@@ -1013,7 +1013,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
         <div className="flex h-[calc(100vh-56px)] min-h-[480px] flex-col">
         {codexOn && provider === 'codex' ? (
           <CodexAccountsPage
-            onViewLogs={(id, range) => handleUsageViewLogs(-id, range)}
             crumbExtra={providerTabs}
             onOpenDocs={() => { setActiveTab('docs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) }}
           />

@@ -44,6 +44,10 @@ export async function downloadFile(
 
   const blob = await res.blob()
   const name = filenameFromDisposition(res.headers.get('Content-Disposition')) ?? fallbackName
+  saveBlob(blob, name)
+}
+
+export function saveBlob(blob: Blob, name: string) {
   const objectUrl = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = objectUrl

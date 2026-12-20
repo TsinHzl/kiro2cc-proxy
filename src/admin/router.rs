@@ -177,6 +177,10 @@ pub fn create_admin_router(state: AdminState) -> Router {
             post(crate::codex::admin::import_accounts),
         )
         .route(
+            "/codex/accounts/export",
+            post(crate::codex::admin::export_accounts),
+        )
+        .route(
             "/codex/accounts/{id}",
             delete(crate::codex::admin::delete_account),
         )
@@ -311,6 +315,66 @@ mod tests {
     use crate::model::config::Config;
     use parking_lot::RwLock;
     use std::sync::Arc;
+
+    #[tokio::test]
+    async fn codex_export_requires_admin_and_limits_scope() {
+        use axum::{body::Body, http::Request};
+        use serde_json::json;
+        use tower_service::Service;
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("accounts.json");
+        let rows = [1, 2].map(|id| {
+            json!({
+                "id": id, "email": "example.invalid", "chatgptAccountId": id.to_string(),
+                "planType": "free", "accessToken": format!("sample-{id}"),
+                "refreshToken": (id == 1).then_some("sample-refresh"),
+                "createdAt": "2026-01-01T00:00:00Z", "disabled": id == 2
+            })
+        });
+        std::fs::write(&path, serde_json::to_vec(&rows).unwrap()).unwrap();
+        let svc = crate::codex::CodexService::new(path, None, Default::default()).unwrap();
+        let manager = MultiTokenManager::new(Config::default(), vec![], None, None, false).unwrap();
+        let state = AdminState::new(
+            Arc::new(RwLock::new("test".into())),
+            AdminService::new(Arc::new(manager)),
+        )
+        .with_codex(svc);
+        let app = create_admin_router(state);
+        let call = |auth: &str, ids: &[u64], healthy: bool, format: &str| {
+            let body = json!({"ids": ids, "healthy": healthy, "format": format});
+            let req = Request::post("/codex/accounts/export")
+                .header("x-api-key", auth)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            app.clone().call(req)
+        };
+        let denied = call("wrong", &[1], false, "json").await.unwrap();
+        assert_eq!(denied.status(), 401);
+        let empty = call("test", &[], false, "json").await.unwrap();
+        assert_eq!(empty.status(), 400);
+        let res = call("test", &[1, 2], true, "json").await.unwrap();
+        assert_eq!(res.headers()["cache-control"], "no-store");
+        let one = export_body(res).await;
+        assert_eq!(one["account_id"], "1");
+        assert_eq!(one["refresh_token"], "sample-refresh");
+        assert!(one.get("stats").is_none());
+        let both = export_body(call("test", &[1, 2], false, "json").await.unwrap()).await;
+        assert_eq!(both.as_array().unwrap().len(), 2);
+        let only = export_body(call("test", &[2], false, "json").await.unwrap()).await;
+        assert_eq!(only["access_token"], "sample-2");
+        let txt = call("test", &[1, 2], false, "txt").await.unwrap();
+        assert_eq!(txt.headers()["x-export-count"], "1");
+        let bytes = axum::body::to_bytes(txt.into_body(), 4096).await.unwrap();
+        assert_eq!(&bytes[..], b"sample-refresh");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    async fn export_body(res: axum::response::Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(res.into_body(), 4096).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
 
     #[tokio::test]
     async fn system_prompts_require_admin_and_protect_bindings() {

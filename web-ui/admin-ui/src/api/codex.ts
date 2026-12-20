@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { api } from '@/api/credentials'
+import { saveBlob } from '@/lib/download'
 import type { SuccessResponse } from '@/types/api'
 import type {
   CodexAccount,
@@ -45,6 +46,22 @@ export async function getCodexAccountModels(keyId?: number): Promise<CodexAccoun
 export async function getCodexAccounts(): Promise<CodexAccountsResponse> {
   const { data } = await api.get<CodexAccountsResponse>('/codex/accounts')
   return data
+}
+
+export async function exportCodexAccounts(ids: number[], healthy: boolean, format: 'json' | 'txt') {
+  const { data, headers } = await api.post<Blob>(
+    '/codex/accounts/export',
+    { ids, healthy, format },
+    { responseType: 'blob' },
+  )
+  const count = Number(headers['x-export-count'])
+  if (!Number.isInteger(count) || count < 0 || count > ids.length) {
+    throw new Error('Invalid export count')
+  }
+  if (count > 0) {
+    saveBlob(data, `codex-${Date.now()}-${count}.${format}`)
+  }
+  return count
 }
 
 export async function importCodexAccounts(

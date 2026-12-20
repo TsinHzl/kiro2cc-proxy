@@ -120,6 +120,78 @@ pub async fn list_accounts(State(state): State<AdminState>) -> Response {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFormat {
+    Json,
+    Txt,
+}
+
+#[derive(Deserialize)]
+pub struct ExportRequest {
+    ids: Vec<u64>,
+    healthy: bool,
+    format: ExportFormat,
+}
+
+/// 仅返回 CPA 迁移字段，不序列化内部账号状态。
+fn export_entry(a: &CodexAccount) -> serde_json::Value {
+    serde_json::json!({
+        "type": "codex",
+        "email": a.email,
+        "account_id": a.chatgpt_account_id,
+        "plan_type": a.plan_type,
+        "access_token": a.access_token,
+        "refresh_token": a.refresh_token.as_deref().unwrap_or_default(),
+        "expired": a.expires_at.map(|d| d.to_rfc3339()).unwrap_or_default(),
+        "last_refresh": a.last_refresh_at.map(|d| d.to_rfc3339()).unwrap_or_default(),
+    })
+}
+
+/// POST /api/admin/codex/accounts/export；任何范围都必须显式指定 ID。
+pub async fn export_accounts(
+    State(state): State<AdminState>,
+    Json(req): Json<ExportRequest>,
+) -> Response {
+    let svc = match service(&state) {
+        Ok(svc) => svc,
+        Err(resp) => return *resp,
+    };
+    if req.ids.is_empty() || req.ids.contains(&0) {
+        return failure(StatusCode::BAD_REQUEST, "请选择要导出的账号");
+    }
+    let ids: std::collections::HashSet<_> = req.ids.into_iter().collect();
+    let accounts = svc.store.list();
+    let rows = accounts
+        .iter()
+        .filter(|a| ids.contains(&a.id) && (!req.healthy || a.status() == "active"));
+    let (mut res, count) = match req.format {
+        ExportFormat::Json => {
+            let mut items: Vec<_> = rows.map(export_entry).collect();
+            let count = items.len();
+            let body = if count == 1 {
+                items.remove(0)
+            } else {
+                items.into()
+            };
+            (Json(body).into_response(), count)
+        }
+        ExportFormat::Txt => {
+            let tokens: Vec<_> = rows
+                .filter_map(|a| a.refresh_token.as_deref())
+                .filter(|s| !s.is_empty() && !s.contains(char::is_whitespace))
+                .collect();
+            (tokens.join("\n").into_response(), tokens.len())
+        }
+    };
+    let headers = res.headers_mut();
+    headers.insert("cache-control", "no-store".parse().unwrap());
+    headers.insert("content-disposition", "attachment".parse().unwrap());
+    headers.insert("x-content-type-options", "nosniff".parse().unwrap());
+    headers.insert("x-export-count", count.into());
+    res
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportRequest {
     /// `refresh_token` 或 `access_token`

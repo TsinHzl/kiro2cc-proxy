@@ -3,11 +3,13 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Activity, FileText, Gauge, Hash, RefreshCw, SearchX, Sparkles, UserRoundPlus } from 'lucide-react'
+import { Activity, Download, FileText, Gauge, Hash, RefreshCw, SearchX, Sparkles, Upload, UserRoundPlus } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { refreshCodexUsage } from '@/api/codex'
 import { ChatGptIcon } from '@/components/brand-icons'
 import { PageHead } from '@/components/page-head'
+import { Button } from '@/components/ui/button'
+import { CodexFileDialog } from './codex-file-dialog'
 import { Card, CardContent } from '@/components/ui/card'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Metric, MetricBody, MetricFoot, MetricAside, MetricValue, MetricsBar, Ring, StatusDot } from '@/components/metrics'
@@ -81,6 +83,7 @@ export function CodexAccountsPage({
     return new Set([...selectedRaw].filter((id) => live.has(id)))
   }, [selectedRaw, accounts])
   const [addOpen, setAddOpen] = useState(false)
+  const [fileMode, setFileMode] = useState<'import' | 'export' | null>(null)
   const [testId, setTestId] = useState<number | null>(null)
   const [usage, setUsage] = useState<CodexAccount | null>(null)
   const current = usage && accounts.find(a => a.id === usage.id && a.createdAt === usage.createdAt)
@@ -299,6 +302,19 @@ export function CodexAccountsPage({
               </span>
             </button>
           )}
+          <Button variant="outline" onClick={() => setFileMode('import')} aria-label={t('codex.import')}>
+            <Upload aria-hidden="true" />
+            <span className="hidden sm:inline">{t('codex.import')}</span>
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => setFileMode('export')}
+            disabled={!accounts.length}
+            aria-label={t('codex.export')}
+          >
+            <Download aria-hidden="true" />
+            <span className="hidden sm:inline">{t('codex.export')}</span>
+          </Button>
           <button
             type="button"
             onClick={() => setAddOpen(true)}
@@ -449,6 +465,9 @@ export function CodexAccountsPage({
         )}
       </div>
 
+      {fileMode && (
+        <CodexFileDialog mode={fileMode} accounts={accounts} selected={selected} onClose={() => setFileMode(null)} />
+      )}
       <CodexAddAccountDialog open={addOpen} onOpenChange={setAddOpen} />
       <CodexTestDialog accountId={testId} onClose={() => setTestId(null)} />
       {current && <CodexUsageDialog account={current} onClose={() => setUsage(null)} onViewLogs={onViewLogs} />}

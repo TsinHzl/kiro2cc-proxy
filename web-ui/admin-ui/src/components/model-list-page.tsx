@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 import { Boxes, CheckCircle2, Copy, ExternalLink, Gauge, Layers, Loader2, RotateCw, SearchX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { CodexIcon } from '@/components/brand-icons'
 import { FootSep, Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metrics'
 import { PageHead } from '@/components/page-head'
 import { SearchBox, Segmented, UpdatedAgo } from '@/components/toolbar'
@@ -11,8 +12,9 @@ import { CELL, PANEL, PANEL_FOOT, ROW_HOVER, TH_BASE, TableScroll } from '@/comp
 import { TAG_BASE } from '@/components/api-key-row'
 import { useModels } from '@/hooks/use-credentials'
 import { useCodexAccountModels, useCodexEnabled } from '@/hooks/use-codex'
+import { useTheme } from '@/hooks/use-theme'
 import { copyToClipboard } from '@/lib/clipboard'
-import { CODEX_MODELS_DOC_URL, KIRO_MODELS_DOC_URL } from '@/lib/constants'
+import { KIRO_MODELS_DOC_URL } from '@/lib/constants'
 import { extractErrorMessage } from '@/lib/utils'
 import { localeTag } from '@/lib/locale'
 import type { ModelItem, ModelPricing } from '@/types/api'
@@ -154,6 +156,7 @@ function InputTypesCell({ inputTypes }: { inputTypes?: string[] | null }) {
 
 export function ModelListPage() {
   const { t } = useTranslation()
+  const { theme } = useTheme()
   const { data: config } = useCodexEnabled()
   const [provider, setProvider] = useState<'kiro' | 'codex'>('kiro')
   const codex = config?.enabled === true && provider === 'codex'
@@ -353,12 +356,14 @@ export function ModelListPage() {
           <Copy aria-hidden="true" />
           {t('models.copyAllIds')}
         </Button>
-        <Button variant="outline" asChild>
-          <a href={codex ? CODEX_MODELS_DOC_URL : KIRO_MODELS_DOC_URL} target="_blank" rel="noopener noreferrer">
-            <ExternalLink aria-hidden="true" />
-            {t('models.officialDocs')}
-          </a>
-        </Button>
+        {!codex && (
+          <Button variant="outline" asChild>
+            <a href={KIRO_MODELS_DOC_URL} target="_blank" rel="noopener noreferrer">
+              <ExternalLink aria-hidden="true" />
+              {t('models.officialDocs')}
+            </a>
+          </Button>
+        )}
         {config?.enabled && (
           <Segmented<'kiro' | 'codex'>
             value={provider}
@@ -369,8 +374,8 @@ export function ModelListPage() {
             }}
             groupLabel={t('models.providerTabs')}
             options={[
-              { key: 'kiro', label: 'Kiro' },
-              { key: 'codex', label: 'Codex' },
+              { key: 'kiro', label: 'Kiro', icon: <img src={`${import.meta.env.BASE_URL}logo-aurora-${theme}.svg`} alt="" className="size-[14px]" /> },
+              { key: 'codex', label: 'Codex', icon: <CodexIcon className="size-[14px]" /> },
             ]}
           />
         )}

@@ -1555,7 +1555,7 @@
     "oauthOpenPage": "Generate and open auth link",
     "oauthStepCallback": "Paste the callback URL",
     "oauthCallbackLabel": "Callback URL",
-    "oauthCallbackHint": "After authorizing, the browser redirects to localhost:1455 (the page failing to load is expected). Paste the full URL from the address bar here.",
+    "oauthCallbackHint": "Your browser will redirect to a localhost callback address. It’s normal if the page doesn’t load. Paste the full URL from the address bar below.",
     "oauthFinish": "Finish sign-in",
     "tokensLabel": "Tokens (one per line)",
     "tokensPlaceholder": "One token per line",

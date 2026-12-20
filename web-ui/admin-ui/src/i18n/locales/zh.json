@@ -1553,7 +1553,7 @@
     "oauthOpenPage": "生成并打开授权链接",
     "oauthStepCallback": "粘贴回调地址",
     "oauthCallbackLabel": "回调地址",
-    "oauthCallbackHint": "授权完成后浏览器会跳到 localhost:1455（页面打不开属正常），把地址栏里的完整 URL 粘贴到这里。",
+    "oauthCallbackHint": "浏览器最后会跳到一个 localhost 回调地址（页面打不开是正常的），把地址栏里的完整 URL 粘贴到下面。",
     "oauthFinish": "完成登录",
     "tokensLabel": "令牌（每行一个）",
     "tokensPlaceholder": "每行一个令牌",

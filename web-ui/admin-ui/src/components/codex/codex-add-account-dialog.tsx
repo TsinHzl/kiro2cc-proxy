@@ -118,7 +118,12 @@ export function CodexAddAccountDialog({ open, onOpenChange }: CodexAddAccountDia
             </span>
             <DialogTitle>{t('codex.addDialogTitle')}</DialogTitle>
           </div>
-          <DialogDescription>{t('codex.addDialogDesc')}</DialogDescription>
+          <DialogDescription>
+            {t('codex.addDialogDesc')}{' '}
+            {mode === 'oauth' && (
+              <strong className="font-semibold text-ink">{t('codex.oauthCallbackHint')}</strong>
+            )}
+          </DialogDescription>
         </DialogHeader>
 
         <Segmented<Mode>
@@ -159,7 +164,7 @@ export function CodexAddAccountDialog({ open, onOpenChange }: CodexAddAccountDia
             </Section>
             {session && (
               <Section icon={LogIn} title={t('codex.oauthStepCallback')}>
-                <Field label={t('codex.oauthCallbackLabel')} htmlFor="codex-callback" hint={t('codex.oauthCallbackHint')}>
+                <Field label={t('codex.oauthCallbackLabel')} htmlFor="codex-callback">
                   <Input
                     id="codex-callback"
                     placeholder="http://localhost:1455/auth/callback?code=...&state=..."

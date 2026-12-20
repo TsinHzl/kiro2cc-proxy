@@ -1,0 +1,45 @@
+web-ui/admin-ui/src/components/codex/official-usage.tsx
+  3c90016e812f439d 10-11,43,46-47,60,69-70,120-121,123-124,128,139
+web-ui/admin-ui/src/i18n/locales/zh.json
+  3c90016e812f439d 1466-1467,1567-1575
+web-ui/admin-ui/src/components/codex/codex-usage-dialog.tsx
+  3c90016e812f439d 2-3,5,12,19,25,28-30,32,35,49-53,56,65-69
+web-ui/admin-ui/src/components/model-list-page.tsx
+  3c90016e812f439d 99,394,502,509
+web-ui/admin-ui/src/components/dashboard/credential-action-bar.tsx
+  3c90016e812f439d 21
+web-ui/admin-ui/src/lib/codex-usage.ts
+  3c90016e812f439d 9-12
+web-ui/admin-ui/src/components/codex/codex-file-dialog.tsx
+  3c90016e812f439d 2-5,26-97,162-167,173-179,181-188,202-209
+src/admin/api_keys/usage_stats_tests.rs
+  3c90016e812f439d 32-56
+src/admin/api_keys.rs
+  3c90016e812f439d 372,375
+web-ui/admin-ui/scripts/codex-usage.test.mjs
+  3c90016e812f439d 3-13
+web-ui/admin-ui/src/components/codex/codex-accounts-page.tsx
+  3c90016e812f439d 6-7,304,313,471
+web-ui/admin-ui/src/i18n/locales/en.json
+  3c90016e812f439d 1468-1469,1569-1577
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d3d36eb96e4e0e01a71ba40e22b4ee0991696ecd",
+  "prompts": {
+    "3c90016e812f439d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae18ca57-7b4d-42d6-95a4-af1465814fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 222,
+      "total_deletions": 66,
+      "accepted_lines": 218,
+      "overriden_lines": 0
+    }
+  }
+}

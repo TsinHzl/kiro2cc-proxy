@@ -1,0 +1,53 @@
+src/model/usage/mod.rs
+  3c90016e812f439d 887
+web-ui/admin-ui/src/api/credentials.ts
+  3c90016e812f439d 455,684,686,700,702,721,741,747-760
+web-ui/admin-ui/src/components/dashboard.tsx
+  3c90016e812f439d 125,128,421,975-976,1056
+src/codex/service/tests/usage.rs
+  3c90016e812f439d 62
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  3c90016e812f439d 64,742-743,745-746,759,761-762,776,778-779,787,789-790,796-801
+src/admin/api_keys.rs
+  3c90016e812f439d 698-739,772-778,783,1604-1695
+web-ui/admin-ui/scripts/usage-model-filter.test.mjs
+  3c90016e812f439d 1-54
+src/admin/router.rs
+  3c90016e812f439d 19-20,253
+src/model/usage/daily.rs
+  3c90016e812f439d 15,21-22,26,34,43-57,280-323
+src/model/usage/tests.rs
+  3c90016e812f439d 2059,2073,2085,2095-2113,2210,2218-2256
+web-ui/admin-ui/src/components/usage-log-table.tsx
+  3c90016e812f439d 4,6-12,129-179,184,189,200-210
+web-ui/admin-ui/src/i18n/locales/zh.json
+  3c90016e812f439d 765-767
+web-ui/admin-ui/src/i18n/locales/en.json
+  3c90016e812f439d 765-767
+web-ui/admin-ui/src/types/api.ts
+  3c90016e812f439d 397,402-403
+src/model/usage/export.rs
+  3c90016e812f439d 280,285-287,296,306-308
+web-ui/admin-ui/src/components/daily-stats-page.tsx
+  3c90016e812f439d 21-22,40-41,66-67,71,88-93,202,211,220,228,253,269,281,321,355,361,419
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "7e275e46aa5ba8d588737223e8857b4ca383a9f8",
+  "prompts": {
+    "3c90016e812f439d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae18ca57-7b4d-42d6-95a4-af1465814fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 501,
+      "total_deletions": 49,
+      "accepted_lines": 496,
+      "overriden_lines": 0
+    }
+  }
+}

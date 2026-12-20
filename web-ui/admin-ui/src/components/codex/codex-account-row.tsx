@@ -173,38 +173,36 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
       </td>
       <td className={CELL}>
         <div className="flex flex-col items-start gap-1">
-          {account.planType ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {account.planType ? (
+              <span
+                className={`inline-block whitespace-nowrap rounded-[5px] border border-transparent px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.03em] ${planTone(account.planType)}`}
+              >
+                {planLabel(account.planType)}
+              </span>
+            ) : (
+              <span className="text-[11.5px] text-ink-3">—</span>
+            )}
+            {resetCredits > 0 && (
+              <button
+                type="button"
+                onClick={() => onUsage(account)}
+                title={t('codex.resetCreditsBadge', { count: resetCredits })}
+                aria-label={t('codex.resetCreditsBadge', { count: resetCredits })}
+                className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-[4px] bg-brand-soft px-1 py-px text-[9.5px] font-semibold tabular-nums text-brand transition-colors hover:bg-brand-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              >
+                <Timer className="size-2.5" aria-hidden="true" />
+                {resetCredits}
+              </button>
+            )}
+          </div>
+          {subscription && (
             <span
-              className={`inline-block whitespace-nowrap rounded-[5px] border border-transparent px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.03em] ${planTone(account.planType)}`}
+              className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-[4px] px-1 py-px text-[9.5px] font-medium tabular-nums ${subscriptionTone[subscription.tone]}`}
+              title={t('codex.subscriptionRenews', { date: subscription.date })}
             >
-              {planLabel(account.planType)}
+              {t('codex.subscriptionRenews', { date: subscription.date })}
             </span>
-          ) : (
-            <span className="text-[11.5px] text-ink-3">—</span>
-          )}
-          {(subscription || resetCredits > 0) && (
-            <div className="flex flex-wrap items-center gap-1">
-              {subscription && (
-                <span
-                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-[4px] px-1 py-px text-[9.5px] font-medium tabular-nums ${subscriptionTone[subscription.tone]}`}
-                  title={t('codex.subscriptionRenews', { date: subscription.date })}
-                >
-                  {t('codex.subscriptionRenews', { date: subscription.date })}
-                </span>
-              )}
-              {resetCredits > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onUsage(account)}
-                  title={t('codex.resetCreditsBadge', { count: resetCredits })}
-                  aria-label={t('codex.resetCreditsBadge', { count: resetCredits })}
-                  className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-[4px] bg-brand-soft px-1 py-px text-[9.5px] font-semibold tabular-nums text-brand transition-colors hover:bg-brand-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                >
-                  <Timer className="size-2.5" aria-hidden="true" />
-                  {resetCredits}
-                </button>
-              )}
-            </div>
           )}
         </div>
       </td>

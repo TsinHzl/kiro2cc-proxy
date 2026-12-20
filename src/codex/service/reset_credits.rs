@@ -377,3 +377,79 @@ mod tests {
         assert_eq!(consumed.load(Ordering::SeqCst), 1);
     }
 }
+
+#[cfg(test)]
+mod subscription_tests {
+    use super::*;
+    use axum::http::HeaderMap;
+    use axum::response::IntoResponse;
+
+    async fn fake_subscriptions(expires: &'static str) -> String {
+        let app = axum::Router::new().route(
+            "/subscriptions",
+            axum::routing::get(move |headers: HeaderMap, uri: axum::http::Uri| async move {
+                let query = uri.query().unwrap_or("");
+                assert!(query.contains("account_id=acct-0"), "query={query}");
+                if headers["authorization"] != "Bearer good" {
+                    return StatusCode::UNAUTHORIZED.into_response();
+                }
+                axum::Json(
+                    json!({"plan_type": "team5x", "active_until": expires, "will_renew": true}),
+                )
+                .into_response()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    fn service(base: &str) -> Arc<CodexService> {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut svc =
+            CodexService::build(dir.join("codex_accounts.json"), None, TlsBackend::Rustls).unwrap();
+        svc.subscriptions_url = format!("{base}/subscriptions");
+        svc.store.upsert(super::super::new_account(
+            "good".into(),
+            None,
+            oauth::Identity {
+                email: "a@x.com".into(),
+                chatgpt_account_id: "acct-0".into(),
+                plan_type: "team5x".into(),
+                expires_at: None,
+                subscription_expires_at: None,
+            },
+        ));
+        Arc::new(svc)
+    }
+
+    #[tokio::test]
+    async fn sync_subscription_persists_active_until() {
+        let svc = service(&fake_subscriptions("2099-01-09T00:00:00Z").await);
+        assert!(svc.sync_subscription(1).await);
+        assert_eq!(
+            svc.store
+                .get(1)
+                .unwrap()
+                .subscription_expires_at
+                .unwrap()
+                .to_rfc3339(),
+            "2099-01-09T00:00:00+00:00"
+        );
+        // 已过去的到期时间不写入
+        let svc = service(&fake_subscriptions("2020-01-09T00:00:00Z").await);
+        assert!(!svc.sync_subscription(1).await);
+        assert!(svc.store.get(1).unwrap().subscription_expires_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn sync_subscription_skips_missing_account_and_user_workspace() {
+        let svc = service(&fake_subscriptions("2099-01-09T00:00:00Z").await);
+        assert!(!svc.sync_subscription(99).await);
+        svc.store
+            .update(1, |a| a.chatgpt_account_id = "user-abc".into());
+        assert!(!svc.sync_subscription(1).await);
+    }
+}

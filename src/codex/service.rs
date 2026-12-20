@@ -72,6 +72,7 @@ pub struct CodexService {
     models_url: String,
     reset_credits_url: String,
     reset_credits_consume_url: String,
+    subscriptions_url: String,
     refresh_lock: tokio::sync::Mutex<()>,
     reset_locks: Mutex<HashMap<u64, Arc<tokio::sync::Mutex<()>>>>,
     logins: Mutex<HashMap<String, PendingLogin>>,
@@ -95,6 +96,7 @@ impl CodexService {
             models_url: upstream::MODELS_URL.to_string(),
             reset_credits_url: upstream::RESET_CREDITS_URL.to_string(),
             reset_credits_consume_url: upstream::RESET_CREDITS_CONSUME_URL.to_string(),
+            subscriptions_url: upstream::SUBSCRIPTIONS_URL.to_string(),
             refresh_lock: tokio::sync::Mutex::new(()),
             reset_locks: Mutex::new(HashMap::new()),
             logins: Mutex::new(HashMap::new()),
@@ -385,7 +387,8 @@ impl CodexService {
             .await
             .map_err(|e| format!("解析额度响应失败: {e}"))?;
         let subscription_expires_at = upstream::wham_subscription_expires_at(&body);
-        self.store
+        let account = self
+            .store
             .update(id, |a| {
                 if let Some(plan) = upstream::apply_wham_usage(&mut a.usage, &body) {
                     a.plan_type = plan;
@@ -395,7 +398,97 @@ impl CodexService {
                 }
                 a.clone()
             })
-            .ok_or_else(|| "账号不存在".to_string())
+            .ok_or_else(|| "账号不存在".to_string())?;
+        // wham/usage 实测不返回订阅到期字段：额度刷新后顺带同步一次订阅到期时间
+        // （best-effort，失败不影响额度刷新结果）
+        if account.subscription_expires_at.is_none() {
+            let _ = self.sync_subscription(id).await;
+        }
+        self.store.get(id).ok_or_else(|| "账号不存在".to_string())
+    }
+
+    /// 从网页端 `/backend-api/subscriptions` 同步账号订阅到期时间（best-effort）。
+    ///
+    /// 参考 codex2api：先用与 wham 一致的 Codex 身份请求，403 时回退浏览器伪装头；
+    /// 404 视为无订阅记录（k12/edu 等）；仅在解析到有效 `active_until` 时写回账号。
+    /// 返回是否写入了新的到期时间。
+    pub async fn sync_subscription(&self, id: u64) -> bool {
+        let mut account = match self.store.get(id) {
+            Some(a) => a,
+            None => return false,
+        };
+        let account_id = account.chatgpt_account_id.trim().to_string();
+        if account_id.is_empty() || account_id.starts_with("user-") {
+            return false;
+        }
+        let mut retried = false;
+        let sub: upstream::ChatGPTSubscription = loop {
+            let response = match upstream::get_subscription(
+                &self.http,
+                &self.subscriptions_url,
+                &account,
+                &account_id,
+                false,
+            )
+            .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    tracing::debug!(account = id, error = %e, "查询订阅信息失败");
+                    return false;
+                }
+            };
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && !retried && !account.at_only() {
+                retried = true;
+                if let Ok(fresh) = self.refresh_account(id, true).await {
+                    account = fresh;
+                    continue;
+                }
+                return false;
+            }
+            if status == StatusCode::FORBIDDEN {
+                // Codex 身份被网页端挑战：回退浏览器伪装头重试一次
+                let response = match upstream::get_subscription(
+                    &self.http,
+                    &self.subscriptions_url,
+                    &account,
+                    &account_id,
+                    true,
+                )
+                .await
+                {
+                    Ok(r) => r,
+                    Err(_) => return false,
+                };
+                if !response.status().is_success() {
+                    return false;
+                }
+                break match response.json().await {
+                    Ok(sub) => sub,
+                    Err(_) => return false,
+                };
+            }
+            if !status.is_success() {
+                return false;
+            }
+            break match response.json().await {
+                Ok(sub) => sub,
+                Err(_) => return false,
+            };
+        };
+        let Some(active_until) = sub.active_until_time() else {
+            return false;
+        };
+        // 已过去的 active_until 不写入（与 codex2api 一致，避免展示陈旧过期状态）
+        if active_until <= Utc::now() {
+            return false;
+        }
+        self.store
+            .update(id, |a| {
+                a.subscription_expires_at = Some(active_until);
+            })
+            .is_some()
     }
 
     /// 用一个最小对话请求验证账号可用性
@@ -572,6 +665,14 @@ impl CodexService {
             if probe_usage && let Err(e) = self.refresh_usage(account.id).await {
                 tracing::warn!(account = account.id, error = %e, "Codex 额度探测失败");
             }
+            if probe_usage
+                && self
+                    .store
+                    .get(account.id)
+                    .is_some_and(|a| a.subscription_expires_at.is_none())
+            {
+                let _ = self.sync_subscription(account.id).await;
+            }
         }
     }
 }
@@ -684,6 +785,7 @@ mod tests {
         svc.models_url = format!("{base}/models");
         svc.reset_credits_url = format!("{base}/reset-credits");
         svc.reset_credits_consume_url = format!("{base}/reset-credits/consume");
+        svc.subscriptions_url = format!("{base}/subscriptions");
         for (i, token) in tokens.iter().enumerate() {
             let identity = oauth::Identity {
                 email: format!("{i}@x.com"),

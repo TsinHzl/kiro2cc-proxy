@@ -17,6 +17,9 @@ pub const MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
 pub const RESET_CREDITS_URL: &str = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 pub const RESET_CREDITS_CONSUME_URL: &str =
     "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
+pub const SUBSCRIPTIONS_URL: &str = "https://chatgpt.com/backend-api/subscriptions";
+/// 订阅端点被网页端挑战时回退的浏览器伪装 UA（参考 codex2api）
+const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const CLIENT_VERSION: &str = "0.177.3";
 const ORIGINATOR: &str = "codex-tui";
 const USER_AGENT: &str =
@@ -410,6 +413,47 @@ pub async fn consume_reset_credit(
         .send()
         .await
 }
+/// 网页端 /backend-api/subscriptions 响应中本服务关心的字段
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ChatGPTSubscription {
+    #[serde(default)]
+    pub active_until: String,
+    /// 自动续期标记（上游响应保留字段，当前仅用于测试与诊断）
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub will_renew: bool,
+}
+
+impl ChatGPTSubscription {
+    /// 解析 active_until（RFC3339）；缺失或非法返回 None
+    pub fn active_until_time(&self) -> Option<DateTime<Utc>> {
+        self.active_until.trim().parse::<DateTime<Utc>>().ok()
+    }
+}
+
+/// 查询账号订阅信息（按工作区返回 active_until）。`browser_headers=true` 时使用浏览器伪装头，
+/// 否则使用与 wham 一致的 Codex 身份头（参考 codex2api：先 Codex，403 再回退浏览器）。
+pub async fn get_subscription(
+    client: &reqwest::Client,
+    url: &str,
+    account: &CodexAccount,
+    account_id: &str,
+    browser_headers: bool,
+) -> reqwest::Result<reqwest::Response> {
+    let request = client.get(format!("{url}?account_id={account_id}"));
+    let request = if browser_headers {
+        request
+            .bearer_auth(&account.access_token)
+            .header("Accept", "application/json")
+            .header("Origin", "https://chatgpt.com")
+            .header("Referer", "https://chatgpt.com/")
+            .header("User-Agent", BROWSER_USER_AGENT)
+    } else {
+        with_codex_headers(request, account).header("Accept", "application/json")
+    };
+    request.timeout(Duration::from_secs(15)).send().await
+}
+
 pub fn cooldown_after_429(body: &str, headers: &HeaderMap) -> Duration {
     let parsed: Option<Value> = serde_json::from_str(body).ok();
     let error = parsed.as_ref().and_then(|v| v.get("error"));
@@ -575,6 +619,23 @@ mod tests {
         // 缺失时保持原值（旧响应不覆盖已被明细校准的次数）
         apply_wham_usage(&mut usage, &json!({"plan_type": "plus"}));
         assert_eq!(usage.rate_limit_reset_credits, Some(2));
+    }
+
+    #[test]
+    fn chatgpt_subscription_parses_active_until() {
+        let sub: ChatGPTSubscription = serde_json::from_value(json!({
+            "plan_type": "team5x",
+            "active_until": "2027-01-09T00:00:00Z",
+            "will_renew": true
+        }))
+        .unwrap();
+        assert!(sub.will_renew);
+        assert_eq!(
+            sub.active_until_time().unwrap().to_rfc3339(),
+            "2027-01-09T00:00:00+00:00"
+        );
+        let empty: ChatGPTSubscription = serde_json::from_value(json!({})).unwrap();
+        assert!(empty.active_until_time().is_none());
     }
 
     #[test]

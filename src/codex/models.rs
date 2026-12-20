@@ -27,7 +27,7 @@ pub const MODELS: [&str; 13] = [
 ];
 
 /// 「测试连接」缺省使用的模型
-pub const DEFAULT_TEST_MODEL: &str = "gpt-5.5";
+pub const DEFAULT_TEST_MODEL: &str = "gpt-6-luna";
 
 pub fn is_codex_model(model: &str) -> bool {
     MODELS.iter().any(|m| m.eq_ignore_ascii_case(model.trim()))

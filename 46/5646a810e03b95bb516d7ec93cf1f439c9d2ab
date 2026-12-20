@@ -1,0 +1,41 @@
+web-ui/admin-ui/src/api/codex.ts
+  3c90016e812f439d 3,51-66
+web-ui/admin-ui/src/i18n/locales/en.json
+  3c90016e812f439d 1565-1581
+web-ui/admin-ui/src/components/codex/codex-file-dialog.tsx
+  3c90016e812f439d 1-127
+web-ui/admin-ui/scripts/codex-files.test.mjs
+  3c90016e812f439d 1-35
+web-ui/admin-ui/src/lib/download.ts
+  3c90016e812f439d 47-50
+web-ui/admin-ui/src/components/codex/codex-accounts-page.tsx
+  3c90016e812f439d 6,11-12,86,305-317,468-470
+src/codex/admin.rs
+  3c90016e812f439d 123-193
+src/admin/router.rs
+  3c90016e812f439d 180-182,320-378
+web-ui/admin-ui/src/i18n/locales/zh.json
+  3c90016e812f439d 1563-1579
+web-ui/admin-ui/src/lib/codex-files.ts
+  3c90016e812f439d 1-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "465646a810e03b95bb516d7ec93cf1f439c9d2ab",
+  "prompts": {
+    "3c90016e812f439d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae18ca57-7b4d-42d6-95a4-af1465814fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 418,
+      "overriden_lines": 0
+    }
+  }
+}

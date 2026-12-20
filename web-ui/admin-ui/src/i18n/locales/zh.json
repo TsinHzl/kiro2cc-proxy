@@ -762,7 +762,9 @@
     "filterAllApiKeys": "全部 API Key",
     "filterAllAccounts": "全部账号",
     "filterApiKeyLabel": "按 API Key 过滤",
-    "filterAccountLabel": "按账号过滤"
+    "filterAccountLabel": "按账号过滤",
+    "filterAllModels": "全部模型",
+    "filterModelLabel": "按模型过滤"
   },
   "logs": {
     "toastLogRefreshed": "已刷新日志",

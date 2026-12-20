@@ -452,6 +452,7 @@ export function downloadUsageRecordsCsv(
 ): Promise<void> {
   const params: Record<string, string> = { from, to }
   if (filter?.apiKeyId != null) params.api_key_id = String(filter.apiKeyId)
+  if (filter?.model) params.model = filter.model
   for (const [key, id] of Object.entries(accountFilter(filter?.credentialId))) params[key] = String(id)
   return downloadFile('/api/admin/usage/records/download', params, `usage-logs-${from}_${to}.csv`)
 }
@@ -680,8 +681,9 @@ export async function getChangelog(): Promise<ReleaseNotesResponse> {
 // ============ 每日用量统计 ============
 
 export async function getDailyUsage(filter?: UsageLogFilter): Promise<DailySummary[]> {
-  const params: Record<string, number> = {}
+  const params: Record<string, string | number> = {}
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.model) params.model = filter.model
   Object.assign(params, accountFilter(filter?.credentialId))
   const { data } = await api.get<DailySummary[]>('/usage/daily', {
     params: Object.keys(params).length > 0 ? params : undefined,
@@ -695,8 +697,9 @@ export async function getDailyUsageRecords(
   pageSize: number,
   filter?: UsageLogFilter,
 ): Promise<UsageRecordsResponse> {
-  const params: Record<string, number> = { page, page_size: pageSize }
+  const params: Record<string, string | number> = { page, page_size: pageSize }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.model) params.model = filter.model
   Object.assign(params, accountFilter(filter?.credentialId))
   const { data } = await api.get<UsageRecordsResponse>(
     `/usage/daily/${date}/records`,
@@ -715,6 +718,7 @@ export async function getUsageRecordsByRange(
 ): Promise<UsageRecordsResponse> {
   const params: Record<string, string | number> = { from, to, page, page_size: pageSize }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.model) params.model = filter.model
   Object.assign(params, accountFilter(filter?.credentialId))
   const { data } = await api.get<UsageRecordsResponse>('/usage/records', {
     params,
@@ -734,8 +738,26 @@ export async function getUsageByModel(
     params.to = to
   }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.model) params.model = filter.model
   Object.assign(params, accountFilter(filter?.credentialId))
   const { data } = await api.get<ModelUsage[]>('/usage/by-model', { params })
+  return data
+}
+
+/** 当前筛选范围内出现过的模型（归一化去重；不携带 model 参数） */
+export async function getUsageModels(
+  from?: string,
+  to?: string,
+  filter?: UsageLogFilter,
+): Promise<string[]> {
+  const params: Record<string, string | number> = {}
+  if (from && to) {
+    params.from = from
+    params.to = to
+  }
+  if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  Object.assign(params, accountFilter(filter?.credentialId))
+  const { data } = await api.get<string[]>('/usage/models', { params })
   return data
 }
 

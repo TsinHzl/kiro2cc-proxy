@@ -122,9 +122,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [dailyCustomRange, setDailyCustomRange] = useState<CustomRange | null>(null)
   // 日明细页的返回目标：从「每日统计」汇总页下钻 → 回汇总页；其余路径 → 回使用日志页
   const [dailyDetailFromSummary, setDailyDetailFromSummary] = useState(false)
-  // 使用日志页的 API Key / 账号过滤：与区间同层持有，切换 tab 后返回仍保持
+  // 使用日志页的 API Key / 账号 / 模型过滤：与区间同层持有，切换 tab 后返回仍保持
   const [dailyApiKeyId, setDailyApiKeyId] = useState<number | null>(null)
   const [dailyCredentialId, setDailyCredentialId] = useState<number | null>(null)
+  const [dailyModel, setDailyModel] = useState<string | null>(null)
   // 每日统计汇总页的区间选择：提升持有，下钻日明细返回后保持
   const [dailySummaryRange, setDailySummaryRange] = useState<SummaryRangeKey>('7')
   const [dailySummaryCustomRange, setDailySummaryCustomRange] = useState<CustomRange | null>(null)
@@ -417,6 +418,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setDetailCredentialId(null)
     setDailyApiKeyId(null)
     setDailyCredentialId(credentialId)
+    setDailyModel(null)
     setDailyFromSidebar(true)
     setDailyDetailFromSummary(false)
     if (jump.kind === 'preset') {
@@ -970,6 +972,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
             onApiKeyChange={setDailyApiKeyId}
             credentialId={dailyCredentialId}
             onCredentialChange={setDailyCredentialId}
+            model={dailyModel}
+            onModelChange={setDailyModel}
           />
         ) : dailyView === 'summary' ? (
           <DailySummaryPage
@@ -1049,6 +1053,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
             // 卡片数值取自无过滤的 useDailyUsage()，落地页须回全量才与卡片一致
             setDailyApiKeyId(null)
             setDailyCredentialId(null)
+            setDailyModel(null)
             setDailyDetailFromSummary(false)
           }}
           onOpenDocs={() => { setActiveTab('docs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) }}

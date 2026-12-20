@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Harllan He. Licensed under MIT.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import ts from 'typescript'
+
+const source = readFileSync(new URL('../src/hooks/use-credentials.ts', import.meta.url), 'utf8')
+const { outputText } = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+})
+
+function loadUsageHooks() {
+  const calls = []
+  const dependencies = {
+    '@/api/credentials': {
+      getDailyUsage: filter => ({ data: [], filter }),
+      getDailyUsageRecords: (date, page, pageSize, filter) => ({ data: { records: [], total: 0, page, pageSize, totalPages: 0 }, filter }),
+      getUsageRecordsByRange: (from, to, page, pageSize, filter) => ({ data: { records: [], total: 0, page, pageSize, totalPages: 0 }, filter }),
+      getUsageByModel: (from, to, filter) => ({ data: [], filter }),
+      getUsageModels: (from, to, filter) => ({ data: [], filter }),
+    },
+    '@tanstack/react-query': {
+      useQuery: options => {
+        calls.push({ queryKey: options.queryKey, data: options.queryFn?.() })
+        return { data: options.queryFn?.() }
+      },
+    },
+  }
+  const hooks = {}
+  new Function('require', 'exports', outputText)(id => dependencies[id], hooks)
+  return { hooks, calls }
+}
+
+test('模型筛选写入日志查询参数与 key，模型列表请求不携带 model', () => {
+  const { hooks, calls } = loadUsageHooks()
+  const filter = { apiKeyId: 1, credentialId: 7, model: 'claude-opus-4.6' }
+
+  hooks.useDailyUsage(filter)
+  hooks.useDailyUsageRecords('2026-10-02', 1, 100, filter)
+  hooks.useUsageRecordsByRange('2026-10-02', '2026-10-02', 1, 100, filter)
+  hooks.useUsageByModel('2026-10-02', '2026-10-02', filter)
+  hooks.useUsageModels('2026-10-02', '2026-10-02', filter)
+
+  assert.deepEqual(calls[0].queryKey, ['dailyUsage', 1, 7, 'claude-opus-4.6'])
+  assert.equal(calls[0].data.filter.model, 'claude-opus-4.6')
+  assert.deepEqual(calls[1].queryKey, ['dailyUsageRecords', '2026-10-02', 1, 100, 1, 7, 'claude-opus-4.6'])
+  assert.equal(calls[1].data.filter.model, 'claude-opus-4.6')
+  assert.deepEqual(calls[2].queryKey, ['usageRecordsByRange', '2026-10-02', '2026-10-02', 1, 100, 1, 7, 'claude-opus-4.6'])
+  assert.equal(calls[2].data.filter.model, 'claude-opus-4.6')
+  assert.deepEqual(calls[3].queryKey, ['usageByModel', '2026-10-02', '2026-10-02', 1, 7, 'claude-opus-4.6'])
+  assert.equal(calls[3].data.filter.model, 'claude-opus-4.6')
+  assert.deepEqual(calls[4].queryKey, ['usageModels', '2026-10-02', '2026-10-02', 1, 7])
+  assert.deepEqual(calls[4].data.filter, { apiKeyId: 1, credentialId: 7 })
+})

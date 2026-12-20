@@ -2056,6 +2056,7 @@ fn test_usage_filter_matching_semantics() {
         api_key_id: Some(1),
         credential_id: Some(7),
         codex: None,
+        model: None,
     };
     assert!(both.matches_record(&rec(1, Some(7))));
     assert!(!both.matches_record(&rec(1, None)));
@@ -2069,6 +2070,7 @@ fn test_usage_filter_matching_semantics() {
         api_key_id: Some(1),
         credential_id: None,
         codex: None,
+        model: None,
     };
     assert!(key_only.matches_record(&rec(1, None)));
     assert!(key_only.matches_record(&rec(1, Some(7))));
@@ -2080,6 +2082,7 @@ fn test_usage_filter_matching_semantics() {
         api_key_id: None,
         credential_id: Some(7),
         codex: None,
+        model: None,
     };
     assert!(acct_only.matches_record(&rec(9, Some(7))));
     assert!(!acct_only.matches_record(&rec(9, None)));
@@ -2089,6 +2092,25 @@ fn test_usage_filter_matching_semantics() {
     let none = UsageFilter::default();
     assert!(none.matches_record(&rec(9, None)));
     assert!(none.matches_daily_key(&key(9, None)));
+
+    let model_only = UsageFilter {
+        model: Some("claude-opus-4.6".to_string()),
+        ..Default::default()
+    };
+    assert!(model_only.matches_record(&rec(9, None)));
+    assert!(model_only.matches_daily_key(&key(9, None)));
+    let alias_rec: crate::model::usage::UsageRecord = serde_json::from_value(serde_json::json!({
+        "apiKeyId": 9, "model": "claude-opus-4-6", "inputTokens": 100, "outputTokens": 10,
+        "estimatedCost": 0.0, "cacheCreation5mInputTokens": 0, "cacheCreation1hInputTokens": 0,
+        "createdAt": "2026-10-02T00:00:00Z"
+    }))
+    .unwrap();
+    assert!(model_only.matches_record(&alias_rec));
+    let other_model = UsageFilter {
+        model: Some("claude-sonnet-4.5".to_string()),
+        ..Default::default()
+    };
+    assert!(!other_model.matches_record(&rec(9, None)));
 }
 
 /// 注入指定账号 / 模型 / 时间戳的记录，同步写入日汇总（input 100 / output 10）
@@ -2185,10 +2207,50 @@ async fn test_model_summaries_group_range_and_filter() {
             api_key_id: None,
             credential_id: Some(2),
             codex: None,
+            model: None,
         },
     );
     assert_eq!(acct2.len(), 1);
     assert_eq!(acct2[0].model, "claude-sonnet-4.5");
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_usage_models_normalize_aliases_and_ignore_model_filter() {
+    use crate::model::usage::UsageFilter;
+    let path = temp_usage_path("usage_models");
+    let tracker = UsageTracker::load(&path).unwrap();
+    inject_model_record_at(
+        &tracker,
+        1,
+        "claude-haiku-4-5",
+        utc_at("2026-10-01T02:00:00Z"),
+        1.0,
+    );
+    inject_model_record_at(
+        &tracker,
+        2,
+        "claude-haiku-4.5",
+        utc_at("2026-10-02T02:00:00Z"),
+        1.0,
+    );
+    inject_model_record_at(
+        &tracker,
+        1,
+        "gpt-6.3-astra",
+        utc_at("2026-10-01T03:00:00Z"),
+        1.0,
+    );
+    let all = tracker.get_usage_models(None, &UsageFilter::default());
+    assert_eq!(all, vec!["claude-haiku-4.5", "gpt-6.3-astra"]);
+    let filtered = tracker.get_usage_models(
+        Some(("2026-10-02", "2026-10-02")),
+        &UsageFilter {
+            model: Some("gpt-6.3-astra".to_string()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(filtered, vec!["claude-haiku-4.5"]);
     cleanup_usage_path(&path);
 }
 

@@ -16,8 +16,8 @@ use super::{
         get_credential_today_summary, get_credential_usage_records, get_credential_usage_stats,
         get_credential_usage_summary, get_daily_usage, get_daily_usage_records, get_failure_logs,
         get_key_usage, get_key_usage_range, get_key_usage_records, get_rpm, get_server_info,
-        get_throttle_logs, get_usage_by_model, get_usage_records, list_api_keys, reset_key_usage,
-        update_api_key,
+        get_throttle_logs, get_usage_by_model, get_usage_models, get_usage_records, list_api_keys,
+        reset_key_usage, update_api_key,
     },
     changelog::get_changelog,
     chat_session_handler::{
@@ -250,6 +250,7 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route("/usage/daily/{date}/records", get(get_daily_usage_records))
         .route("/usage/records", get(get_usage_records))
         .route("/usage/by-model", get(get_usage_by_model))
+        .route("/usage/models", get(get_usage_models))
         .route("/usage/records/download", get(download_usage_records))
         .route("/geo/batch", get(get_geo_batch))
         // dump 落盘文件的浏览、下载与清空（列表 / 单文件 / 全量 ZIP / 清空）

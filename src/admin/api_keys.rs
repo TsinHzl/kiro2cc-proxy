@@ -695,6 +695,48 @@ pub async fn get_usage_by_model(
     Json(tracker.get_model_summaries_filtered(range, filter)).into_response()
 }
 
+/// GET /api/admin/usage/models?api_key_id=1&credential_id=2&from=YYYY-MM-DD&to=YYYY-MM-DD
+/// 返回当前筛选范围内出现过的模型（归一化去重，不受 model 参数影响）
+pub async fn get_usage_models(
+    State(state): State<AdminState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    let Some(tracker) = &state.usage_tracker else {
+        let error = AdminErrorResponse::internal_error("用量追踪未启用");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+    };
+    let range = if params.contains_key("from") || params.contains_key("to") {
+        match parse_cst_date_range(&params) {
+            Ok((from, to)) => Some((from.to_string(), to.to_string())),
+            Err(message) => return bad_request(message),
+        }
+    } else {
+        None
+    };
+    let filter = match parse_usage_filter(&state, &params) {
+        Ok(f) => f,
+        Err(message) => return bad_request(message),
+    };
+    let tracker = std::sync::Arc::clone(tracker);
+    match tokio::task::spawn_blocking(move || {
+        let range = range
+            .as_ref()
+            .map(|(from, to)| (from.as_str(), to.as_str()));
+        tracker.get_usage_models(range, &filter)
+    })
+    .await
+    {
+        Ok(models) => Json(models).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(AdminErrorResponse::internal_error(format!(
+                "查询模型列表失败: {e}"
+            ))),
+        )
+            .into_response(),
+    }
+}
+
 /// 400 响应（invalid_request）
 fn bad_request(message: &str) -> Response {
     let error = AdminErrorResponse::invalid_request(message);
@@ -727,10 +769,18 @@ fn parse_usage_filter(
             Some(account.usage_identity())
         }
     };
+    let model = match params.get("model").map(|s| s.trim()) {
+        None | Some("") => None,
+        Some(v) if v.len() > 200 || v.chars().any(char::is_control) => {
+            return Err("model 参数无效");
+        }
+        Some(v) => Some(crate::model::usage::canonical_model_name(v)),
+    };
     Ok(UsageFilter {
         api_key_id,
         credential_id,
         codex,
+        model,
     })
 }
 
@@ -1550,5 +1600,97 @@ mod tests {
             2,
             "表头 + 匹配的 1 条"
         );
+    }
+
+    async fn call_usage_models(
+        state: AdminState,
+        query: &str,
+    ) -> (axum::http::StatusCode, serde_json::Value) {
+        let params = parse_test_query(query);
+        let response = get_usage_models(State(state), axum::extract::Query(params))
+            .await
+            .into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("读取响应体失败");
+        (
+            status,
+            serde_json::from_slice(&body).expect("解析响应体失败"),
+        )
+    }
+
+    #[tokio::test]
+    async fn test_usage_endpoints_filter_by_model_and_list_models() {
+        let (state, tracker, _guard) = admin_state_with_usage_tracker();
+        let insert = |model: &str, at: &str, cost: f64| {
+            let rec = crate::model::usage::UsageRecord {
+                api_key_id: 1,
+                credential_id: Some(7),
+                codex_account_label: None,
+                codex: None,
+                model: model.to_string(),
+                input_tokens: 100,
+                output_tokens: 20,
+                estimated_cost: cost,
+                credits_used: Some(cost * 2.0),
+                cache_read_input_tokens: None,
+                cache_creation_input_tokens: None,
+                cache_creation_5m_input_tokens: 0,
+                cache_creation_1h_input_tokens: 0,
+                created_at: utc_at(at),
+                client_ip: None,
+                effort: None,
+                first_token_ms: None,
+                duration_ms: None,
+                thinking_token_count: None,
+                is_stream: Some(true),
+                user_agent: None,
+                outcome: None,
+                error_message: None,
+                protocol: None,
+            };
+            tracker.daily.write().add(&rec);
+            tracker.records.write().push(rec);
+        };
+        insert("claude-opus-4.6", "2026-10-02T02:00:00Z", 1.0);
+        insert("claude-sonnet-4.5", "2026-10-02T03:00:00Z", 2.0);
+
+        let (status, body) = call_usage_records(
+            state.clone(),
+            "from=2026-10-02&to=2026-10-02&model=claude-opus-4-6",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["total"], 1);
+        assert_eq!(body["records"][0]["model"], "claude-opus-4.6");
+
+        let (status, body) = call_usage_models(
+            state.clone(),
+            "from=2026-10-02&to=2026-10-02&model=claude-opus-4.6",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            serde_json::json!(["claude-opus-4.6", "claude-sonnet-4.5"])
+        );
+
+        let (status, body) = call_usage_by_model(
+            state.clone(),
+            "from=2026-10-02&to=2026-10-02&model=claude-sonnet-4-5",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert_eq!(body[0]["model"], "claude-sonnet-4.5");
+
+        let long_model = "x".repeat(201);
+        let (status, _) = call_usage_records(
+            state.clone(),
+            &format!("from=2026-10-02&to=2026-10-02&model={long_model}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }

@@ -394,11 +394,13 @@ export interface UsageRecordsResponse {
   totalPages: number
 }
 
-// 使用日志过滤条件（按 API Key 与/或 账号过滤）
+// 使用日志过滤条件（按 API Key / 账号 / 归一化模型名过滤）
 export interface UsageLogFilter {
   apiKeyId?: number | null
   /** 界面选择值：Kiro 为正，Codex 为负；仅在请求边界转换为各自的参数。 */
   credentialId?: number | null
+  /** 已归一化的模型名；null / 未传表示不按模型过滤 */
+  model?: string | null
 }
 
 // 每日用量汇总

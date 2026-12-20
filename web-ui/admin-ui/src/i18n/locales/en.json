@@ -762,7 +762,9 @@
     "filterAllApiKeys": "All Keys",
     "filterAllAccounts": "All Accounts",
     "filterApiKeyLabel": "Filter by API Key",
-    "filterAccountLabel": "Filter by account"
+    "filterAccountLabel": "Filter by account",
+    "filterAllModels": "All Models",
+    "filterModelLabel": "Filter by model"
   },
   "logs": {
     "toastLogRefreshed": "Logs refreshed",

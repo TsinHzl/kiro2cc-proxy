@@ -59,7 +59,7 @@ async fn codex_usage_keeps_final_account_after_failover_and_reload() {
             ..Default::default()
         };
         assert_eq!(
-            tracker.get_daily_summaries_filtered(filter)[0].total_requests,
+            tracker.get_daily_summaries_filtered(filter.clone())[0].total_requests,
             1
         );
         let page = tracker.get_records_paged_by_date_filtered(date, 1, 10, &labels, filter);

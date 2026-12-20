@@ -1,8 +1,15 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Brain, DatabaseZap, Loader2, SearchX } from 'lucide-react'
+import { Brain, ChevronDown, DatabaseZap, Loader2, SearchX } from 'lucide-react'
 import { CELL, ROW_HOVER, TH_BASE } from '@/components/table-kit'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { OutcomeCell, UsageLogDetailDialog } from '@/components/usage-log-detail-dialog'
 import { formatTokenCount } from '@/lib/locale'
 import {
@@ -119,14 +126,67 @@ const LOG_COLS: { labelKey: string; num?: boolean }[] = [
   { labelKey: 'common.colCredits', num: true },
 ]
 
+export interface ModelFilter {
+  value: string | null
+  options: string[]
+  onChange: (model: string | null) => void
+}
+
+function ModelHeaderDropdown({ value, options, onChange }: ModelFilter) {
+  const { t } = useTranslation()
+  const allOptions = value && !options.includes(value) ? [value, ...options] : options
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`${t('dailyStats.filterModelLabel')}: ${value ?? t('dailyStats.filterAllModels')}`}
+          className="inline-flex max-w-full items-center gap-1 rounded-[4px] text-left uppercase tracking-[.07em] text-ink-3 transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <span>{t('common.colModel')}</span>
+          {value && (
+            <span
+              className="max-w-[96px] truncate font-mono text-[10px] font-semibold normal-case tracking-normal text-brand"
+              title={value}
+            >
+              {value}
+            </span>
+          )}
+          <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[300px] overflow-y-auto"
+      >
+        <DropdownMenuRadioGroup
+          value={value ?? 'all'}
+          onValueChange={(next) => onChange(next === 'all' ? null : next)}
+        >
+          <DropdownMenuRadioItem value="all">
+            <span className="truncate">{t('dailyStats.filterAllModels')}</span>
+          </DropdownMenuRadioItem>
+          {allOptions.map((model) => (
+            <DropdownMenuRadioItem key={model} value={model}>
+              <span className="min-w-0 flex-1 truncate font-mono" title={model}>{model}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export function UsageLogTable({
   records,
   geoMap,
   isLoading,
+  modelFilter,
 }: {
   records: UsageRecord[]
   geoMap: Map<string, GeoInfo | null>
   isLoading: boolean
+  modelFilter?: ModelFilter
 }) {
   const { t } = useTranslation()
   const [selected, setSelected] = useState<UsageRecord | null>(null)
@@ -137,11 +197,17 @@ export function UsageLogTable({
       <table className="w-full border-separate border-spacing-0">
         <thead>
           <tr>
-            {LOG_COLS.map((col) => (
-              <th key={col.labelKey} className={`${TH_BASE} ${col.num ? 'text-right' : ''}`}>
-                {t(col.labelKey)}
-              </th>
-            ))}
+            {LOG_COLS.map((col) =>
+              col.labelKey === 'common.colModel' && modelFilter ? (
+                <th key={col.labelKey} className={TH_BASE}>
+                  <ModelHeaderDropdown {...modelFilter} />
+                </th>
+              ) : (
+                <th key={col.labelKey} className={`${TH_BASE} ${col.num ? 'text-right' : ''}`}>
+                  {t(col.labelKey)}
+                </th>
+              ),
+            )}
           </tr>
         </thead>
         <tbody className="[&_tr:last-child>td]:border-b-0">

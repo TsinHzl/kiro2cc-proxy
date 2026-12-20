@@ -12,16 +12,18 @@ const MAX_DAILY_TOTAL: usize = 2000;
 /// 独立于单 Key 明细存量上限 MAX_RECORDS_PER_KEY）
 const MAX_RANGE_TOTAL: usize = 10_000;
 
-/// 使用日志查询过滤条件（按 API Key 与/或 账号过滤；None 表示不过滤该维度）
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// 使用日志查询过滤条件（按 API Key / 账号 / 模型过滤；None 表示不过滤该维度）
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct UsageFilter {
     pub api_key_id: Option<u32>,
     pub credential_id: Option<u64>,
     pub codex: Option<super::CodexIdentity>,
+    /// 归一化后的模型名（与 canonical_model_name 同口径）；None 表示不按模型过滤
+    pub model: Option<String>,
 }
 
 impl UsageFilter {
-    pub(crate) fn matches_daily_key(&self, k: &DailyKey) -> bool {
+    fn matches_daily_key_without_model(&self, k: &DailyKey) -> bool {
         self.api_key_id.is_none_or(|id| k.api_key_id == id)
             && self.codex.is_none_or(|id| k.codex == Some(id))
             && self
@@ -29,7 +31,7 @@ impl UsageFilter {
                 .is_none_or(|cid| k.credential_id == Some(cid))
     }
 
-    pub(crate) fn matches_record(&self, r: &UsageRecord) -> bool {
+    fn matches_record_without_model(&self, r: &UsageRecord) -> bool {
         self.api_key_id.is_none_or(|id| r.api_key_id == id)
             && self
                 .codex
@@ -37,6 +39,22 @@ impl UsageFilter {
             && self
                 .credential_id
                 .is_none_or(|cid| r.credential_id == Some(cid))
+    }
+
+    pub(crate) fn matches_daily_key(&self, k: &DailyKey) -> bool {
+        self.matches_daily_key_without_model(k)
+            && self
+                .model
+                .as_deref()
+                .is_none_or(|want| canonical_model_name(&k.model) == want)
+    }
+
+    pub(crate) fn matches_record(&self, r: &UsageRecord) -> bool {
+        self.matches_record_without_model(r)
+            && self
+                .model
+                .as_deref()
+                .is_none_or(|want| canonical_model_name(&r.model) == want)
     }
 }
 
@@ -257,6 +275,50 @@ impl UsageTracker {
             total_credits: total.credits,
             total_credits_saved: total.credits_saved,
         }
+    }
+
+    /// 指定时间范围与 API Key / 账号筛选下出现过的模型（归一化去重，按字典序）；
+    /// 忽略 `filter.model` 自身，供模型下拉选项使用。
+    pub fn get_usage_models(
+        &self,
+        range: Option<(&str, &str)>,
+        filter: &UsageFilter,
+    ) -> Vec<String> {
+        use std::collections::BTreeSet;
+        let mut models = BTreeSet::new();
+        let daily = self.daily.read();
+        for (k, _) in daily.iter() {
+            if !filter.matches_daily_key_without_model(k) {
+                continue;
+            }
+            if range.is_some_and(|(from, to)| k.date.as_str() < from || k.date.as_str() > to) {
+                continue;
+            }
+            models.insert(canonical_model_name(&k.model));
+        }
+        let utc_range =
+            range.and_then(|(from, to)| super::aggregate::cst_date_range_to_utc(from, to));
+        for r in self.records.read().iter() {
+            if !filter.matches_record_without_model(r) {
+                continue;
+            }
+            match (utc_range, range) {
+                (Some((start, end)), _) => {
+                    if r.created_at < start || r.created_at >= end {
+                        continue;
+                    }
+                }
+                (None, Some((from, to))) => {
+                    let date = cst_date_of(&r.created_at);
+                    if date.as_str() < from || date.as_str() > to {
+                        continue;
+                    }
+                }
+                (None, None) => {}
+            }
+            models.insert(canonical_model_name(&r.model));
+        }
+        models.into_iter().collect()
     }
 
     /// 按 CST（UTC+8）日期聚合所有请求，返回按日期降序的汇总列表

@@ -33,7 +33,7 @@ type StatusFilter = 'all' | 'active' | 'rate_limited' | 'abnormal' | 'disabled'
 
 const ITEMS_PER_PAGE = 50
 /** 列宽：账号列 auto 吃掉剩余宽度 */
-const COLUMN_WIDTHS: (number | undefined)[] = [32, 42, undefined, 132, 88, 164, 120, 190, 196]
+const COLUMN_WIDTHS: (number | undefined)[] = [32, 42, undefined, 132, 120, 164, 120, 190, 196]
 const COLUMNS: { labelKey: string; num?: boolean }[] = [
   { labelKey: 'credentials.colId' },
   { labelKey: 'credentials.colAccount' },

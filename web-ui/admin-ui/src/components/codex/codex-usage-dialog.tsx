@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { BarChart3, RefreshCw, Search } from 'lucide-react'
 import { getCodexStats } from '@/api/codex'
@@ -30,6 +30,7 @@ export function CodexUsageDialog({ account, onClose, onViewLogs }: Props) {
     queryKey: ['codexStats', account.id, account.createdAt, days],
     queryFn: () => getCodexStats(account.id, days),
     retry: false,
+    placeholderData: keepPreviousData,
   })
   const visual = codexStatusVisual(account.status)
   const jump = jumpRangeForLogs(range, stats.data ?? null, cstDateString(0), cstDateString)

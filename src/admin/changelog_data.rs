@@ -69,6 +69,24 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.14".to_string(),
+            is_latest: false,
+            groups: vec![feat_group(vec![
+                Bilingual::new(
+                    "账号管理新增「使用详情」用量弹窗：按账号查看请求与 Credits 概览、模型分布、按 API Key 分解及质量指标，支持 7/30/90 天与全部范围切换",
+                    "Account management adds a Usage Detail dialog: per-account overviews of requests and Credits, model distribution, per-API-key breakdown and quality metrics, with 7/30/90-day and all-time ranges",
+                ),
+                Bilingual::new(
+                    "账号「更多」菜单新增测试连接：流式展示回复内容、耗时、首字延迟与 credits，支持切换模型",
+                    "The account More menu has a new Test Connection action: streams the reply with duration, time to first token and credits, and supports switching models",
+                ),
+                Bilingual::new(
+                    "使用日志支持点击行查看请求详情弹窗：展示用量概要、按模型公开定价拆分的费用明细与请求信息",
+                    "Usage logs can be clicked to open a request detail dialog showing the usage summary, cost breakdown by public model pricing and request info",
+                ),
+            ])],
+        },
+        ReleaseNote {
             version: "3.6.13".to_string(),
             is_latest: false,
             groups: vec![

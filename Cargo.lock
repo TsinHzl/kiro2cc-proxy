@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "kiro2cc-proxy"
-version = "3.6.13"
+version = "3.6.14"
 dependencies = [
  "anyhow",
  "axum",

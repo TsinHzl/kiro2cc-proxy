@@ -38,9 +38,8 @@ interface AccountUsageDialogProps {
 
 type UsageTab = 'overview' | 'detail' | 'quality'
 
-/** 顶栏：账号标识 + 状态徽章 + 查看日志按钮 */
+/** 顶栏：标题 + 状态徽章 + 查看日志按钮 */
 function UsageDialogHeader({
-  displayName,
   stateVisual,
   range,
   stats,
@@ -50,7 +49,6 @@ function UsageDialogHeader({
   onViewLogs,
   t,
 }: {
-  displayName: string
   stateVisual: AccountStateVisual | null
   range: UsageRangeKey
   stats: CredentialUsageStats | undefined
@@ -73,7 +71,7 @@ function UsageDialogHeader({
       </div>
       <div className="min-w-0 flex-1">
         <DialogTitle className="truncate text-[15px] font-semibold tracking-tight text-ink">
-          {t('usageDetail.title', { name: displayName })}
+          {t('usageDetail.title')}
         </DialogTitle>
         <div className="mt-0.5 flex items-center gap-2 truncate text-[11.5px] text-ink-3">
           {subtitle && <span className="truncate">{subtitle}</span>}
@@ -245,9 +243,6 @@ export function AccountUsageDialog({
     open,
   )
 
-  const displayName = credential
-    ? credential.nickname || credential.email || t('credentials.accountFallbackName', { id: credential.id })
-    : t('credentials.accountFallbackName', { id: credentialId ?? 0 })
   const stateVisual = credential ? ACCOUNT_STATE_VISUAL[stateFor(credential)] : null
 
   // 与 handleViewLogs 守卫对齐：全部范围且无数据时不可跳（无 fromDate）；迭代中禁用
@@ -263,7 +258,6 @@ export function AccountUsageDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="credential-dialog flex max-h-[90vh] flex-col overflow-hidden gap-0 rounded-2xl border-transparent bg-glass-pop p-0 sm:max-w-[960px] sm:p-0">
         <UsageDialogHeader
-          displayName={displayName}
           stateVisual={stateVisual}
           range={range}
           stats={stats}

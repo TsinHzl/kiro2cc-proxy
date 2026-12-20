@@ -6,10 +6,12 @@ import {
   getCodexAccountModels,
   getCodexAccounts,
   getCodexEnabled,
+  getCodexResetCredits,
   importCodexAccounts,
   refreshCodexAccount,
   refreshCodexUsage,
   resetCodexAccount,
+  resetCodexCredits,
   setCodexAccountDisabled,
   setCodexEnabled,
   startCodexLogin,
@@ -81,3 +83,23 @@ export const useFinishCodexLogin = () =>
   useAccountMutation(({ sessionId, callbackUrl }: { sessionId: string; callbackUrl: string }) =>
     finishCodexLogin(sessionId, callbackUrl),
   )
+
+export function useCodexResetCredits(id: number) {
+  return useQuery({
+    queryKey: ['codexResetCredits', id],
+    queryFn: () => getCodexResetCredits(id),
+    retry: false,
+  })
+}
+
+export function useResetCodexCredits() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => resetCodexCredits(id),
+    onSettled: (_data, _error, id) => {
+      queryClient.invalidateQueries({ queryKey: ACCOUNTS_KEY })
+      queryClient.invalidateQueries({ queryKey: ['codexResetCredits', id] })
+      queryClient.invalidateQueries({ queryKey: ['codexStats'] })
+    },
+  })
+}

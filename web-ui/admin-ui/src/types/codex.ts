@@ -64,6 +64,10 @@ export interface CodexUsage {
   percent7d: number | null
   reset7dAt: string | null
   updatedAt: string | null
+  /** 剩余「主动重置次数」 */
+  rateLimitResetCredits?: number | null
+  /** 当下「可应用」的重置次数（未触限时为 0） */
+  applicableResetCredits?: number | null
 }
 
 export interface CodexAccount {
@@ -78,6 +82,10 @@ export interface CodexAccount {
   disabled: boolean
   cooldownUntil: string | null
   usage: CodexUsage
+  /** 剩余「主动重置次数」 */
+  rateLimitResetCredits?: number | null
+  /** 当下「可应用」的重置次数（未触限时为 0） */
+  applicableResetCredits?: number | null
   todayRequests: number
   todayTokens: number
   successRequests: number
@@ -88,6 +96,8 @@ export interface CodexAccount {
   lastUsedAt: string | null
   lastRefreshAt: string | null
   expiresAt: string | null
+  /** 订阅到期/续费时间 */
+  subscriptionExpiresAt?: string | null
   createdAt: string
 }
 
@@ -114,4 +124,24 @@ export interface CodexTestResult {
   message: string
   latencyMs: number
   model: string
+}
+
+/** 单张「主动重置次数」券的有效期明细 */
+export interface ResetCreditItem {
+  id: string
+  grantedAt: string
+  expiresAt: string
+}
+
+export interface ResetCreditsDetail {
+  availableCount: number
+  applicableCount: number
+  credits: ResetCreditItem[]
+}
+
+export interface ResetCreditsOutcome {
+  message: string
+  rateLimitResetCredits?: number | null
+  windowsReset: number
+  usageRefreshed: boolean
 }

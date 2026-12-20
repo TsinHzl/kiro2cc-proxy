@@ -12,6 +12,7 @@ import { jumpRangeForLogs, rangeSummaryText, usageRangeToDays, USAGE_RANGE_OPTIO
 import type { CodexAccount } from '@/types/codex'
 import { LocalUsage } from './local-usage'
 import { OfficialUsage } from './official-usage'
+import { CodexResetCreditsSection } from './codex-reset-credits-section'
 
 type Tab = 'overview' | 'detail' | 'quality' | 'official'
 interface Props {
@@ -35,7 +36,7 @@ export function CodexUsageDialog({ account, onClose, onViewLogs }: Props) {
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose() }}>
       <DialogContent className="credential-dialog flex max-h-[90dvh] max-w-[940px] flex-col gap-0 overflow-hidden p-0 sm:p-0" aria-describedby={undefined}>
-        <DialogTitle className="truncate px-5 py-4 pr-12">{t('usageDetail.title', { name: codexLabel(account) })}</DialogTitle>
+        <DialogTitle className="truncate px-5 py-4 pr-12">{t('usageDetail.title')}</DialogTitle>
         <div className="min-h-0 overflow-y-auto bg-surface-2 p-3 sm:p-5">
           <div className="rounded-lg bg-surface shadow-panel">
             <div className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -75,6 +76,9 @@ export function CodexUsageDialog({ account, onClose, onViewLogs }: Props) {
                 <LocalUsage stats={stats.data} tab={tab} days={days} />}
               </>}
             </div>
+          </div>
+          <div className="mt-3">
+            <CodexResetCreditsSection account={account} />
           </div>
         </div>
       </DialogContent>

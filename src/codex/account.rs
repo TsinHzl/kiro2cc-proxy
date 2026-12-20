@@ -32,6 +32,12 @@ pub struct CodexUsage {
     pub percent_7d: Option<f64>,
     pub reset_7d_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
+    /// 账号剩余「主动重置次数」（wham/usage 的 rate_limit_reset_credits.available_count）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit_reset_credits: Option<u32>,
+    /// 当下「可应用」的重置次数（未触限时上游返回 0）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applicable_reset_credits: Option<u32>,
 }
 
 impl CodexUsage {
@@ -87,6 +93,9 @@ pub struct CodexAccount {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_token: Option<String>,
     pub expires_at: Option<DateTime<Utc>>,
+    /// 订阅到期/续费时间（wham usage 或 JWT 的 chatgpt_subscription_active_until）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subscription_expires_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub disabled: bool,
     #[serde(default)]
@@ -205,6 +214,9 @@ impl AccountStore {
             existing.access_token = account.access_token;
             existing.expires_at = account.expires_at;
             existing.plan_type = account.plan_type;
+            if account.subscription_expires_at.is_some() {
+                existing.subscription_expires_at = account.subscription_expires_at;
+            }
             if account.refresh_token.is_some() {
                 existing.refresh_token = account.refresh_token;
             }
@@ -307,6 +319,7 @@ mod tests {
             access_token: "at".into(),
             refresh_token: Some("rt".into()),
             expires_at: None,
+            subscription_expires_at: None,
             disabled: false,
             state: AccountState::Active,
             last_error: None,

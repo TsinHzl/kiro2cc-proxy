@@ -1378,7 +1378,7 @@
     "tocTitle": "本页目录"
   },
   "usageDetail": {
-    "title": "使用详情 — {{name}}",
+    "title": "使用详情",
     "tabOverview": "概览",
     "tabDetail": "明细",
     "tabQuality": "质量",
@@ -1559,7 +1559,10 @@
     "testDesc": "经该账号发送一条最小对话请求，验证令牌与额度是否可用。",
     "testing": "正在测试…",
     "testOk": "连接正常（{{ms}}ms）",
-    "testFailed": "连接失败（{{ms}}ms）"
+    "testFailed": "连接失败（{{ms}}ms）",
+    "subscriptionRenews": "{{date}} 续费",
+    "resetCreditsBadge": "剩余主动重置次数：{{count}}",
+    "resetCreditsBadgeLabel": "重置额度"
   },
   "usageLogDetail": {
     "openRowAria": "查看 {{model}} 请求详情",
@@ -1589,5 +1592,21 @@
     "fieldCacheHit": "缓存命中率",
     "fieldIp": "IP 归属地",
     "fieldUserAgent": "User-Agent"
+  },
+  "codexResetCredits": {
+    "resetCreditsTitle": "主动重置额度",
+    "resetCreditsLabel": "主动重置次数",
+    "resetCreditsHint": "OpenAI 官方账号剩余的手动重置额度次数，每次重置消耗 1 次。",
+    "resetCreditsButton": "重置额度",
+    "resetCreditsConfirmButton": "确认重置",
+    "resetCreditsCancel": "取消",
+    "resetCreditsConfirmMessage": "将消耗 1 次主动重置次数立即重置该账号额度，是否继续？",
+    "resetCreditsSuccess": "已重置额度",
+    "resetCreditsNotApplicable": "当前不可应用（账号未触限）",
+    "resetCreditsExpiryTitle": "重置次数有效期",
+    "resetCreditsExpiryItem": "第 {{index}} 次",
+    "resetCreditsExpiresAt": "{{time}} 过期",
+    "resetCreditsDetailUnavailable": "有效期明细暂不可用（不影响重置操作）",
+    "resetCreditsEmpty": "暂无有效期明细"
   }
 }

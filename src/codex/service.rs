@@ -17,6 +17,7 @@ use super::models::{AccountModels, Catalog, Manifest, read_manifest};
 use super::oauth::{self, TokenSet};
 use super::upstream;
 mod official;
+mod reset_credits;
 use crate::http_client::{ProxyConfig, build_client};
 use crate::model::config::TlsBackend;
 
@@ -69,7 +70,10 @@ pub struct CodexService {
     responses_url: String,
     usage_url: String,
     models_url: String,
+    reset_credits_url: String,
+    reset_credits_consume_url: String,
     refresh_lock: tokio::sync::Mutex<()>,
+    reset_locks: Mutex<HashMap<u64, Arc<tokio::sync::Mutex<()>>>>,
     logins: Mutex<HashMap<String, PendingLogin>>,
 }
 
@@ -89,7 +93,10 @@ impl CodexService {
             responses_url: upstream::RESPONSES_URL.to_string(),
             usage_url: upstream::USAGE_URL.to_string(),
             models_url: upstream::MODELS_URL.to_string(),
+            reset_credits_url: upstream::RESET_CREDITS_URL.to_string(),
+            reset_credits_consume_url: upstream::RESET_CREDITS_CONSUME_URL.to_string(),
             refresh_lock: tokio::sync::Mutex::new(()),
+            reset_locks: Mutex::new(HashMap::new()),
             logins: Mutex::new(HashMap::new()),
         })
     }
@@ -272,6 +279,9 @@ impl CodexService {
                     a.refresh_token = tokens.refresh_token;
                 }
                 a.expires_at = identity.expires_at;
+                if identity.subscription_expires_at.is_some() {
+                    a.subscription_expires_at = identity.subscription_expires_at;
+                }
                 if !identity.plan_type.is_empty() {
                     a.plan_type = identity.plan_type.to_lowercase();
                 }
@@ -374,10 +384,14 @@ impl CodexService {
             .json()
             .await
             .map_err(|e| format!("解析额度响应失败: {e}"))?;
+        let subscription_expires_at = upstream::wham_subscription_expires_at(&body);
         self.store
             .update(id, |a| {
                 if let Some(plan) = upstream::apply_wham_usage(&mut a.usage, &body) {
                     a.plan_type = plan;
+                }
+                if subscription_expires_at.is_some() {
+                    a.subscription_expires_at = subscription_expires_at;
                 }
                 a.clone()
             })
@@ -575,6 +589,7 @@ fn new_account(
         access_token,
         refresh_token,
         expires_at: identity.expires_at,
+        subscription_expires_at: identity.subscription_expires_at,
         disabled: false,
         state: AccountState::Active,
         last_error: None,
@@ -667,12 +682,15 @@ mod tests {
         svc.responses_url = format!("{base}/responses");
         svc.usage_url = format!("{base}/usage");
         svc.models_url = format!("{base}/models");
+        svc.reset_credits_url = format!("{base}/reset-credits");
+        svc.reset_credits_consume_url = format!("{base}/reset-credits/consume");
         for (i, token) in tokens.iter().enumerate() {
             let identity = oauth::Identity {
                 email: format!("{i}@x.com"),
                 chatgpt_account_id: format!("acct-{i}"),
                 plan_type: "plus".into(),
                 expires_at: None,
+                subscription_expires_at: None,
             };
             svc.store
                 .upsert(new_account(token.to_string(), None, identity));

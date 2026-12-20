@@ -21,6 +21,8 @@ pub struct Identity {
     pub chatgpt_account_id: String,
     pub plan_type: String,
     pub expires_at: Option<DateTime<Utc>>,
+    /// 订阅到期/续费时间（JWT 的 chatgpt_subscription_active_until，续费后可能滞后）
+    pub subscription_expires_at: Option<DateTime<Utc>>,
 }
 
 /// 解析 JWT 载荷（不验签）
@@ -68,6 +70,12 @@ pub fn identity_from_tokens(tokens: &[&str]) -> Identity {
                 .get("exp")
                 .and_then(Value::as_i64)
                 .and_then(|exp| DateTime::from_timestamp(exp, 0));
+        }
+        if identity.subscription_expires_at.is_none() {
+            identity.subscription_expires_at =
+                str_at(&claims, &[auth, "chatgpt_subscription_active_until"])
+                    .parse::<DateTime<Utc>>()
+                    .ok();
         }
     }
     identity

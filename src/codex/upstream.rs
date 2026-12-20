@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use reqwest::header::HeaderMap;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -13,6 +14,9 @@ use super::account::{CodexAccount, CodexUsage};
 pub const RESPONSES_URL: &str = "https://chatgpt.com/backend-api/codex/responses";
 pub const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 pub const MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
+pub const RESET_CREDITS_URL: &str = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
+pub const RESET_CREDITS_CONSUME_URL: &str =
+    "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
 const CLIENT_VERSION: &str = "0.177.3";
 const ORIGINATOR: &str = "codex-tui";
 const USER_AGENT: &str =
@@ -277,13 +281,135 @@ pub fn apply_wham_usage(usage: &mut CodexUsage, body: &Value) -> Option<String> 
         );
     }
     usage.updated_at = Some(now);
+    if let Some(reset) = body.get("rate_limit_reset_credits") {
+        let count = |key: &str| {
+            reset
+                .get(key)
+                .and_then(Value::as_u64)
+                .map(|n| n.min(u64::from(u32::MAX)) as u32)
+        };
+        if let Some(available) = count("available_count") {
+            usage.rate_limit_reset_credits = Some(available);
+        }
+        if let Some(applicable) = count("applicable_available_count") {
+            usage.applicable_reset_credits = Some(applicable);
+        }
+    }
     body.get("plan_type")
         .and_then(Value::as_str)
         .filter(|p| !p.is_empty())
         .map(str::to_lowercase)
 }
 
-/// 429 之后该账号应冷却多久：优先取错误体里的重置时间，其次取已用满窗口的重置时间
+/// 解析 wham/usage 响应里的订阅到期时间：优先 subscription_expires_at，
+/// 其次 subscription_active_until、chatgpt_subscription_active_until；
+/// 兼容 RFC3339 字符串与秒/毫秒级 Unix 时间戳。
+pub fn wham_subscription_expires_at(body: &Value) -> Option<DateTime<Utc>> {
+    [
+        "subscription_expires_at",
+        "subscription_active_until",
+        "chatgpt_subscription_active_until",
+    ]
+    .into_iter()
+    .find_map(|key| {
+        let raw = body.get(key)?;
+        if let Some(text) = raw.as_str() {
+            let text = text.trim();
+            if text.is_empty() {
+                return None;
+            }
+            return text.parse::<DateTime<Utc>>().ok();
+        }
+        let unix = raw.as_i64().filter(|n| *n > 0)?;
+        let secs = if unix > 1_000_000_000_000 {
+            unix / 1000
+        } else {
+            unix
+        };
+        DateTime::from_timestamp(secs, 0)
+    })
+}
+
+/// wham/rate-limit-reset-credits 列表里的单张「主动重置次数」券
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ResetCreditItem {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub reset_type: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub granted_at: String,
+    #[serde(default)]
+    pub expires_at: String,
+    /// 上游声明的实际可消费截止时间；旧版/兼容响应可能只带 expires_at
+    #[serde(default)]
+    pub consumable_until: String,
+}
+
+impl ResetCreditItem {
+    pub fn effective_expires_at(&self) -> &str {
+        let consumable = self.consumable_until.trim();
+        if consumable.is_empty() {
+            self.expires_at.trim()
+        } else {
+            consumable
+        }
+    }
+}
+
+/// wham/rate-limit-reset-credits 响应体
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ResetCreditsList {
+    #[serde(default)]
+    pub available_count: u32,
+    #[serde(default)]
+    pub credits: Vec<ResetCreditItem>,
+}
+
+impl ResetCreditsList {
+    /// 可用的 codex 限流重置券：reset_type=codex_rate_limits 且 status=available 且带有效期
+    pub fn available_codex_credits(&self) -> Vec<&ResetCreditItem> {
+        self.credits
+            .iter()
+            .filter(|c| {
+                c.reset_type == "codex_rate_limits"
+                    && c.status == "available"
+                    && !c.effective_expires_at().is_empty()
+            })
+            .collect()
+    }
+}
+
+/// 查询账号的主动重置次数明细（零额度成本）
+pub async fn get_reset_credits(
+    client: &reqwest::Client,
+    url: &str,
+    account: &CodexAccount,
+) -> reqwest::Result<reqwest::Response> {
+    with_codex_headers(client.get(url), account)
+        .header("Accept", "application/json")
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+}
+
+/// 消耗 1 次主动重置次数立即重置账号限流窗口；`redeem_request_id` 为上游幂等键
+pub async fn consume_reset_credit(
+    client: &reqwest::Client,
+    url: &str,
+    account: &CodexAccount,
+    redeem_request_id: &str,
+) -> reqwest::Result<reqwest::Response> {
+    with_codex_headers(client.post(url), account)
+        .header("Accept", "application/json")
+        .json(&json!({ "redeem_request_id": redeem_request_id }))
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+}
 pub fn cooldown_after_429(body: &str, headers: &HeaderMap) -> Duration {
     let parsed: Option<Value> = serde_json::from_str(body).ok();
     let error = parsed.as_ref().and_then(|v| v.get("error"));
@@ -434,6 +560,73 @@ mod tests {
             (usage.percent_5h, usage.percent_7d),
             (Some(30.0), Some(55.0))
         );
+    }
+
+    #[test]
+    fn wham_usage_reads_reset_credits_counts() {
+        let body = json!({
+            "plan_type": "plus",
+            "rate_limit_reset_credits": {"available_count": 2, "applicable_available_count": 0}
+        });
+        let mut usage = CodexUsage::default();
+        apply_wham_usage(&mut usage, &body);
+        assert_eq!(usage.rate_limit_reset_credits, Some(2));
+        assert_eq!(usage.applicable_reset_credits, Some(0));
+        // 缺失时保持原值（旧响应不覆盖已被明细校准的次数）
+        apply_wham_usage(&mut usage, &json!({"plan_type": "plus"}));
+        assert_eq!(usage.rate_limit_reset_credits, Some(2));
+    }
+
+    #[test]
+    fn wham_subscription_expiry_prefers_first_available_field() {
+        let parse = |v: Value| wham_subscription_expires_at(&v).map(|t| t.to_rfc3339());
+        assert_eq!(
+            parse(json!({"subscription_expires_at": "2027-01-09T00:00:00Z"})).as_deref(),
+            Some("2027-01-09T00:00:00+00:00")
+        );
+        assert_eq!(
+            parse(json!({
+                "subscription_expires_at": "",
+                "subscription_active_until": "2027-01-09T08:00:00Z"
+            }))
+            .as_deref(),
+            Some("2027-01-09T08:00:00+00:00")
+        );
+        assert_eq!(
+            parse(json!({"chatgpt_subscription_active_until": "2027-01-09T00:00:00Z"})).as_deref(),
+            Some("2027-01-09T00:00:00+00:00")
+        );
+        assert_eq!(
+            parse(json!({"subscription_expires_at": 1793750400})).as_deref(),
+            Some("2026-11-04T00:00:00+00:00")
+        );
+        assert_eq!(
+            parse(json!({"subscription_expires_at": 1_793_750_400_000_i64})).as_deref(),
+            Some("2026-11-04T00:00:00+00:00")
+        );
+        assert!(parse(json!({"plan_type": "plus"})).is_none());
+    }
+
+    #[test]
+    fn reset_credit_list_filters_available_codex_credits() {
+        let list: ResetCreditsList = serde_json::from_value(json!({
+            "available_count": 2,
+            "credits": [
+                {"id": "a", "reset_type": "codex_rate_limits", "status": "available", "granted_at": "2026-12-01T00:00:00Z", "expires_at": "2026-12-30T00:00:00Z"},
+                {"id": "b", "reset_type": "codex_rate_limits", "status": "available", "granted_at": "2026-12-02T00:00:00Z", "expires_at": "2026-12-20T00:00:00Z", "consumable_until": "2026-12-25T00:00:00Z"},
+                {"id": "c", "reset_type": "other", "status": "available", "expires_at": "2026-12-30T00:00:00Z"},
+                {"id": "d", "reset_type": "codex_rate_limits", "status": "consumed", "expires_at": "2026-12-30T00:00:00Z"},
+                {"id": "e", "reset_type": "codex_rate_limits", "status": "available"}
+            ]
+        })).unwrap();
+        let credits = list.available_codex_credits();
+        assert_eq!(
+            credits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        // consumable_until 优先于 expires_at
+        assert_eq!(credits[1].effective_expires_at(), "2026-12-25T00:00:00Z");
+        assert_eq!(credits[0].effective_expires_at(), "2026-12-30T00:00:00Z");
     }
 
     #[test]

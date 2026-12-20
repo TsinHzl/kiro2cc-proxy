@@ -67,7 +67,7 @@ function History({ data, account }: { data: OfficialHistory; account: CodexAccou
       <Breakdown title={models.length ? t('codexStats.modelCost') : t('codexStats.modelTurns')}
         items={models.length ? models : splitTotals(rows, 'modelTurns')} divisor={models.length ? creditsPerUsd : undefined} />
     </div>
-    <details><summary className="cursor-pointer">{t('codexStats.byDay')}</summary>
+    <details><summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">{t('codexStats.byDay')}</summary>
       {rows.map(row => <SignalRow key={row.date} label={`${row.date}${row.settled ? '' : ' *'}`}
         value={`${unpriced(row) ? '—' : officialUsd(row.credits / creditsPerUsd)} · ${row.tokens == null ? '—' : formatCompactToken(row.tokens)} tok`} />)}
     </details>

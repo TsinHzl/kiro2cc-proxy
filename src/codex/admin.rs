@@ -40,6 +40,10 @@ struct AccountView {
     disabled: bool,
     cooldown_until: Option<DateTime<Utc>>,
     usage: CodexUsage,
+    /// 剩余「主动重置次数」
+    rate_limit_reset_credits: Option<u32>,
+    /// 当下「可应用」的重置次数（未触限时为 0）
+    applicable_reset_credits: Option<u32>,
     today_requests: u64,
     today_tokens: u64,
     success_requests: u64,
@@ -50,6 +54,8 @@ struct AccountView {
     last_used_at: Option<DateTime<Utc>>,
     last_refresh_at: Option<DateTime<Utc>>,
     expires_at: Option<DateTime<Utc>>,
+    /// 订阅到期/续费时间
+    subscription_expires_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
 
@@ -61,9 +67,12 @@ impl From<CodexAccount> for AccountView {
         } else {
             (0, 0)
         };
+        let status = a.status();
+        let at_only = a.at_only();
+        let usage = a.usage;
         Self {
-            status: a.status(),
-            at_only: a.at_only(),
+            status,
+            at_only,
             id: a.id,
             email: a.email,
             plan_type: a.plan_type,
@@ -71,7 +80,9 @@ impl From<CodexAccount> for AccountView {
             error_message: a.last_error,
             disabled: a.disabled,
             cooldown_until: a.cooldown_until,
-            usage: a.usage,
+            rate_limit_reset_credits: usage.rate_limit_reset_credits,
+            applicable_reset_credits: usage.applicable_reset_credits,
+            usage,
             today_requests,
             today_tokens,
             success_requests: a.stats.success_requests,
@@ -82,6 +93,7 @@ impl From<CodexAccount> for AccountView {
             last_used_at: a.last_used_at,
             last_refresh_at: a.last_refresh_at,
             expires_at: a.expires_at,
+            subscription_expires_at: a.subscription_expires_at,
             created_at: a.created_at,
         }
     }
@@ -250,6 +262,32 @@ pub async fn reset_account(State(state): State<AdminState>, Path(id): Path<u64>)
     match svc.reset_account(id) {
         Some(_) => Json(SuccessResponse::new("账号状态已恢复")).into_response(),
         None => failure(StatusCode::NOT_FOUND, "账号不存在"),
+    }
+}
+
+/// GET /api/admin/codex/accounts/{id}/reset-credits
+/// 查询账号「主动重置次数」明细（每张券的发放/过期时间）与权威剩余次数
+pub async fn get_reset_credits(State(state): State<AdminState>, Path(id): Path<u64>) -> Response {
+    let svc = match service(&state) {
+        Ok(svc) => svc,
+        Err(resp) => return *resp,
+    };
+    match svc.get_reset_credits(id).await {
+        Ok(detail) => Json(detail).into_response(),
+        Err(e) => failure(e.status, e.message),
+    }
+}
+
+/// POST /api/admin/codex/accounts/{id}/reset-credits
+/// 消耗 1 次「主动重置次数」立即重置账号限流额度
+pub async fn reset_credits(State(state): State<AdminState>, Path(id): Path<u64>) -> Response {
+    let svc = match service(&state) {
+        Ok(svc) => svc,
+        Err(resp) => return *resp,
+    };
+    match svc.reset_credits(id).await {
+        Ok(outcome) => Json(outcome).into_response(),
+        Err(e) => failure(e.status, e.message),
     }
 }
 

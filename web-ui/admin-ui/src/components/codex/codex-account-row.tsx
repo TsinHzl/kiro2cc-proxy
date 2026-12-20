@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useTranslation } from 'react-i18next'
-import { Activity, BarChart3, MoreHorizontal, Plug, Power, RefreshCw, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { Activity, BarChart3, MoreHorizontal, Plug, Power, RefreshCw, RotateCcw, Sparkles, Trash2, Timer } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { ChatGptIcon } from '@/components/brand-icons'
 import { Button } from '@/components/ui/button'
@@ -22,7 +22,7 @@ import {
   useSetCodexDisabled,
 } from '@/hooks/use-codex'
 import { useNowTick } from '@/hooks/use-now-tick'
-import { codexLabel, codexStatusVisual, planLabel, planTone, resetSeconds } from '@/lib/codex'
+import { codexLabel, codexStatusVisual, describeCodexSubscription, planLabel, planTone, resetSeconds } from '@/lib/codex'
 import { formatCompactToken, localeTag } from '@/lib/locale'
 import { formatQuotaResetCountdown } from '@/lib/quota-reset'
 import { extractErrorMessage } from '@/lib/utils'
@@ -111,6 +111,13 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
       ? formatQuotaResetCountdown(resetSeconds(account.cooldownUntil), t, nowMs)
       : null
   const refreshing = refreshAccount.isPending || refreshUsage.isPending
+  const subscription = describeCodexSubscription(account.subscriptionExpiresAt, nowMs)
+  const resetCredits = account.rateLimitResetCredits ?? 0
+  const subscriptionTone: Record<'ok' | 'warn' | 'danger', string> = {
+    ok: 'bg-ok-soft text-ok',
+    warn: 'bg-warn-soft text-warn',
+    danger: 'bg-danger-soft text-danger',
+  }
 
   return (
     <tr className={`${ROW_HOVER} ${account.disabled ? '[&>td:not(:last-child)]:opacity-[.55]' : ''}`}>
@@ -165,21 +172,47 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
         </div>
       </td>
       <td className={CELL}>
-        {account.planType ? (
-          <span
-            className={`inline-block whitespace-nowrap rounded-[5px] border border-transparent px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.03em] ${planTone(account.planType)}`}
-          >
-            {planLabel(account.planType)}
-          </span>
-        ) : (
-          <span className="text-[11.5px] text-ink-3">—</span>
-        )}
+        <div className="flex flex-col items-start gap-1">
+          {account.planType ? (
+            <span
+              className={`inline-block whitespace-nowrap rounded-[5px] border border-transparent px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.03em] ${planTone(account.planType)}`}
+            >
+              {planLabel(account.planType)}
+            </span>
+          ) : (
+            <span className="text-[11.5px] text-ink-3">—</span>
+          )}
+          {(subscription || resetCredits > 0) && (
+            <div className="flex flex-wrap items-center gap-1">
+              {subscription && (
+                <span
+                  className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-[4px] px-1 py-px text-[9.5px] font-medium tabular-nums ${subscriptionTone[subscription.tone]}`}
+                  title={t('codex.subscriptionRenews', { date: subscription.date })}
+                >
+                  {t('codex.subscriptionRenews', { date: subscription.date })}
+                </span>
+              )}
+              {resetCredits > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onUsage(account)}
+                  title={t('codex.resetCreditsBadge', { count: resetCredits })}
+                  aria-label={t('codex.resetCreditsBadge', { count: resetCredits })}
+                  className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-[4px] bg-brand-soft px-1 py-px text-[9.5px] font-semibold tabular-nums text-brand transition-colors hover:bg-brand-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  <Timer className="size-2.5" aria-hidden="true" />
+                  {resetCredits}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </td>
       <td className={CELL}>
         <Button
           variant="ghost"
           className="gap-2.5 px-1 font-mono text-[11.5px] tabular-nums"
-          aria-label={t('usageDetail.title', { name: label })}
+          aria-label={t('usageDetail.title')}
           onClick={() => onUsage(account)}
           title={t('codex.todayTitle', {
             requests: account.todayRequests.toLocaleString(numFmt),

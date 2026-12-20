@@ -189,6 +189,10 @@ pub fn create_admin_router(state: AdminState) -> Router {
             post(crate::codex::admin::reset_account),
         )
         .route(
+            "/codex/accounts/{id}/reset-credits",
+            get(crate::codex::admin::get_reset_credits).post(crate::codex::admin::reset_credits),
+        )
+        .route(
             "/codex/accounts/{id}/refresh",
             post(crate::codex::admin::refresh_account),
         )

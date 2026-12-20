@@ -77,3 +77,42 @@ export function resetSeconds(iso: string | null): number | null {
 export function codexLabel(account: Pick<CodexAccount, 'email' | 'id'>): string {
   return account.email || `#${account.id}`
 }
+
+/** 订阅续费徽标信息：日期文案、剩余天数与色调档位（参考 codex2api SubscriptionBadge） */
+export interface CodexSubscriptionInfo {
+  /** YYYY-MM-DD（北京时间） */
+  date: string
+  /** 按自然日计的剩余天数；已过期为负数 */
+  daysLeft: number
+  tone: 'ok' | 'warn' | 'danger'
+}
+
+/** 把 ISO 时间格式化为北京时间 YYYY-MM-DD；无效返回 null */
+export function formatSubscriptionDate(iso: string | null | undefined, offsetMinutes = 480): string | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  const d = new Date(ms + offsetMinutes * 60_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
+}
+
+/**
+ * 计算订阅续费徽标展示信息：
+ * - 已到期（含当天已过）：danger
+ * - 剩余 ≤ 3 天：danger；≤ 9 天：warn；其余：ok
+ * 时间无效或缺失返回 null。
+ */
+export function describeCodexSubscription(
+  iso: string | null | undefined,
+  nowMs: number = Date.now(),
+): CodexSubscriptionInfo | null {
+  const date = formatSubscriptionDate(iso)
+  if (!date || !iso) return null
+  const expiresMs = Date.parse(iso)
+  if (!Number.isFinite(expiresMs)) return null
+  const daysLeft = Math.ceil((expiresMs - nowMs) / 86_400_000)
+  const tone: CodexSubscriptionInfo['tone'] =
+    daysLeft <= 0 || daysLeft <= 3 ? 'danger' : daysLeft <= 9 ? 'warn' : 'ok'
+  return { date, daysLeft, tone }
+}

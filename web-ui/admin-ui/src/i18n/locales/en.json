@@ -1380,7 +1380,7 @@
     "tocTitle": "On this page"
   },
   "usageDetail": {
-    "title": "Usage Details — {{name}}",
+    "title": "Usage Details",
     "tabOverview": "Overview",
     "tabDetail": "Detail",
     "tabQuality": "Quality",
@@ -1561,7 +1561,10 @@
     "testDesc": "Sends a minimal chat request through this account to verify the token and quota.",
     "testing": "Testing…",
     "testOk": "Connection OK ({{ms}}ms)",
-    "testFailed": "Connection failed ({{ms}}ms)"
+    "testFailed": "Connection failed ({{ms}}ms)",
+    "subscriptionRenews": "Renews {{date}}",
+    "resetCreditsBadge": "Manual resets left: {{count}}",
+    "resetCreditsBadgeLabel": "Reset quota"
   },
   "usageLogDetail": {
     "openRowAria": "View request details for {{model}}",
@@ -1591,5 +1594,21 @@
     "fieldCacheHit": "Cache Hit Rate",
     "fieldIp": "IP Location",
     "fieldUserAgent": "User-Agent"
+  },
+  "codexResetCredits": {
+    "resetCreditsTitle": "Manual Quota Reset",
+    "resetCreditsLabel": "Manual Resets",
+    "resetCreditsHint": "Manual quota reset credits remaining on the OpenAI account; each reset consumes 1.",
+    "resetCreditsButton": "Reset quota",
+    "resetCreditsConfirmButton": "Confirm reset",
+    "resetCreditsCancel": "Cancel",
+    "resetCreditsConfirmMessage": "This consumes 1 manual reset credit to reset the account quota immediately. Continue?",
+    "resetCreditsSuccess": "Quota reset",
+    "resetCreditsNotApplicable": "Not applicable now (account not rate-limited)",
+    "resetCreditsExpiryTitle": "Reset credit expiry",
+    "resetCreditsExpiryItem": "Reset #{{index}}",
+    "resetCreditsExpiresAt": "Expires {{time}}",
+    "resetCreditsDetailUnavailable": "Expiry details unavailable (reset still works)",
+    "resetCreditsEmpty": "No expiry details"
   }
 }

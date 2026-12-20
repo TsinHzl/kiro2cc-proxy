@@ -11,6 +11,8 @@ import type {
   CodexStats,
   CodexTestResult,
   OfficialHistory,
+  ResetCreditsDetail,
+  ResetCreditsOutcome,
 } from '@/types/codex'
 
 export async function getOfficialHistory(id: number, days: number) {
@@ -92,5 +94,15 @@ export async function refreshCodexUsage(id: number): Promise<CodexAccount> {
 
 export async function testCodexAccount(id: number, model?: string): Promise<CodexTestResult> {
   const { data } = await api.post<CodexTestResult>(`/codex/accounts/${id}/test`, { model })
+  return data
+}
+
+export async function getCodexResetCredits(id: number): Promise<ResetCreditsDetail> {
+  const { data } = await api.get<ResetCreditsDetail>(`/codex/accounts/${id}/reset-credits`)
+  return data
+}
+
+export async function resetCodexCredits(id: number): Promise<ResetCreditsOutcome> {
+  const { data } = await api.post<ResetCreditsOutcome>(`/codex/accounts/${id}/reset-credits`, {})
   return data
 }

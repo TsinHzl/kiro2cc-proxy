@@ -212,7 +212,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   // ===== 指标条派生数据（仅用现有接口，缺数据一律降级为 null）=====
   const allCredentials = data?.credentials ?? []
-  const codexAccountCount = codexAccountsData?.accounts.length ?? 0
+  // 关闭开关时不计 Codex：useCodexAccounts 停止后缓存数据仍会保留
+  const codexAccountCount = codexOn ? (codexAccountsData?.accounts.length ?? 0) : 0
   // Kiro / Codex 切换 Tab：放进账号管理页头的面包屑行右侧，Kiro 与 Codex 两个分支共用
   const providerTabs = codexOn ? (
     <Segmented
@@ -845,7 +846,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     {
       title: t('dashboard.navMain'),
       items: [
-        { key: 'credentials', label: t('dashboard.navCredentials'), icon: Server, count: data && data.credentials.length > 0 ? data.credentials.length : undefined, active: activeTab === 'credentials' && dailyView === null, onClick: () => { setActiveTab('credentials'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
+        { key: 'credentials', label: t('dashboard.navCredentials'), icon: Server, count: data && allCredentials.length + codexAccountCount > 0 ? allCredentials.length + codexAccountCount : undefined, active: activeTab === 'credentials' && dailyView === null, onClick: () => { setActiveTab('credentials'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
         { key: 'apikeys', label: 'API Keys', icon: Key, count: apiKeys && apiKeys.length > 0 ? apiKeys.length : undefined, active: activeTab === 'apikeys', onClick: () => { setActiveTab('apikeys'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
         { key: 'daily', label: t('dashboard.navDailyStats'), icon: BarChart2, count: undefined, active: dailyView !== null, onClick: () => { resetDailyStatsView(); setDailyFromSidebar(true) } },
         { key: 'models', label: t('dashboard.navModels'), icon: Boxes, count: undefined, active: activeTab === 'models', onClick: () => { setActiveTab('models'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },

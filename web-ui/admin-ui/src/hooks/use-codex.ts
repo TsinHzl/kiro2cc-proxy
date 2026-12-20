@@ -39,9 +39,11 @@ export function useSetCodexEnabled() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: setCodexEnabled,
-    // 持久化失败时运行时可能已变化，失败路径也要刷新以与后端对齐
+    // 持久化失败时运行时可能已变化，失败路径也要刷新以与后端对齐；
+    // 同时失效账号列表缓存，使侧边栏账号总数随开关立即更新
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['codexEnabled'] })
+      queryClient.invalidateQueries({ queryKey: ACCOUNTS_KEY })
     },
   })
 }

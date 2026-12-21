@@ -407,8 +407,12 @@ pub async fn test_account(
     };
     let model = req
         .model
-        .map(|m| m.trim().to_string())
-        .filter(|m| models::is_codex_model(m))
+        .and_then(|m| {
+            models::MODELS
+                .iter()
+                .find(|k| k.eq_ignore_ascii_case(m.trim()))
+                .map(|k| (*k).to_string())
+        })
         .unwrap_or_else(|| models::DEFAULT_TEST_MODEL.to_string());
     match svc.test_account(id, &model).await {
         Ok(outcome) => Json(serde_json::json!({
@@ -432,11 +436,9 @@ pub async fn account_supported_models(
         Ok(svc) => svc,
         Err(resp) => return *resp,
     };
-    if svc.store.get(id).is_none() {
-        return failure(StatusCode::NOT_FOUND, "账号不存在");
-    }
     match svc.account_supported_models(id).await {
-        Ok(result) => Json(result).into_response(),
+        Ok(Some(result)) => Json(result).into_response(),
+        Ok(None) => failure(StatusCode::NOT_FOUND, "账号不存在"),
         Err(message) => failure(StatusCode::BAD_GATEWAY, message),
     }
 }

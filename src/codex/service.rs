@@ -354,15 +354,31 @@ impl CodexService {
     }
 
     /// 查询指定账号支持且可路由的 Codex 模型（测试连接弹窗用；不检查禁用状态）
-    pub(super) async fn account_supported_models(&self, id: u64) -> Result<AccountModels, String> {
-        let account = self.store.get(id).ok_or_else(|| "账号不存在".to_string())?;
-        let manifest = self
-            .manifest_for(account)
+    pub(super) async fn account_supported_models(
+        &self,
+        id: u64,
+    ) -> Result<Option<AccountModels>, String> {
+        let Some(account) = self.store.get(id) else {
+            return Ok(None);
+        };
+        // get_models 自带 15s，但 401 → 刷新令牌 → 重试路径只受客户端级 1000s 超时约束；与 account_models 的 30s 兜底对齐
+        let manifest = tokio::time::timeout(Duration::from_secs(30), self.manifest_for(account))
             .await
-            .map_err(|e| format!("Codex 模型清单查询失败: {e}"))?;
+            .map_err(|_| "Codex 模型清单查询超时".to_string())?
+            .map_err(|e| {
+                // 原始错误含 "for url (https://…)"，管理端 parseError 按「:」切分会截断标题；明细只进日志
+                tracing::warn!(account = id, error = %e, "Codex 单账号模型清单查询失败");
+                match e
+                    .downcast_ref::<reqwest::Error>()
+                    .and_then(|err| err.status())
+                {
+                    Some(status) => format!("Codex 模型清单查询失败（上游返回 {status}）"),
+                    None => "Codex 模型清单查询失败（网络异常或响应无法解析）".to_string(),
+                }
+            })?;
         let mut catalog = Catalog::default();
         catalog.merge(manifest);
-        Ok(AccountModels::from_catalog(catalog, 1, 0))
+        Ok(Some(AccountModels::from_catalog(catalog, 1, 0)))
     }
 
     /// 调 wham/usage 刷新账号的 5h / 7d 额度快照（不消耗额度）

@@ -33,8 +33,10 @@ function loadHooks() {
     '@tanstack/react-query': {
       useQuery: options => {
         if (!options.enabled) return {}
-        calls.push({ queryKey: options.queryKey, data: options.queryFn?.() })
-        return { data: options.queryFn?.() }
+        // 替身只执行一次 queryFn，并记录重试配置供断言
+        const data = options.queryFn?.()
+        calls.push({ queryKey: options.queryKey, retry: options.retry, data })
+        return { data }
       },
       useMutation: options => options,
       useQueryClient: () => ({ invalidateQueries: () => {} }),
@@ -52,6 +54,7 @@ test('测试连接按账号查询模型，关闭弹窗时不发请求且不重�
 
   hooks.useCodexAccountSupportedModels(7)
   assert.deepEqual(calls[0].queryKey, ['codexAccountModels', 7])
+  assert.equal(calls[0].retry, false)
   assert.equal(calls[0].data.data[0].id, 'gpt-7')
 
   // 不同账号的缓存互相隔离
@@ -77,7 +80,8 @@ test('Codex 测试连接 i18n 移除旧结果文案', () => {
     assert.equal(en.codex[key], undefined)
   }
   for (const key of ['testDesc', 'testConnection', 'testConnectionModelLabel', 'testConnectionStart',
-    'testConnectionRunning', 'testConnectionSuccess', 'testConnectionFailed']) {
+    'testConnectionRunning', 'testConnectionWaiting', 'testConnectionIdle', 'testConnectionSuccess',
+    'testConnectionFailed', 'testConnectionCancel', 'testConnectionDuration']) {
     assert.ok((key in zh.codex) || (key in zh.credentials), `missing zh ${key}`)
     assert.ok((key in en.codex) || (key in en.credentials), `missing en ${key}`)
   }

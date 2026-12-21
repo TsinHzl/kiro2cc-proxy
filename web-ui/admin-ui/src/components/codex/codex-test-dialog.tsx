@@ -25,15 +25,25 @@ interface CodexTestDialogProps {
 /** 测试连接：选择该账号支持的模型后发一条最小对话请求，展示结果与耗时 */
 export function CodexTestDialog({ accountId, onClose }: CodexTestDialogProps) {
   const { t } = useTranslation()
-  const { data: modelsData, error: modelsError } = useCodexAccountSupportedModels(accountId)
+  const {
+    data: modelsData,
+    error: modelsError,
+    isPending: modelsPending,
+  } = useCodexAccountSupportedModels(accountId)
   const test = useTestCodexAccount()
   const { mutateAsync, reset } = test
-  const [model, setModel] = useState('')
+  const [selectedModel, setSelectedModel] = useState('')
   const [output, setOutput] = useState('')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<CodexTestResult | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+
+  const models = modelsData?.data ?? []
+  // 只保存手选值；用于显示、按钮判断与提交的 model 一律从当前清单派生（默认选首项，旧选择不在清单时自动回落）
+  const model = models.some((item) => item.id === selectedModel)
+    ? selectedModel
+    : (models[0]?.id ?? '')
 
   // 结果状态：成功 / 失败必须有显式标识，不能只靠输出文本与耗时让人推断
   const status: 'idle' | 'running' | 'success' | 'failed' = (() => {
@@ -43,18 +53,11 @@ export function CodexTestDialog({ accountId, onClose }: CodexTestDialogProps) {
     return result.success ? 'success' : 'failed'
   })()
 
-  // 模型列表到达后默认选第一个该账号支持的模型
-  useEffect(() => {
-    if (model !== '' || !modelsData) return
-    const first = modelsData.data[0]
-    if (first) setModel(first.id)
-  }, [modelsData, model])
-
   // 切换账号或关闭弹窗时中止在途测试并清空上一账号的状态
   useEffect(() => {
     abortRef.current?.abort()
     abortRef.current = null
-    setModel('')
+    setSelectedModel('')
     setOutput('')
     setRunning(false)
     setError('')
@@ -90,7 +93,11 @@ export function CodexTestDialog({ accountId, onClose }: CodexTestDialogProps) {
     }
   }
 
-  const models = modelsData?.data ?? []
+  const idleText = !modelsData
+    ? t('common.loading')
+    : models.length === 0
+      ? t('models.noneSupported')
+      : t('credentials.testConnectionIdle')
 
   return (
     <Dialog open={accountId !== null} onOpenChange={(next) => !next && onClose()}>
@@ -106,25 +113,33 @@ export function CodexTestDialog({ accountId, onClose }: CodexTestDialogProps) {
         </DialogHeader>
 
         <div className="flex items-center gap-2">
-          <Select
-            className="flex-1"
-            value={model}
-            disabled={running}
-            onChange={(e) => {
-              setModel(e.target.value)
-              // 换模型后旧结果已无意义，清空避免误读
-              setOutput('')
-              setError('')
-              setResult(null)
-            }}
-            aria-label={t('credentials.testConnectionModelLabel')}
-          >
-            {models.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.display_name || item.id}
-              </option>
-            ))}
-          </Select>
+          {/* Select 的 className 只落在内层 <select>，撑满一行由外层 flex item 承担 */}
+          <div className="min-w-0 flex-1">
+            <Select
+              value={model}
+              disabled={running}
+              onChange={(e) => {
+                setSelectedModel(e.target.value)
+                // 换模型后旧结果已无意义，清空避免误读
+                setOutput('')
+                setError('')
+                setResult(null)
+              }}
+              aria-label={t('credentials.testConnectionModelLabel')}
+            >
+              {/* 清单未返回或为空时给出占位，避免「空下拉 + 禁用按钮」且无任何说明 */}
+              {models.length === 0 && !modelsError && (
+                <option value="" disabled>
+                  {modelsPending ? t('common.loading') : t('models.noneSupported')}
+                </option>
+              )}
+              {models.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.display_name || item.id}
+                </option>
+              ))}
+            </Select>
+          </div>
           <Button type="button" onClick={() => void run()} disabled={running || model === ''}>
             {running ? (
               <Loader2 className="size-[14px] animate-spin" />
@@ -147,7 +162,15 @@ export function CodexTestDialog({ accountId, onClose }: CodexTestDialogProps) {
           {output ||
             (running
               ? t('credentials.testConnectionWaiting')
-              : t('credentials.testConnectionIdle'))}
+              : result
+                ? t(
+                    result.success
+                      ? 'credentials.testConnectionSuccess'
+                      : 'credentials.testConnectionFailed',
+                  )
+                : modelsError
+                  ? null
+                  : idleText)}
         </div>
 
         {status !== 'idle' && (

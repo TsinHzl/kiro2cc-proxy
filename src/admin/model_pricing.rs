@@ -35,7 +35,7 @@ const fn p(input: f64, cache_read: f64, output: f64) -> ModelPricing {
     }
 }
 
-/// Codex 标准档参考价（codex2api/pricing.json），仅用于管理端展示。
+/// Codex 标准档参考价，用于管理端展示和用量费用估算。
 pub(crate) fn codex_model_pricing(id: &str) -> Option<ModelPricing> {
     match id {
         "gpt-6.3-astra" | "gpt-6.2-astra" => Some(p(8.0, 0.4, 40.0)),
@@ -48,6 +48,7 @@ pub(crate) fn codex_model_pricing(id: &str) -> Option<ModelPricing> {
         "gpt-5.6-luna" => Some(p(0.2, 0.02, 1.2)),
         "gpt-5.3-codex-spark" => Some(p(1.25, 0.125, 10.0)),
         "codex-auto-review" => Some(p(2.5, 0.25, 15.0)),
+        "gpt-reserve" => Some(p(1.0, 0.0, 2.0)), // CodexProxy 默认参考价
         _ => None,
     }
 }
@@ -205,11 +206,13 @@ mod tests {
     }
 
     #[test]
-    fn codex_prices_do_not_change_kiro_or_guess_reserve() {
+    fn codex_prices_do_not_change_kiro_or_guess_unknown_models() {
         let sol = codex_model_pricing("gpt-5.6-sol").unwrap();
         assert_eq!((sol.input, sol.cache_read, sol.output), (5.0, 0.5, 30.0));
         assert_eq!(price("gpt-5.6-sol"), (4.0, 0.4, 20.0));
-        assert!(codex_model_pricing("gpt-reserve").is_none());
+        let r = codex_model_pricing("gpt-reserve").unwrap();
+        assert_eq!((r.input, r.cache_read, r.output), (1.0, 0.0, 2.0));
+        assert!(codex_model_pricing("unknown-model").is_none());
     }
 
     #[test]

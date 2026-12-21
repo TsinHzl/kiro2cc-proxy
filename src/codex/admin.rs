@@ -407,6 +407,7 @@ pub async fn test_account(
     };
     let model = req
         .model
+        .map(|m| m.trim().to_string())
         .filter(|m| models::is_codex_model(m))
         .unwrap_or_else(|| models::DEFAULT_TEST_MODEL.to_string());
     match svc.test_account(id, &model).await {
@@ -418,6 +419,25 @@ pub async fn test_account(
         }))
         .into_response(),
         Err(message) => failure(StatusCode::NOT_FOUND, message),
+    }
+}
+
+/// GET /api/admin/codex/accounts/{id}/models
+/// 查询指定账号支持且可路由的 Codex 模型（测试连接弹窗模型选择用）
+pub async fn account_supported_models(
+    State(state): State<AdminState>,
+    Path(id): Path<u64>,
+) -> Response {
+    let svc = match service(&state) {
+        Ok(svc) => svc,
+        Err(resp) => return *resp,
+    };
+    if svc.store.get(id).is_none() {
+        return failure(StatusCode::NOT_FOUND, "账号不存在");
+    }
+    match svc.account_supported_models(id).await {
+        Ok(result) => Json(result).into_response(),
+        Err(message) => failure(StatusCode::BAD_GATEWAY, message),
     }
 }
 

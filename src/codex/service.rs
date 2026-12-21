@@ -353,6 +353,18 @@ impl CodexService {
         AccountModels::from_catalog(catalog, succeeded, total - succeeded)
     }
 
+    /// 查询指定账号支持且可路由的 Codex 模型（测试连接弹窗用；不检查禁用状态）
+    pub(super) async fn account_supported_models(&self, id: u64) -> Result<AccountModels, String> {
+        let account = self.store.get(id).ok_or_else(|| "账号不存在".to_string())?;
+        let manifest = self
+            .manifest_for(account)
+            .await
+            .map_err(|e| format!("Codex 模型清单查询失败: {e}"))?;
+        let mut catalog = Catalog::default();
+        catalog.merge(manifest);
+        Ok(AccountModels::from_catalog(catalog, 1, 0))
+    }
+
     /// 调 wham/usage 刷新账号的 5h / 7d 额度快照（不消耗额度）
     pub async fn refresh_usage(&self, id: u64) -> Result<CodexAccount, String> {
         let mut account = self.store.get(id).ok_or("账号不存在")?;

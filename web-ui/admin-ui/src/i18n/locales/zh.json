@@ -1600,9 +1600,6 @@
     "importDone": "已添加 {{count}} 个账号",
     "importPartial": "成功 {{success}} 个，失败 {{fail}} 个：{{error}}",
     "testDesc": "经该账号发送一条最小对话请求，验证令牌与额度是否可用。",
-    "testing": "正在测试…",
-    "testOk": "连接正常（{{ms}}ms）",
-    "testFailed": "连接失败（{{ms}}ms）",
     "subscriptionRenews": "{{date}} 续费",
     "resetCreditsBadge": "剩余主动重置次数：{{count}}",
     "resetCreditsBadgeLabel": "重置额度"

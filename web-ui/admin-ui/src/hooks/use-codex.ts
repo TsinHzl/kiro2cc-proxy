@@ -4,6 +4,7 @@ import {
   deleteCodexAccount,
   finishCodexLogin,
   getCodexAccountModels,
+  getCodexAccountSupportedModels,
   getCodexAccounts,
   getCodexEnabled,
   getCodexResetCredits,
@@ -27,6 +28,17 @@ export function useCodexAccountModels(enabled: boolean) {
     queryFn: () => getCodexAccountModels(),
     enabled,
     staleTime: 0,
+    retry: false,
+  })
+}
+
+/** 查询单个 Codex 账号支持且可路由的模型（测试连接弹窗用；失败不重试） */
+export function useCodexAccountSupportedModels(id: number | null) {
+  return useQuery({
+    queryKey: ['codexAccountModels', id],
+    queryFn: () => getCodexAccountSupportedModels(id!),
+    enabled: id !== null,
+    staleTime: 60_000,
     retry: false,
   })
 }
@@ -73,7 +85,9 @@ export const useResetCodexAccount = () => useAccountMutation(resetCodexAccount)
 export const useRefreshCodexAccount = () => useAccountMutation(refreshCodexAccount)
 export const useRefreshCodexUsage = () => useAccountMutation(refreshCodexUsage)
 export const useTestCodexAccount = () =>
-  useAccountMutation(({ id, model }: { id: number; model?: string }) => testCodexAccount(id, model))
+  useAccountMutation(({ id, model, signal }: { id: number; model?: string; signal?: AbortSignal }) =>
+    testCodexAccount(id, model, signal),
+  )
 export const useSetCodexDisabled = () =>
   useAccountMutation(({ id, disabled }: { id: number; disabled: boolean }) => setCodexAccountDisabled(id, disabled))
 export const useImportCodexAccounts = () =>

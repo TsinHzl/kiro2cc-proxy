@@ -44,6 +44,12 @@ export async function getCodexAccountModels(keyId?: number): Promise<CodexAccoun
   return data
 }
 
+/** 查询指定账号支持且可路由的模型（测试连接弹窗用） */
+export async function getCodexAccountSupportedModels(id: number): Promise<CodexAccountModels> {
+  const { data } = await api.get<CodexAccountModels>(`/codex/accounts/${id}/models`)
+  return data
+}
+
 export async function getCodexAccounts(): Promise<CodexAccountsResponse> {
   const { data } = await api.get<CodexAccountsResponse>('/codex/accounts')
   return data
@@ -110,8 +116,12 @@ export async function refreshCodexUsage(id: number): Promise<CodexAccount> {
   return data
 }
 
-export async function testCodexAccount(id: number, model?: string): Promise<CodexTestResult> {
-  const { data } = await api.post<CodexTestResult>(`/codex/accounts/${id}/test`, { model })
+export async function testCodexAccount(
+  id: number,
+  model?: string,
+  signal?: AbortSignal,
+): Promise<CodexTestResult> {
+  const { data } = await api.post<CodexTestResult>(`/codex/accounts/${id}/test`, { model }, { signal })
   return data
 }
 

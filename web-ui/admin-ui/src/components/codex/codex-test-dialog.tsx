@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, Plug, RefreshCw, XCircle } from 'lucide-react'
+import { CheckCircle2, Loader2, Play, Plug, X, XCircle } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -11,8 +11,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { useTestCodexAccount } from '@/hooks/use-codex'
-import { extractErrorMessage } from '@/lib/utils'
+import { Select } from '@/components/ui/select'
+import { useCodexAccountSupportedModels, useTestCodexAccount } from '@/hooks/use-codex'
+import { cn, parseError } from '@/lib/utils'
+import type { CodexTestResult } from '@/types/codex'
 
 interface CodexTestDialogProps {
   /** 要测试的账号 ID；null 时弹窗关闭 */
@@ -20,24 +22,79 @@ interface CodexTestDialogProps {
   onClose: () => void
 }
 
-/** 测试连接：经指定账号发一条最小对话请求，展示结果与耗时 */
+/** 测试连接：选择该账号支持的模型后发一条最小对话请求，展示结果与耗时 */
 export function CodexTestDialog({ accountId, onClose }: CodexTestDialogProps) {
   const { t } = useTranslation()
+  const { data: modelsData, error: modelsError } = useCodexAccountSupportedModels(accountId)
   const test = useTestCodexAccount()
-  const { mutate, reset } = test
+  const { mutateAsync, reset } = test
+  const [model, setModel] = useState('')
+  const [output, setOutput] = useState('')
+  const [running, setRunning] = useState(false)
+  const [error, setError] = useState('')
+  const [result, setResult] = useState<CodexTestResult | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
 
+  // 结果状态：成功 / 失败必须有显式标识，不能只靠输出文本与耗时让人推断
+  const status: 'idle' | 'running' | 'success' | 'failed' = (() => {
+    if (running) return 'running'
+    if (error !== '') return 'failed'
+    if (!result) return 'idle'
+    return result.success ? 'success' : 'failed'
+  })()
+
+  // 模型列表到达后默认选第一个该账号支持的模型
   useEffect(() => {
-    if (accountId === null) {
-      reset()
-      return
-    }
-    mutate({ id: accountId })
-  }, [accountId, mutate, reset])
+    if (model !== '' || !modelsData) return
+    const first = modelsData.data[0]
+    if (first) setModel(first.id)
+  }, [modelsData, model])
 
-  const result = test.data
+  // 切换账号或关闭弹窗时中止在途测试并清空上一账号的状态
+  useEffect(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setModel('')
+    setOutput('')
+    setRunning(false)
+    setError('')
+    setResult(null)
+    if (accountId === null) reset()
+  }, [accountId, reset])
+
+  // 卸载时同样中止
+  useEffect(() => () => abortRef.current?.abort(), [])
+
+  const run = async () => {
+    if (accountId === null || model === '') return
+    setRunning(true)
+    setOutput('')
+    setError('')
+    setResult(null)
+    const controller = new AbortController()
+    abortRef.current = controller
+    try {
+      const data = await mutateAsync({ id: accountId, model, signal: controller.signal })
+      if (controller.signal.aborted) return
+      setResult(data)
+      setOutput(data.message ?? '')
+    } catch (e) {
+      // 主动中止不是错误，不展示
+      if (!controller.signal.aborted) setError(parseError(e).title)
+    } finally {
+      // 只由当前控制器收尾：旧请求被中止后若已发起新请求，不能把新请求打回非运行态
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        setRunning(false)
+      }
+    }
+  }
+
+  const models = modelsData?.data ?? []
+
   return (
     <Dialog open={accountId !== null} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] bg-brand-soft text-brand">
@@ -48,38 +105,96 @@ export function CodexTestDialog({ accountId, onClose }: CodexTestDialogProps) {
           <DialogDescription>{t('codex.testDesc')}</DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-16 text-[12.5px]">
-          {test.isPending && (
-            <div className="flex items-center gap-2 text-ink-2">
-              <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
-              {t('codex.testing')}
-            </div>
-          )}
-          {test.isError && (
-            <div className="flex items-start gap-2 text-danger">
-              <XCircle className="mt-0.5 size-4 flex-none" aria-hidden="true" />
-              <span className="break-all">{extractErrorMessage(test.error)}</span>
-            </div>
-          )}
-          {result && (
-            <div className={`flex items-start gap-2 ${result.success ? 'text-ok' : 'text-danger'}`}>
-              {result.success ? (
-                <CheckCircle2 className="mt-0.5 size-4 flex-none" aria-hidden="true" />
-              ) : (
-                <XCircle className="mt-0.5 size-4 flex-none" aria-hidden="true" />
-              )}
-              <div className="min-w-0">
-                <div className="font-semibold">
-                  {t(result.success ? 'codex.testOk' : 'codex.testFailed', { ms: result.latencyMs })}
-                </div>
-                <div className="mt-1 font-mono text-[11px] text-ink-2">{result.model}</div>
-                {result.message && <div className="mt-1 break-all text-ink-2">{result.message}</div>}
-              </div>
-            </div>
-          )}
+        <div className="flex items-center gap-2">
+          <Select
+            className="flex-1"
+            value={model}
+            disabled={running}
+            onChange={(e) => {
+              setModel(e.target.value)
+              // 换模型后旧结果已无意义，清空避免误读
+              setOutput('')
+              setError('')
+              setResult(null)
+            }}
+            aria-label={t('credentials.testConnectionModelLabel')}
+          >
+            {models.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.display_name || item.id}
+              </option>
+            ))}
+          </Select>
+          <Button type="button" onClick={() => void run()} disabled={running || model === ''}>
+            {running ? (
+              <Loader2 className="size-[14px] animate-spin" />
+            ) : (
+              <Play className="size-[14px]" />
+            )}
+            {running
+              ? t('credentials.testConnectionRunning')
+              : t('credentials.testConnectionStart')}
+          </Button>
         </div>
 
+        {modelsError && (
+          <div role="alert" className="rounded-[8px] bg-danger-soft p-3 text-[12px] text-danger">
+            {parseError(modelsError).title}
+          </div>
+        )}
+
+        <div className="max-h-[320px] min-h-[120px] overflow-y-auto whitespace-pre-wrap rounded-[8px] bg-surface-3 p-3 text-[12px] leading-[1.6] text-ink">
+          {output ||
+            (running
+              ? t('credentials.testConnectionWaiting')
+              : t('credentials.testConnectionIdle'))}
+        </div>
+
+        {status !== 'idle' && (
+          <div
+            role="status"
+            className={cn(
+              'flex items-center gap-[6px] rounded-[8px] px-3 py-2 text-[12px] font-medium',
+              status === 'running' && 'bg-brand-soft text-brand',
+              status === 'success' && 'bg-ok-soft text-ok',
+              status === 'failed' && 'bg-danger-soft text-danger'
+            )}
+          >
+            {status === 'running' && <Loader2 className="size-[13px] animate-spin" />}
+            {status === 'success' && <CheckCircle2 className="size-[13px]" />}
+            {status === 'failed' && <XCircle className="size-[13px]" />}
+            {status === 'running' && t('credentials.testConnectionRunning')}
+            {status === 'success' && t('credentials.testConnectionSuccess')}
+            {status === 'failed' && t('credentials.testConnectionFailed')}
+          </div>
+        )}
+
+        {error !== '' && (
+          <div className="rounded-[8px] bg-danger-soft p-3 text-[12px] text-danger">{error}</div>
+        )}
+
+        {result && (
+          <div className="flex flex-wrap gap-3 text-[11px] text-ink-3">
+            <span className="font-mono">{result.model}</span>
+            <span>{t('credentials.testConnectionDuration', { ms: result.latencyMs })}</span>
+          </div>
+        )}
+
         <DialogFooter>
+          {running && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                abortRef.current?.abort()
+                abortRef.current = null
+                setRunning(false)
+              }}
+            >
+              <X className="size-[14px]" />
+              {t('credentials.testConnectionCancel')}
+            </Button>
+          )}
           <Button type="button" variant="outline" onClick={onClose}>
             {t('common.close')}
           </Button>

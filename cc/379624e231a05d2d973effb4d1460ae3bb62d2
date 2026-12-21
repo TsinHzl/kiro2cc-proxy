@@ -1,0 +1,70 @@
+web-ui/admin-ui/scripts/codex-test-models.test.mjs
+  3c90016e812f439d 36-39,57,83-84
+web-ui/admin-ui/src/components/codex/codex-test-dialog.tsx
+  3c90016e812f439d 28-32,35,42-46,60,96-100,116-142,165-173
+src/codex/service.rs
+  3c90016e812f439d 357-365,367-378,381
+src/codex/admin.rs
+  3c90016e812f439d 410-415,440-441
+src/codex/service/tests/models.rs
+  3c90016e812f439d 24,31-39,42-43,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "cc379624e231a05d2d973effb4d1460ae3bb62d2",
+  "prompts": {
+    "38eca8f1a1b037ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f77e64d5-c793-4308-b904-615a45cd368b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 135,
+      "total_deletions": 2,
+      "accepted_lines": 133,
+      "overriden_lines": 0
+    },
+    "3c90016e812f439d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae18ca57-7b4d-42d6-95a4-af1465814fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 111,
+      "total_deletions": 58,
+      "accepted_lines": 106,
+      "overriden_lines": 0
+    },
+    "beb574c96b3c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "507f44db-f403-4920-8698-3021efcc28ef",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 372,
+      "total_deletions": 0,
+      "accepted_lines": 372,
+      "overriden_lines": 0
+    },
+    "de3fafe1af9c60fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c0dd398e-f99c-4824-96df-342392a3d00a",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 179,
+      "total_deletions": 0,
+      "accepted_lines": 179,
+      "overriden_lines": 0
+    }
+  }
+}

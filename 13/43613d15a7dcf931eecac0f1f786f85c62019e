@@ -1,0 +1,23 @@
+src/admin/model_pricing.rs
+  2d79839c31c3a8e1 38,51,209,213-215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "1343613d15a7dcf931eecac0f1f786f85c62019e",
+  "prompts": {
+    "2d79839c31c3a8e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c00d0403-6c94-42dd-a796-5b7bf31ff73a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 6,
+      "total_deletions": 3,
+      "accepted_lines": 6,
+      "overriden_lines": 0
+    }
+  }
+}

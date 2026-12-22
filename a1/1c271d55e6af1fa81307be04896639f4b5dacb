@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/i18n/locales/zh.json
+  e02665c2fb205445 981-983
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a11c271d55e6af1fa81307be04896639f4b5dacb",
+  "prompts": {
+    "e02665c2fb205445": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "30a09d57-44b3-4557-8dd3-1e4959477df7",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 3,
+      "overriden_lines": 0
+    }
+  }
+}

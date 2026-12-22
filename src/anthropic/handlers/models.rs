@@ -383,6 +383,43 @@ pub(crate) fn build_model_list() -> Vec<Model> {
             model_type: "chat".to_string(),
             max_tokens: 128000,
         },
+        // === 5.6 代际 ===
+        Model {
+            id: "claude-opus-5.6".to_string(),
+            object: "model".to_string(),
+            created: 1798000000,
+            owned_by: "anthropic".to_string(),
+            display_name: "Claude Opus 5.6".to_string(),
+            model_type: "chat".to_string(),
+            max_tokens: 128000,
+        },
+        Model {
+            id: "claude-opus-5.6-thinking".to_string(),
+            object: "model".to_string(),
+            created: 1798000000,
+            owned_by: "anthropic".to_string(),
+            display_name: "Claude Opus 5.6 (Thinking)".to_string(),
+            model_type: "chat".to_string(),
+            max_tokens: 128000,
+        },
+        Model {
+            id: "claude-sonnet-5.6".to_string(),
+            object: "model".to_string(),
+            created: 1798000000,
+            owned_by: "anthropic".to_string(),
+            display_name: "Claude Sonnet 5.6".to_string(),
+            model_type: "chat".to_string(),
+            max_tokens: 64000,
+        },
+        Model {
+            id: "claude-sonnet-5.6-thinking".to_string(),
+            object: "model".to_string(),
+            created: 1798000000,
+            owned_by: "anthropic".to_string(),
+            display_name: "Claude Sonnet 5.6 (Thinking)".to_string(),
+            model_type: "chat".to_string(),
+            max_tokens: 64000,
+        },
         // === 5.5 代际 ===
         Model {
             id: "claude-opus-5.5".to_string(),
@@ -779,6 +816,8 @@ mod alias_tests {
     #[test]
     fn every_alias_maps_to_same_kiro_model() {
         let upstream = [
+            "claude-opus-5.6",
+            "claude-sonnet-5.6",
             "claude-opus-5.5",
             "claude-sonnet-5.5",
             "claude-fable-5.2",

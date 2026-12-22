@@ -136,8 +136,12 @@ fn claude_family_pricing(model: &str) -> Option<ModelPricing> {
         return Some(p(10.0, 1.0, 50.0));
     }
     if model.contains("opus") {
-        // opus 5.5 官方降至 $4 / $0.2 / $20，独立于 4.5+ 的 $5/$25 档
-        if model.contains("opus-5.5") || model.contains("opus-5-5") {
+        // opus 5.5 官方降至 $4 / $0.2 / $20，独立于 4.5+ 的 $5/$25 档；5.6 与 5.5 同价
+        if model.contains("opus-5.5")
+            || model.contains("opus-5-5")
+            || model.contains("opus-5.6")
+            || model.contains("opus-5-6")
+        {
             return Some(p(4.0, 0.2, 20.0));
         }
         // 传统 Opus（3 / 4 / 4.1）为 $15/$75；自 4.5 起降至 $5/$25，更新版本沿用现代档
@@ -155,8 +159,12 @@ fn claude_family_pricing(model: &str) -> Option<ModelPricing> {
         });
     }
     if model.contains("sonnet") {
-        // sonnet 5.5 缓存读取降到 $0.1，其余同 sonnet 5
-        if model.contains("sonnet-5.5") || model.contains("sonnet-5-5") {
+        // sonnet 5.5 缓存读取降到 $0.1，其余同 sonnet 5；5.6 与 5.5 同价
+        if model.contains("sonnet-5.5")
+            || model.contains("sonnet-5-5")
+            || model.contains("sonnet-5.6")
+            || model.contains("sonnet-5-6")
+        {
             return Some(p(2.0, 0.1, 10.0));
         }
         return Some(if model.contains("sonnet-5") {
@@ -231,6 +239,14 @@ mod tests {
     fn opus_5_5_has_its_own_tier() {
         assert_eq!(price("claude-opus-5.5"), (4.0, 0.2, 20.0));
         assert_eq!(price("claude-opus-5-5"), (4.0, 0.2, 20.0));
+    }
+
+    #[test]
+    fn version_5_6_uses_5_5_pricing() {
+        assert_eq!(price("claude-opus-5.6"), (4.0, 0.2, 20.0));
+        assert_eq!(price("claude-opus-5-6"), (4.0, 0.2, 20.0));
+        assert_eq!(price("claude-sonnet-5.6"), (2.0, 0.1, 10.0));
+        assert_eq!(price("claude-sonnet-5-6"), (2.0, 0.1, 10.0));
     }
 
     #[test]

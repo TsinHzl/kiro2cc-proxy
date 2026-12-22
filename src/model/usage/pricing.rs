@@ -219,12 +219,15 @@ pub(crate) fn get_claude_credit_rates(model: &str, input_tokens: i32) -> Option<
         "claude-sonnet-4.6" => SONNET_46,
         "claude-sonnet-5" => SONNET_5,
         "claude-sonnet-5.5" => SONNET_55,
+        // 5.6 未单独实测，按需求与 5.5 同价复用 5.5 实测费率
+        "claude-sonnet-5.6" => SONNET_55,
         "claude-opus-4.5" => OPUS_45,
         "claude-opus-4.6" => OPUS_46,
         "claude-opus-4.7" => OPUS_47,
         "claude-opus-4.8" => OPUS_48,
         "claude-opus-5" => OPUS_5,
         "claude-opus-5.5" => OPUS_55,
+        "claude-opus-5.6" => OPUS_55,
         _ => return None,
     })
 }

@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) const SEEN_FILE_NAME: &str = "kiro_model_seen.json";
 
 /// 当前记录格式版本。缺失版本号的旧文件视为 0，加载时执行一次迁移
-const SEEN_VERSION: u32 = 6;
+const SEEN_VERSION: u32 = 7;
 
 /// 强制按首次出现日期登记 NEW 的模型及其引入版本号（`(introduced_in, model_id)`），不参与基线
 const ALWAYS_NEW_MODELS: &[(u32, &str)] = &[
@@ -45,6 +45,8 @@ const ALWAYS_NEW_MODELS: &[(u32, &str)] = &[
     (4, "gpt-6.2-astra"),
     (5, "gpt-6-luna"),
     (6, "amazon-ergo"),
+    (7, "claude-sonnet-5.6"),
+    (7, "claude-opus-5.6"),
 ];
 
 fn is_always_new(model_id: &str) -> bool {
@@ -232,10 +234,20 @@ mod tests {
                 "gpt-6.2-astra",
                 "gpt-6-luna",
                 "amazon-ergo",
+                "claude-opus-5.6",
+                "claude-sonnet-5.6",
             ],
             day("2026-11-08"),
         );
         assert_eq!(t.release_date("amazon-ergo").as_deref(), Some("2026-11-08"));
+        assert_eq!(
+            t.release_date("claude-opus-5.6").as_deref(),
+            Some("2026-11-08")
+        );
+        assert_eq!(
+            t.release_date("claude-sonnet-5.6").as_deref(),
+            Some("2026-11-08")
+        );
         assert_eq!(t.release_date("gpt-6-luna").as_deref(), Some("2026-11-08"));
         assert_eq!(t.release_date("a"), None);
         assert_eq!(t.release_date("grok-4.7").as_deref(), Some("2026-11-08"));
@@ -372,7 +384,7 @@ mod tests {
         assert_eq!(t.release_date("gpt-6-luna").as_deref(), Some("2026-11-28"));
         assert_eq!(t.release_date("amazon-ergo").as_deref(), Some("2026-12-02"));
 
-        // 跨版本迁移（v3 → v6）：保留 v3 及更早模型，重置 v4..=v6 模型
+        // 跨版本迁移（v3 → v7）：保留 v3 及更早模型，重置 v4..=v7 模型
         let path_v3 = temp_path("incremental_migrate_v3");
         std::fs::write(
             &path_v3,

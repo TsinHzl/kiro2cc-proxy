@@ -89,8 +89,8 @@ export function buildGuides(baseUrl: string, locale: DocsLocale): GuideSpec[] {
       ),
       paragraphs: [
         c(
-          '模型名含 sonnet / opus / haiku / gpt 等关键词即路由到对应 Kiro 模型；版本号（4.5 / 4.6 / 4.7 / 4.8 / 5）决定具体代际，未明确指定版本时 opus 兜底 4.6。模型名含 thinking 后缀会自动启用扩展思考。',
-          'A model name containing sonnet / opus / haiku / gpt keywords routes to the corresponding Kiro model; the version number (4.5 / 4.6 / 4.7 / 4.8 / 5) picks the generation, with opus falling back to 4.6 when unspecified. A thinking suffix enables extended thinking automatically.',
+          '模型名含 sonnet / opus / haiku / gpt 等关键词即路由到对应 Kiro 模型；版本号（4.5 / 4.6 / 4.7 / 4.8 / 5 / 5.5 / 5.6）决定具体代际，未明确指定版本时 opus 兜底 4.6。模型名含 thinking 后缀会自动启用扩展思考。',
+          'A model name containing sonnet / opus / haiku / gpt keywords routes to the corresponding Kiro model; the version number (4.5 / 4.6 / 4.7 / 4.8 / 5 / 5.5 / 5.6) picks the generation, with opus falling back to 4.6 when unspecified. A thinking suffix enables extended thinking automatically.',
         ),
         c(
           'max_tokens 按模型代际有约束：下限 1024 对全部 Claude 代际生效，上限按代际分 128K / 64K 档；GPT 系模型跳过 additionalModelRequestFields 构建逻辑。',

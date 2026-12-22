@@ -41,6 +41,15 @@ fn test_model_max_output_tokens_opus_5() {
 }
 
 #[test]
+fn test_model_max_output_tokens_5_6() {
+    assert_eq!(model_max_output_tokens("claude-opus-5.6"), 128000);
+    assert_eq!(model_max_output_tokens("claude-opus-5-6-thinking"), 128000);
+    assert_eq!(model_max_output_tokens("Claude Opus 5.6"), 128000);
+    assert_eq!(model_max_output_tokens("claude-sonnet-5.6"), 64000);
+    assert_eq!(model_max_output_tokens("claude-sonnet-5-6-thinking"), 64000);
+}
+
+#[test]
 fn test_additional_model_request_fields_max_tokens_minimum_applies_to_all_claude_models() {
     // 回归测试：Kiro 侧 schema 对 max_tokens 强制 minimum = 1024，对支持
     // additionalModelRequestFields 的 Claude 代际生效（实测 claude-sonnet-4-6

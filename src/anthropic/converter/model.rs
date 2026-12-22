@@ -53,12 +53,14 @@ pub(crate) fn is_gpt_6_luna(model_lower: &str) -> bool {
 /// 模型映射：将 Anthropic 模型名映射到 Kiro 模型 ID
 ///
 /// 按照用户要求：
+/// - sonnet 5.6/5-6 → claude-sonnet-5.6
 /// - sonnet 5.5/5-5 → claude-sonnet-5.5
 /// - sonnet 4.6/4-6 → claude-sonnet-4.6
 /// - 其他 sonnet → claude-sonnet-4.5
 /// - fable 5.2/5-2 → claude-fable-5.2
 /// - fable 5.1/5-1 → claude-fable-5.1
 /// - 其他 fable → claude-fable-5
+/// - opus 5.6/5-6 → claude-opus-5.6
 /// - opus 5.5/5-5 → claude-opus-5.5
 /// - opus 5/5 → claude-opus-5
 /// - opus 4.5/4-5 → claude-opus-4.5
@@ -72,7 +74,10 @@ pub fn map_model(model: &str) -> Option<String> {
     let model_lower = model.to_lowercase();
 
     if model_lower.contains("sonnet") {
-        if model_lower.contains("5.5") || model_lower.contains("5-5") {
+        if model_lower.contains("5.6") || model_lower.contains("5-6") {
+            // claude-sonnet-5.6：5.6 代际，费用与 5.5 一致（Max Output 64K）
+            Some("claude-sonnet-5.6".to_string())
+        } else if model_lower.contains("5.5") || model_lower.contains("5-5") {
             // claude-sonnet-5.5：5.5 代际，Max Output 64K（档位沿用 5 代）
             Some("claude-sonnet-5.5".to_string())
         } else if model_lower.contains("4-6") || model_lower.contains("4.6") {
@@ -100,7 +105,10 @@ pub fn map_model(model: &str) -> Option<String> {
             Some("claude-fable-5".to_string())
         }
     } else if model_lower.contains("opus") {
-        if model_lower.contains("5.5") || model_lower.contains("5-5") {
+        if model_lower.contains("5.6") || model_lower.contains("5-6") {
+            // claude-opus-5.6：5.6 代际，费用与 5.5 一致（Max Input 1M / Max Output 128K）
+            Some("claude-opus-5.6".to_string())
+        } else if model_lower.contains("5.5") || model_lower.contains("5-5") {
             // claude-opus-5.5：5.5 代际，Max Input 1M / Max Output 128K（档位沿用 5 代）
             Some("claude-opus-5.5".to_string())
         } else if model_lower.contains("opus-5")

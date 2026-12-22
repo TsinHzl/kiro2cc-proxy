@@ -645,6 +645,34 @@ fn test_get_k_ref_haiku_5_5() {
 }
 
 #[test]
+fn test_pricing_5_6_matches_5_5() {
+    for (new, old) in [
+        ("claude-opus-5.6", "claude-opus-5.5"),
+        ("claude-sonnet-5.6", "claude-sonnet-5.5"),
+    ] {
+        assert!(
+            (calculate_cost(new, 1_000_000, 1_000_000) - calculate_cost(old, 1_000_000, 1_000_000))
+                .abs()
+                < 1e-9,
+            "{new} 估算费用应与 {old} 一致"
+        );
+        assert_eq!(
+            get_claude_credit_rates(new, 10_000),
+            get_claude_credit_rates(old, 10_000)
+        );
+        assert_eq!(get_k_ref(new), get_k_ref(old));
+    }
+    assert_eq!(
+        get_claude_credit_rates("claude-opus-5-6", 10_000),
+        get_claude_credit_rates("claude-opus-5.5", 10_000)
+    );
+    assert_eq!(
+        get_claude_credit_rates("claude-sonnet-5-6", 10_000),
+        get_claude_credit_rates("claude-sonnet-5.5", 10_000)
+    );
+}
+
+#[test]
 fn test_pricing_haiku_5_5() {
     // 低档（≤100K）：1M output 单独不触发跳档（阈值只判 input）
     assert!((calculate_cost("claude-haiku-5.5", 0, 1_000_000) - 0.50).abs() < 1e-9);

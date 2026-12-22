@@ -362,3 +362,31 @@ fn test_map_model_opus_4_6_unchanged() {
         Some("claude-opus-4.6".to_string())
     );
 }
+
+#[test]
+fn test_map_model_5_6_aliases() {
+    assert_eq!(map_model("claude-opus-5.6").unwrap(), "claude-opus-5.6");
+    assert_eq!(map_model("claude-opus-5-6").unwrap(), "claude-opus-5.6");
+    assert_eq!(
+        map_model("claude-opus-5.6-thinking").unwrap(),
+        "claude-opus-5.6"
+    );
+    assert_eq!(
+        map_model("claude-opus-5.6-20261201").unwrap(),
+        "claude-opus-5.6"
+    );
+    assert_eq!(map_model("Claude Opus 5.6").unwrap(), "claude-opus-5.6");
+    assert_eq!(map_model("claude-sonnet-5.6").unwrap(), "claude-sonnet-5.6");
+    assert_eq!(map_model("claude-sonnet-5-6").unwrap(), "claude-sonnet-5.6");
+    assert_eq!(
+        map_model("claude-sonnet-5.6-thinking").unwrap(),
+        "claude-sonnet-5.6"
+    );
+    assert_eq!(map_model("Claude Sonnet 5.6").unwrap(), "claude-sonnet-5.6");
+
+    // 回归：5 / 5.5 不被 5.6 分支误命中
+    assert_eq!(map_model("claude-opus-5").unwrap(), "claude-opus-5");
+    assert_eq!(map_model("claude-opus-5.5").unwrap(), "claude-opus-5.5");
+    assert_eq!(map_model("claude-sonnet-5").unwrap(), "claude-sonnet-5");
+    assert_eq!(map_model("claude-sonnet-5.5").unwrap(), "claude-sonnet-5.5");
+}

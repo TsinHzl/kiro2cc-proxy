@@ -1,0 +1,49 @@
+src/admin/model_pricing.rs
+  3c90016e812f439d 139-144,162-167,245-251
+README.md
+  3c90016e812f439d 15,1049,1054
+src/anthropic/converter/model.rs
+  3c90016e812f439d 56,63,77-80,108-111
+src/model/usage/pricing.rs
+  3c90016e812f439d 222-223,230
+src/anthropic/converter/tests/model.rs
+  3c90016e812f439d 365-392
+CLAUDE.md
+  3c90016e812f439d 108
+src/model/usage/tests.rs
+  3c90016e812f439d 648-674
+src/anthropic/handlers/models.rs
+  3c90016e812f439d 386-422,819-820
+src/anthropic/handlers/tests/models.rs
+  3c90016e812f439d 390-415
+src/admin/model_release.rs
+  3c90016e812f439d 36,48-49,237-238,243-250,387
+README.en.md
+  3c90016e812f439d 15,1014,1019
+web-ui/admin-ui/src/components/docs/docsGuides.ts
+  3c90016e812f439d 92-93
+src/anthropic/converter/tests/fields.rs
+  3c90016e812f439d 44-51
+src/cache/breakpoint.rs
+  3c90016e812f439d 177-179,1043-1044
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "08e6ea76618cc57df3cdaa49917c4147855aee40",
+  "prompts": {
+    "3c90016e812f439d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae18ca57-7b4d-42d6-95a4-af1465814fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 219,
+      "total_deletions": 36,
+      "accepted_lines": 218,
+      "overriden_lines": 0
+    }
+  }
+}

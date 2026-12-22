@@ -12,23 +12,40 @@ const MAX_DAILY_TOTAL: usize = 2000;
 /// 独立于单 Key 明细存量上限 MAX_RECORDS_PER_KEY）
 const MAX_RANGE_TOTAL: usize = 10_000;
 
-/// 使用日志查询过滤条件（按 API Key / 账号 / 模型过滤；None 表示不过滤该维度）
+/// 用量来源：Kiro 与 Codex 的账号 ID 空间互相独立，凭 `codex` 字段是否存在区分
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsageSource {
+    Kiro,
+    Codex,
+}
+
+/// 使用日志查询过滤条件（按 API Key / 账号 / 来源 / 模型过滤；None 表示不过滤该维度）
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct UsageFilter {
     pub api_key_id: Option<u32>,
     pub credential_id: Option<u64>,
     pub codex: Option<super::CodexIdentity>,
+    /// 来源过滤：None 表示 Kiro 与 Codex 全部；Codex 记录不会有 `credential_id`
+    pub source: Option<UsageSource>,
     /// 归一化后的模型名（与 canonical_model_name 同口径）；None 表示不按模型过滤
     pub model: Option<String>,
 }
 
 impl UsageFilter {
+    fn matches_source(&self, is_codex: bool) -> bool {
+        self.source.is_none_or(|source| match source {
+            UsageSource::Kiro => !is_codex,
+            UsageSource::Codex => is_codex,
+        })
+    }
+
     fn matches_daily_key_without_model(&self, k: &DailyKey) -> bool {
         self.api_key_id.is_none_or(|id| k.api_key_id == id)
             && self.codex.is_none_or(|id| k.codex == Some(id))
             && self
                 .credential_id
                 .is_none_or(|cid| k.credential_id == Some(cid))
+            && self.matches_source(k.codex.is_some())
     }
 
     fn matches_record_without_model(&self, r: &UsageRecord) -> bool {
@@ -39,6 +56,7 @@ impl UsageFilter {
             && self
                 .credential_id
                 .is_none_or(|cid| r.credential_id == Some(cid))
+            && self.matches_source(r.codex.is_some())
     }
 
     /// 模型维度过滤：原始名直接等于筛选值时短路，否则按归一化结果比较

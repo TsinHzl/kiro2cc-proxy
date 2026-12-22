@@ -40,6 +40,8 @@ struct AccountView {
     disabled: bool,
     cooldown_until: Option<DateTime<Utc>>,
     usage: CodexUsage,
+    /// 今日 7d 已用百分比相对昨日最新的增量（窗口重置时取今日最新）
+    today_percent_7d: Option<f64>,
     /// 剩余「主动重置次数」
     rate_limit_reset_credits: Option<u32>,
     /// 当下「可应用」的重置次数（未触限时为 0）
@@ -61,12 +63,14 @@ struct AccountView {
 
 impl From<CodexAccount> for AccountView {
     fn from(a: CodexAccount) -> Self {
-        let today_is_current = a.stats.today == Local::now().format("%Y-%m-%d").to_string();
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let today_is_current = a.stats.today == today;
         let (today_requests, today_tokens) = if today_is_current {
             (a.stats.today_requests, a.stats.today_tokens)
         } else {
             (0, 0)
         };
+        let today_percent_7d = a.usage.today_used_percent_7d(&today);
         let status = a.status();
         let at_only = a.at_only();
         let usage = a.usage;
@@ -83,6 +87,7 @@ impl From<CodexAccount> for AccountView {
             rate_limit_reset_credits: usage.rate_limit_reset_credits,
             applicable_reset_credits: usage.applicable_reset_credits,
             usage,
+            today_percent_7d,
             today_requests,
             today_tokens,
             success_requests: a.stats.success_requests,
@@ -549,4 +554,45 @@ pub async fn put_enabled(
         "Codex 代理已关闭"
     }))
     .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codex::account::{AccountState, CodexStats};
+
+    #[test]
+    fn account_view_exposes_today_percent_7d_from_daily_history() {
+        let now = Utc::now();
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let yesterday = (now.with_timezone(&Local) - chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let mut usage = CodexUsage::default();
+        usage.record_daily_percent_7d(20.0, now - chrono::Duration::days(1));
+        usage.record_daily_percent_7d(26.0, now);
+        assert!(usage.daily_percent_7d.contains_key(&yesterday));
+        assert!(usage.daily_percent_7d.contains_key(&today));
+        let account = CodexAccount {
+            id: 1,
+            email: "a@x.com".into(),
+            chatgpt_account_id: "acct-1".into(),
+            plan_type: "plus".into(),
+            access_token: "at".into(),
+            refresh_token: None,
+            expires_at: None,
+            subscription_expires_at: None,
+            disabled: false,
+            state: AccountState::Active,
+            last_error: None,
+            cooldown_until: None,
+            created_at: now,
+            last_used_at: None,
+            last_refresh_at: None,
+            usage,
+            stats: CodexStats::default(),
+        };
+        let view = serde_json::to_value(AccountView::from(account)).unwrap();
+        assert!((view["todayPercent7d"].as_f64().unwrap() - 6.0).abs() < 1e-9);
+    }
 }

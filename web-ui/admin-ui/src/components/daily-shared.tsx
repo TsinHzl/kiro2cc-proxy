@@ -3,6 +3,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Activity,
+  Boxes,
   ChevronDown,
   Coins,
   Cpu,
@@ -34,7 +35,7 @@ import { useCodexAccounts, useCodexEnabled } from '@/hooks/use-codex'
 import { codexLabel } from '@/lib/codex'
 import { accountLabel } from '@/lib/account-state'
 import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
-import type { DailySummary } from '@/types/api'
+import type { DailySummary, UsageSource } from '@/types/api'
 
 /** 固定档区间天数（每日统计汇总页与使用日志页共用档位） */
 export const RANGE_DAYS: Record<'7' | '14' | '30', number> = { '7': 7, '14': 14, '30': 30 }
@@ -115,19 +116,23 @@ function FilterDropdown({
 }
 
 /**
- * 使用日志页与单日详情页共用的顶部过滤下拉组：按 API Key 与/或 账号过滤。
- * 两个维度可单独选择或同时组合过滤，默认「全部 API Key」与「全部账号」。
+ * 使用日志页与单日详情页共用的顶部过滤下拉组：按 API Key / 账号 / 来源过滤。
+ * 各维度可单独选择或同时组合过滤，默认「全部 API Key」「全部账号」与全部来源。
  */
 export function UsageFilterSelects({
   apiKeyId,
   onApiKeyChange,
   credentialId,
   onCredentialChange,
+  source,
+  onSourceChange,
 }: {
   apiKeyId: number | null
   onApiKeyChange: (id: number | null) => void
   credentialId: number | null
   onCredentialChange: (id: number | null) => void
+  source: UsageSource | null
+  onSourceChange: (source: UsageSource | null) => void
 }) {
   const { t } = useTranslation()
   const { data: apiKeys } = useApiKeys()
@@ -174,6 +179,13 @@ export function UsageFilterSelects({
     serial: `#${c.id}`,
   }))
 
+  const selectedSourceLabel =
+    source === 'kiro'
+      ? t('dailyStats.sourceKiro')
+      : source === 'codex'
+        ? t('dailyStats.sourceCodex')
+        : t('dailyStats.filterAllSources')
+
   return (
     <>
       <FilterDropdown
@@ -194,6 +206,44 @@ export function UsageFilterSelects({
         options={[...accountOptions, ...codexOptions]}
         onChange={onCredentialChange}
       />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="outline"
+            className="max-w-[168px] gap-1.5 px-2.5 text-[12px]"
+            aria-label={`${t('dailyStats.filterSourceLabel')}: ${selectedSourceLabel}`}
+            title={selectedSourceLabel}
+          >
+            <Boxes
+              className={`!size-[13.5px] shrink-0 ${source !== null ? '!text-brand' : ''}`}
+              aria-hidden="true"
+            />
+            <span className={`truncate ${source !== null ? 'font-semibold text-ink' : ''}`}>
+              {selectedSourceLabel}
+            </span>
+            <ChevronDown className="!size-3 shrink-0 text-ink-3" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[260px] overflow-y-auto"
+        >
+          <DropdownMenuRadioGroup
+            value={source ?? 'all'}
+            onValueChange={(v) => onSourceChange(v === 'all' ? null : (v as UsageSource))}
+          >
+            <DropdownMenuRadioItem value="all">
+              <span className="truncate">{t('dailyStats.filterAllSources')}</span>
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="kiro">
+              <span className="truncate">{t('dailyStats.sourceKiro')}</span>
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="codex">
+              <span className="truncate">{t('dailyStats.sourceCodex')}</span>
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   )
 }

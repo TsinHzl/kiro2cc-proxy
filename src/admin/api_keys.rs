@@ -17,7 +17,7 @@ use super::{
     },
 };
 use crate::common::download::csv_attachment;
-use crate::model::usage::{ExportAudience, ExportScope, UsageFilter};
+use crate::model::usage::{ExportAudience, ExportScope, UsageFilter, UsageSource};
 
 /// GET /api/admin/server-info
 /// 获取服务器信息
@@ -743,7 +743,7 @@ fn bad_request(message: &str) -> Response {
     (StatusCode::BAD_REQUEST, Json(error)).into_response()
 }
 
-/// 解析可选的 `api_key_id` / `credential_id` / `codex_account_id` / `model` 过滤参数
+/// 解析可选的 `api_key_id` / `credential_id` / `codex_account_id` / `source` / `model` 过滤参数
 /// （空串视为未传；非法数值，或超长、含控制字符的 `model`，返回 400 错误文案）
 fn parse_usage_filter(
     state: &AdminState,
@@ -756,6 +756,13 @@ fn parse_usage_filter(
     let credential_id = match params.get("credential_id").map(|s| s.trim()) {
         None | Some("") => None,
         Some(v) => Some(v.parse::<u64>().map_err(|_| "credential_id 须为非负整数")?),
+    };
+    let source_value = params.get("source").map(|s| s.trim().to_ascii_lowercase());
+    let source = match source_value.as_deref() {
+        None | Some("") => None,
+        Some("kiro") => Some(UsageSource::Kiro),
+        Some("codex") => Some(UsageSource::Codex),
+        Some(_) => return Err("source 须为 kiro 或 codex"),
     };
     let codex = match params.get("codex_account_id").map(|s| s.trim()) {
         None | Some("") => None,
@@ -781,6 +788,7 @@ fn parse_usage_filter(
         api_key_id,
         credential_id,
         codex,
+        source,
         model,
     })
 }

@@ -87,6 +87,8 @@ export interface CodexAccount {
   disabled: boolean
   cooldownUntil: string | null
   usage: CodexUsage
+  /** 今日 7d 已用百分比相对昨日最新的增量；重置或缺少昨日记录时为今日最新，无数据为 null */
+  todayPercent7d: number | null
   /** 剩余「主动重置次数」 */
   rateLimitResetCredits?: number | null
   /** 当下「可应用」的重置次数（未触限时为 0） */

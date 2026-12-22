@@ -131,6 +131,10 @@ export function CodexAccountsPage({
   const outputTokens = accounts.reduce((sum, a) => sum + a.outputTokens, 0)
   const sampled = accounts.filter((a) => !a.disabled).flatMap((a) => usedPercent(a) ?? [])
   const avgUsed = sampled.length > 0 ? sampled.reduce((sum, v) => sum + v, 0) / sampled.length : null
+  const todayUsed = accounts
+    .filter((a) => !a.disabled)
+    .flatMap((a) => (a.todayPercent7d == null || !Number.isFinite(a.todayPercent7d) ? [] : [a.todayPercent7d]))
+  const avgTodayUsed = todayUsed.length > 0 ? todayUsed.reduce((sum, v) => sum + v, 0) / todayUsed.length : null
 
   const toggleSelect = (id: number) =>
     setSelected((prev) => {
@@ -241,6 +245,16 @@ export function CodexAccountsPage({
             </MetricBody>
             <MetricFoot className="truncate pr-[80px]">
               {avgUsed === null ? t('codex.metricUsageHint') : t('codex.metricUsageSampled', { count: sampled.length })}
+              {avgUsed !== null && (
+                <>
+                  <span aria-hidden="true" className="h-[9px] w-[0.5px] shrink-0 bg-hairline-2" />
+                  <span>
+                    {t('codex.metricTodayUsage', {
+                      value: avgTodayUsed === null ? '—' : `${avgTodayUsed.toFixed(1)}%`,
+                    })}
+                  </span>
+                </>
+              )}
             </MetricFoot>
             {avgUsed !== null && (
               <MetricAside>

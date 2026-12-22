@@ -342,3 +342,32 @@ fn usage_filter_treats_blank_codex_account_id_as_unset() {
     // 非空但非法的值仍然报错
     assert!(super::parse_usage_filter(&state, &parse_test_query("codex_account_id=abc")).is_err());
 }
+
+#[test]
+fn usage_filter_source_accepts_kiro_codex_and_blank() {
+    use crate::model::usage::UsageSource;
+    let state = super::tests::empty_admin_state();
+    for query in ["source=", "source= ", "source=&api_key_id="] {
+        let filter = super::parse_usage_filter(&state, &parse_test_query(query))
+            .unwrap_or_else(|e| panic!("{query}: {e}"));
+        assert!(filter.source.is_none(), "{query}");
+    }
+    assert_eq!(
+        super::parse_usage_filter(&state, &parse_test_query("source=kiro"))
+            .unwrap()
+            .source,
+        Some(UsageSource::Kiro)
+    );
+    assert_eq!(
+        super::parse_usage_filter(&state, &parse_test_query("source=CODEX"))
+            .unwrap()
+            .source,
+        Some(UsageSource::Codex)
+    );
+    for query in ["source=kiro,codex", "source=openai"] {
+        assert!(
+            super::parse_usage_filter(&state, &parse_test_query(query)).is_err(),
+            "{query}"
+        );
+    }
+}

@@ -12,7 +12,7 @@ import { CELL, PANEL, PANEL_FOOT, ROW_HOVER, TH_BASE } from '@/components/table-
 import { useDailyUsage } from '@/hooks/use-credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import { localeTag } from '@/lib/locale'
-import type { DailySummary } from '@/types/api'
+import type { DailySummary, UsageSource } from '@/types/api'
 import {
   CustomRangeDialog,
   RANGE_DAYS,
@@ -101,6 +101,7 @@ const COLUMN_WIDTHS: (number | undefined)[] = [130, 78, undefined, 120]
  *   custom 态走 buildCustomWindow（绝对日期闭区间，不随午夜滚动）
  */
 export function DailySummaryPage({
+  source,
   onBack,
   onViewDay,
   sumRange,
@@ -108,6 +109,7 @@ export function DailySummaryPage({
   customRange,
   onCustomRangeChange,
 }: {
+  source: UsageSource | null
   onBack: () => void
   onViewDay: (date: string) => void
   sumRange: SummaryRangeKey
@@ -116,7 +118,9 @@ export function DailySummaryPage({
   onCustomRangeChange: (range: CustomRange | null) => void
 }) {
   const { t } = useTranslation()
-  const { data, isLoading, refetch, dataUpdatedAt } = useDailyUsage()
+  const { data, isLoading, refetch, dataUpdatedAt } = useDailyUsage(
+    source ? { source } : undefined,
+  )
   const [dialogOpen, setDialogOpen] = useState(false)
   const [filter, setFilter] = useState<UsageFilter>('active')
   const [query, setQuery] = useState('')

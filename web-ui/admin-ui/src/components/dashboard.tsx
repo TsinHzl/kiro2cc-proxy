@@ -48,7 +48,7 @@ import {
   type AccountSortKey,
   type SortDirection,
 } from '@/lib/account-state'
-import type { ApiKeyItem } from '@/types/api'
+import type { ApiKeyItem, UsageSource } from '@/types/api'
 import { Sidebar } from '@/components/dashboard/sidebar'
 import { CredentialList } from '@/components/dashboard/credential-list'
 import { type VerifyResult } from '@/components/batch-verify-dialog'
@@ -122,9 +122,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [dailyCustomRange, setDailyCustomRange] = useState<CustomRange | null>(null)
   // 日明细页的返回目标：从「每日统计」汇总页下钻 → 回汇总页；其余路径 → 回使用日志页
   const [dailyDetailFromSummary, setDailyDetailFromSummary] = useState(false)
-  // 使用日志页的 API Key / 账号 / 模型过滤：与区间同层持有，切换 tab 后返回仍保持
+  // 使用日志页的 API Key / 账号 / 来源 / 模型过滤：与区间同层持有，切换 tab 后返回仍保持
   const [dailyApiKeyId, setDailyApiKeyId] = useState<number | null>(null)
   const [dailyCredentialId, setDailyCredentialId] = useState<number | null>(null)
+  const [dailySource, setDailySource] = useState<UsageSource | null>(null)
   const [dailyModel, setDailyModel] = useState<string | null>(null)
   // 每日统计汇总页的区间选择：提升持有，下钻日明细返回后保持
   const [dailySummaryRange, setDailySummaryRange] = useState<SummaryRangeKey>('7')
@@ -153,7 +154,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const { mutate: deleteCredential } = useDeleteCredential()
   const { mutate: resetFailure } = useResetFailure()
   const { mutate: refreshModelCounts } = useRefreshModelCounts()
-  const { data: dailyUsageData } = useDailyUsage()
+  // 账号管理页的 Kiro 指标只统计 Kiro 账号记录；Codex 记录由 Codex 标签单独汇总
+  const { data: dailyUsageData } = useDailyUsage({ source: 'kiro' })
   const { data: codexEnabledData } = useCodexEnabled()
   // 账号管理页的数据源：Codex 开关开启时多出一个 Codex 标签，关闭时页面与此前完全一致
   const [provider, setProvider] = useState<'kiro' | 'codex'>('kiro')
@@ -276,6 +278,13 @@ export function Dashboard({ onLogout }: DashboardProps) {
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(-7)
   const requestTrend = recent7.map(d => d.totalRequests)
+  // 今日 tokens：输入 + 输出合计；未加载为 null，已加载但无当日记录为 0
+  const todayInputTokens = dailyUsageData ? todayStats?.totalInputTokens ?? 0 : null
+  const todayOutputTokens = dailyUsageData ? todayStats?.totalOutputTokens ?? 0 : null
+  const todayTokens =
+    todayInputTokens === null || todayOutputTokens === null
+      ? null
+      : todayInputTokens + todayOutputTokens
   // 今日 credits 消耗：口径与 todayRequests 一致（未加载为 null，已加载但无当日记录为 0）
   const todayCredits = dailyUsageData ? todayStats?.totalCredits ?? 0 : null
   // credits 是浮点量，分母仅守 > 0 会让极小基线（如 0.001）放大出无意义的百分比；抬到 0.5 起算
@@ -418,6 +427,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setDetailCredentialId(null)
     setDailyApiKeyId(null)
     setDailyCredentialId(credentialId)
+    setDailySource(null)
     setDailyModel(null)
     setDailyFromSidebar(true)
     setDailyDetailFromSummary(false)
@@ -972,11 +982,14 @@ export function Dashboard({ onLogout }: DashboardProps) {
             onApiKeyChange={setDailyApiKeyId}
             credentialId={dailyCredentialId}
             onCredentialChange={setDailyCredentialId}
+            source={dailySource}
+            onSourceChange={setDailySource}
             model={dailyModel}
             onModelChange={setDailyModel}
           />
         ) : dailyView === 'summary' ? (
           <DailySummaryPage
+            source={dailySource}
             onBack={() => setDailyView('list')}
             onViewDay={(date) => {
               setDailyDetailFromSummary(true)
@@ -994,6 +1007,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
               setDailyView(dailyDetailFromSummary ? 'summary' : 'list')
               setDailyDetailFromSummary(false)
             }}
+            source={dailySource}
           />
         ) : failureLogCredentialId !== null ? (
           <FailureLogPage
@@ -1039,6 +1053,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
           todayRequests={todayRequests}
           requestsDeltaPercent={requestsDeltaPercent}
           requestTrend={requestTrend}
+          todayTokens={todayTokens}
+          todayInputTokens={todayInputTokens}
+          todayOutputTokens={todayOutputTokens}
           todayCredits={todayCredits}
           todayCacheRatePercent={todayCacheRatePercent}
           creditsDeltaPercent={creditsDeltaPercent}
@@ -1050,9 +1067,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
             setDailyFromSidebar(false)
             setDailyRange('today')
             setDailyCustomRange(null)
-            // 卡片数值取自无过滤的 useDailyUsage()，落地页须回全量才与卡片一致
+            // 卡片数值取自 Kiro-only 日用量，落地页须按 Kiro 来源并清空其余过滤才与卡片一致
             setDailyApiKeyId(null)
             setDailyCredentialId(null)
+            setDailySource('kiro')
             setDailyModel(null)
             setDailyDetailFromSummary(false)
           }}

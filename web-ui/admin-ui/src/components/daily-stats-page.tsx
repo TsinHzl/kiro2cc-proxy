@@ -23,7 +23,7 @@ import { useDailyUsage, useDailyUsageRecords, useUsageModels, useUsageRecordsByR
 import { useIpGeo } from '@/hooks/use-ip-geo'
 import { downloadUsageRecordsCsv } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
-import type { DailySummary, UsageLogFilter } from '@/types/api'
+import type { DailySummary, UsageLogFilter, UsageSource } from '@/types/api'
 
 interface DailyStatsPageProps {
   onBack: () => void
@@ -37,6 +37,8 @@ interface DailyStatsPageProps {
   onApiKeyChange: (id: number | null) => void
   credentialId: number | null
   onCredentialChange: (id: number | null) => void
+  source: UsageSource | null
+  onSourceChange: (source: UsageSource | null) => void
   model: string | null
   onModelChange: (model: string | null) => void
 }
@@ -64,12 +66,14 @@ export function DailyStatsPage({
   onApiKeyChange,
   credentialId,
   onCredentialChange,
+  source,
+  onSourceChange,
   model,
   onModelChange,
 }: DailyStatsPageProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const filter: UsageLogFilter = { apiKeyId, credentialId, model }
+  const filter: UsageLogFilter = { apiKeyId, credentialId, source, model }
   // 保持无条件挂载：60s 轮询触发重渲染驱动今日视图跨午夜滚动日期（不依赖区间模式被选中）
   const { data: dailyUsage, isLoading, isError } = useDailyUsage(filter)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -141,6 +145,8 @@ export function DailyStatsPage({
         onApiKeyChange={onApiKeyChange}
         credentialId={credentialId}
         onCredentialChange={onCredentialChange}
+        source={source}
+        onSourceChange={onSourceChange}
       />
       <Segmented
         value={range}
@@ -285,7 +291,7 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter, modelFilter
   )
 
   // 跨 CST 午夜日期滚动或切换过滤条件后重置回第一页，避免停留在已越界的旧页码
-  const queryKey = `${todayCst}|${filter.apiKeyId ?? ''}|${filter.credentialId ?? ''}|${filter.model ?? ''}`
+  const queryKey = `${todayCst}|${filter.apiKeyId ?? ''}|${filter.credentialId ?? ''}|${filter.source ?? ''}|${filter.model ?? ''}`
   const [lastQueryKey, setLastQueryKey] = useState(queryKey)
   if (lastQueryKey !== queryKey) {
     setLastQueryKey(queryKey)
@@ -365,7 +371,7 @@ function CustomRangeRecordsView({
   const [page, setPage] = useState(1)
 
   // 重新应用新区间或切换过滤条件后重置回第一页，避免残留页码越界（与今日视图跨午夜重置同模式）
-  const rangeKey = `${range.from}~${range.to}|${filter.apiKeyId ?? ''}|${filter.credentialId ?? ''}|${filter.model ?? ''}`
+  const rangeKey = `${range.from}~${range.to}|${filter.apiKeyId ?? ''}|${filter.credentialId ?? ''}|${filter.source ?? ''}|${filter.model ?? ''}`
   const [lastRangeKey, setLastRangeKey] = useState(rangeKey)
   if (lastRangeKey !== rangeKey) {
     setLastRangeKey(rangeKey)

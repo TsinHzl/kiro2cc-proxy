@@ -394,11 +394,16 @@ export interface UsageRecordsResponse {
   totalPages: number
 }
 
-// 使用日志过滤条件（按 API Key / 账号 / 归一化模型名过滤）
+// 用量来源：Kiro 与 Codex 的账号 ID 空间互相独立，由记录是否带 codex 字段区分
+export type UsageSource = 'kiro' | 'codex'
+
+// 使用日志过滤条件（按 API Key / 账号 / 来源 / 归一化模型名过滤）
 export interface UsageLogFilter {
   apiKeyId?: number | null
   /** 界面选择值：Kiro 为正，Codex 为负；仅在请求边界转换为各自的参数。 */
   credentialId?: number | null
+  /** 来源过滤；null / 未传表示不按来源过滤 */
+  source?: UsageSource | null
   /** 已归一化的模型名；null / 未传表示不按模型过滤 */
   model?: string | null
 }

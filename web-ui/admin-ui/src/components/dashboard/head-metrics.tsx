@@ -20,6 +20,9 @@ interface HeadMetricsProps {
   todayRequests: number | null
   requestsDeltaPercent: number | null
   requestTrend: number[]
+  todayTokens: number | null
+  todayInputTokens: number | null
+  todayOutputTokens: number | null
   todayCredits: number | null
   /** 今日缓存命中率（%），口径 = cacheRead / input；无数据时 null */
   todayCacheRatePercent: number | null
@@ -47,6 +50,9 @@ export function DashboardHeadMetrics({
   todayRequests,
   requestsDeltaPercent,
   requestTrend,
+  todayTokens,
+  todayInputTokens,
+  todayOutputTokens,
   todayCredits,
   todayCacheRatePercent,
   creditsDeltaPercent,
@@ -93,6 +99,9 @@ export function DashboardHeadMetrics({
             todayRequests={todayRequests}
             requestsDeltaPercent={requestsDeltaPercent}
             requestTrend={requestTrend}
+            todayTokens={todayTokens}
+            todayInputTokens={todayInputTokens}
+            todayOutputTokens={todayOutputTokens}
             todayCredits={todayCredits}
             todayCacheRatePercent={todayCacheRatePercent}
             creditsDeltaPercent={creditsDeltaPercent}

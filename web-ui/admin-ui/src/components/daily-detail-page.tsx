@@ -16,11 +16,12 @@ import { useIpGeo } from '@/hooks/use-ip-geo'
 import { downloadUsageRecordsCsv } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import { localeTag } from '@/lib/locale'
-import type { UsageLogFilter } from '@/types/api'
+import type { UsageLogFilter, UsageSource } from '@/types/api'
 
 interface DailyDetailPageProps {
   date: string
   onBack: () => void
+  source: UsageSource | null
 }
 
 const PAGE_SIZE = 100
@@ -35,12 +36,13 @@ function formatDateLabel(date: string): string {
   })
 }
 
-export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
+export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const [apiKeyId, setApiKeyId] = useState<number | null>(null)
   const [credentialId, setCredentialId] = useState<number | null>(null)
-  const filter: UsageLogFilter = { apiKeyId, credentialId }
+  const [sourceFilter, setSourceFilter] = useState<UsageSource | null>(source)
+  const filter: UsageLogFilter = { apiKeyId, credentialId, source: sourceFilter }
   const { data: recordsData, isLoading, refetch } = useDailyUsageRecords(
     date,
     page,
@@ -58,6 +60,11 @@ export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
 
   const handleCredentialChange = (id: number | null) => {
     setCredentialId(id)
+    setPage(1)
+  }
+
+  const handleSourceChange = (next: UsageSource | null) => {
+    setSourceFilter(next)
     setPage(1)
   }
 
@@ -106,6 +113,8 @@ export function DailyDetailPage({ date, onBack }: DailyDetailPageProps) {
               onApiKeyChange={handleApiKeyChange}
               credentialId={credentialId}
               onCredentialChange={handleCredentialChange}
+              source={sourceFilter}
+              onSourceChange={handleSourceChange}
             />
             <DownloadCsvButton onDownload={() => downloadUsageRecordsCsv(date, date, filter)} />
             <Button variant="outline" onClick={handleRefresh} disabled={isLoading || refreshing}>

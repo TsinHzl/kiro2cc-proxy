@@ -885,8 +885,8 @@ mod pricing;
 mod tests;
 
 pub(crate) use aggregate::canonical_model_name;
-pub use daily::UsageFilter;
 pub(crate) use daily::is_valid_model_filter;
+pub use daily::{UsageFilter, UsageSource};
 pub use pagination::{UsageRecordItem, UsageRecordPricing};
 // admin 层按名引用 CredentialUsageStats（fill_api_key_metadata 辅助函数参数类型）
 pub use credential_stats::CredentialUsageStats;

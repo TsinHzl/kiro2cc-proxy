@@ -69,6 +69,30 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.15".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "Codex 账号支持 JSON / TXT 文件批量导入导出，测试连接支持选择账号可用的模型",
+                        "Codex accounts support bulk import/export via JSON/TXT files, and Test Connection now lets you choose from the account's available models",
+                    ),
+                    Bilingual::new(
+                        "使用日志支持按模型筛选，联动指标卡、请求表、按模型分组与导出",
+                        "Usage logs can be filtered by model, with metric cards, request table, per-model grouping and export following the filter",
+                    ),
+                    Bilingual::new(
+                        "新增 opus 5.6 / sonnet 5.6 模型支持，费用与 5.5 一致",
+                        "Adds support for the opus 5.6 / sonnet 5.6 models, priced the same as 5.5",
+                    ),
+                ]),
+                fix_group(vec![Bilingual::new(
+                    "修复使用日志按模型筛选时可能出现的死锁、5.6 模型别名定价不一致及 Codex gpt-reserve 费用估算缺失",
+                    "Fixed a possible deadlock when filtering usage logs by model, inconsistent pricing for 5.6 model aliases, and missing Codex gpt-reserve cost estimation",
+                )]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.14".to_string(),
             is_latest: false,
             groups: vec![feat_group(vec![

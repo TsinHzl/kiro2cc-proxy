@@ -389,4 +389,8 @@ fn test_map_model_5_6_aliases() {
     assert_eq!(map_model("claude-opus-5.5").unwrap(), "claude-opus-5.5");
     assert_eq!(map_model("claude-sonnet-5").unwrap(), "claude-sonnet-5");
     assert_eq!(map_model("claude-sonnet-5.5").unwrap(), "claude-sonnet-5.5");
+
+    // 回归：容量后缀 `5-64k` 不得被当作 5.6 版本号
+    assert_eq!(map_model("claude-sonnet-5-64k").unwrap(), "claude-sonnet-5");
+    assert_eq!(map_model("claude-opus-5-64k").unwrap(), "claude-opus-5");
 }

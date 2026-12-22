@@ -74,7 +74,7 @@ pub fn map_model(model: &str) -> Option<String> {
     let model_lower = model.to_lowercase();
 
     if model_lower.contains("sonnet") {
-        if model_lower.contains("5.6") || model_lower.contains("5-6") {
+        if has_model_version(&model_lower, "sonnet-5-6") {
             // claude-sonnet-5.6：5.6 代际，费用与 5.5 一致（Max Output 64K）
             Some("claude-sonnet-5.6".to_string())
         } else if model_lower.contains("5.5") || model_lower.contains("5-5") {
@@ -105,7 +105,7 @@ pub fn map_model(model: &str) -> Option<String> {
             Some("claude-fable-5".to_string())
         }
     } else if model_lower.contains("opus") {
-        if model_lower.contains("5.6") || model_lower.contains("5-6") {
+        if has_model_version(&model_lower, "opus-5-6") {
             // claude-opus-5.6：5.6 代际，费用与 5.5 一致（Max Input 1M / Max Output 128K）
             Some("claude-opus-5.6".to_string())
         } else if model_lower.contains("5.5") || model_lower.contains("5-5") {

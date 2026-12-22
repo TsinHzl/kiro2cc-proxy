@@ -416,6 +416,39 @@ mod tests {
     }
 
     #[test]
+    fn v6_file_redates_5_6_models_after_upgrade() {
+        let path = temp_path("migrate_v6_to_v7");
+        // v6 二进制在上游已列出 5.6 时，把它们登记成普通新增（带日期）或基线（null）
+        std::fs::write(
+            &path,
+            r#"{"version":6,"models":{"a":null,"amazon-ergo":"2026-12-02","claude-sonnet-5.6":"2026-12-20","claude-opus-5.6":null}}"#,
+        )
+        .unwrap();
+
+        let t = ModelReleaseTracker::load(Some(path.clone()));
+        // v6 引入的 amazon-ergo 保留，v7 引入的 5.6 条目被清除等待重登
+        assert_eq!(t.release_date("amazon-ergo").as_deref(), Some("2026-12-02"));
+        assert_eq!(t.release_date("claude-sonnet-5.6"), None);
+        assert_eq!(t.release_date("claude-opus-5.6"), None);
+
+        t.observe_on(
+            &["a", "claude-sonnet-5.6", "claude-opus-5.6"],
+            day("2026-12-22"),
+        );
+        assert_eq!(
+            t.release_date("claude-opus-5.6").as_deref(),
+            Some("2026-12-22")
+        );
+        assert_eq!(
+            t.release_date("claude-sonnet-5.6").as_deref(),
+            Some("2026-12-22")
+        );
+        assert_eq!(t.release_date("a"), None);
+
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn always_new_versions_do_not_exceed_seen_version() {
         for &(ver, id) in ALWAYS_NEW_MODELS {
             assert!(

@@ -352,7 +352,7 @@ pub async fn messages(caller: Caller, headers: &HeaderMap, body: &[u8]) -> Respo
             req["model"].as_str().unwrap_or_default(),
         );
     }
-    let converted = match anthropic::convert_request(&req) {
+    let converted = match anthropic::convert_request(&req, headers) {
         Ok(c) => c,
         Err(message) => return bad_request(dialect, message),
     };

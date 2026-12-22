@@ -46,5 +46,7 @@ pub use stream::{
     thinking_collapse_enabled,
 };
 
+pub(crate) use websearch::wants_model_driven_search;
+
 #[cfg(test)]
 pub(crate) use converter::convert_request;

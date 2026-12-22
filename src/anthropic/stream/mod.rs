@@ -35,7 +35,7 @@ pub use thinking_text::{
     ThinkingTextRewriter, ThinkingTextStyle, set_thinking_as_text, set_thinking_collapse,
     thinking_as_text_enabled, thinking_collapse_enabled, thinking_text_style,
 };
-pub(crate) use thinking_text::{strip_dim_markers, strip_rendered_thinking};
+pub(crate) use thinking_text::{is_claude_code_client, strip_dim_markers, strip_rendered_thinking};
 
 #[cfg(test)]
 pub(crate) use calib::context_window_for_model;

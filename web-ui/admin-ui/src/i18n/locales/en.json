@@ -862,6 +862,7 @@
     "searchResultCount_one": "{{count}} result",
     "searchResultCount_other": "{{count}} results",
     "searchNoResults": "No results",
+    "searchApiSource": "API source",
     "searchFailed": "Search failed",
     "searchStopped": "Search interrupted",
     "attach": "Add images or files",

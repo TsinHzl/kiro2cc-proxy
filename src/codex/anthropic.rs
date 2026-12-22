@@ -543,6 +543,7 @@ pub struct AnthropicStream {
     open: Option<Block>,
     tool_args: String,
     searches: HashSet<String>,
+    include_api_sources: bool,
     has_tool_use: bool,
     usage: TokenUsage,
     terminated: bool,
@@ -558,6 +559,7 @@ impl AnthropicStream {
             open: None,
             tool_args: String::new(),
             searches: HashSet::new(),
+            include_api_sources: false,
             has_tool_use: false,
             usage: TokenUsage::default(),
             terminated: false,
@@ -569,6 +571,11 @@ impl AnthropicStream {
     pub fn with_thinking_text(mut self, style: Option<ThinkingTextStyle>, collapse: bool) -> Self {
         self.thinking_text =
             style.map(|style| ThinkingTextRewriter::with_style(style).with_collapse(collapse));
+        self
+    }
+
+    pub(super) fn with_api_sources(mut self, enabled: bool) -> Self {
+        self.include_api_sources = enabled;
         self
     }
 
@@ -639,9 +646,25 @@ impl AnthropicStream {
     }
 
     fn emit_search(&mut self, item: &Value, out: &mut Vec<SseEvent>) {
-        let Some([mut call, result]) = search_blocks(item, &mut self.searches) else {
+        let Some([mut call, mut result]) = search_blocks(item, &mut self.searches) else {
             return;
         };
+        // 天气等 API 来源没有网页地址，单独传给对话页，不伪造网页结果。
+        if self.include_api_sources {
+            let mut seen = HashSet::new();
+            let names: Vec<_> = item["action"]["sources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|s| s["type"] == "api")
+                .filter_map(|s| s["name"].as_str())
+                .map(str::trim)
+                .filter(|name| !name.is_empty() && seen.insert(*name))
+                .collect();
+            if !names.is_empty() {
+                result["api_sources"] = json!(names);
+            }
+        }
         let input = std::mem::replace(&mut call["input"], json!({}));
         self.open_block(Block::Search, call, out);
         self.delta(
@@ -907,6 +930,41 @@ mod tests {
         let last = &events[events.len() - 2].1;
         assert_eq!(last["usage"]["server_tool_use"]["web_search_requests"], 1);
         assert_eq!(last["delta"]["stop_reason"], "end_turn");
+    }
+
+    #[test]
+    fn web_search_api_sources_are_opt_in_and_separate_from_links() {
+        let mut event = json!({
+            "type":"response.output_item.done",
+            "item":{"type":"web_search_call","id":"ws_1","status":"completed",
+                "action":{"type":"search","query":"weather: China, Beijing, Beijing",
+                    "sources":[{"type":"api","name":"oai-weather"}]}}
+        });
+        let result = |event: &Value, enabled| {
+            AnthropicStream::new("gpt-6-sol")
+                .with_api_sources(enabled)
+                .translate(event)
+                .into_iter()
+                .find(|e| e.data["content_block"]["type"] == "web_search_tool_result")
+                .unwrap()
+                .data["content_block"]
+                .clone()
+        };
+        assert!(result(&event, false).get("api_sources").is_none());
+        let weather = result(&event, true);
+        assert_eq!(weather["content"], json!([]));
+        assert_eq!(weather["api_sources"], json!(["oai-weather"]));
+        event["item"]["action"]["sources"] = json!([
+            {"type":"api","name":"oai-weather"},
+            {"type":"api","name":" oai-weather "},
+            {"type":"api","name":" "},
+            {"type":"url","url":"https://example.org/"}
+        ]);
+        let mixed = result(&event, true);
+        assert_eq!(mixed["api_sources"], json!(["oai-weather"]));
+        assert_eq!(mixed["content"][0]["url"], "https://example.org/");
+        event["item"]["action"]["sources"] = json!([]);
+        assert!(result(&event, true).get("api_sources").is_none());
     }
 
     #[test]

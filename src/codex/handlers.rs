@@ -379,7 +379,9 @@ pub async fn messages(caller: Caller, headers: &HeaderMap, body: &[u8]) -> Respo
             session,
             stream: converted.stream,
         },
-        anthropic::AnthropicStream::new(&model).with_thinking_text(thinking_text, collapse),
+        anthropic::AnthropicStream::new(&model)
+            .with_thinking_text(thinking_text, collapse)
+            .with_api_sources(crate::anthropic::wants_model_driven_search(headers)),
         move |response| anthropic::build_message(response, &model),
     )
     .await

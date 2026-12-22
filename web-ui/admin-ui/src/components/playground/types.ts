@@ -10,7 +10,8 @@ export type MessageStatus = 'streaming' | 'done' | 'stopped' | 'error'
 /** 联网搜索结果条目（来自 web_search_tool_result；encrypted_content 在本代理里实为摘要文本） */
 export interface WebSearchResult {
   title: string
-  url: string
+  /** 具名 API 来源没有网页地址 */
+  url: string | null
   snippet: string
 }
 

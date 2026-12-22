@@ -48,9 +48,9 @@ interface ParseState {
   messageStopped: boolean
 }
 
-function toSearchResults(content: unknown): WebSearchResult[] {
+function toSearchResults(content: unknown, apiSources: unknown): WebSearchResult[] {
   if (!Array.isArray(content)) return []
-  return content.flatMap((item): WebSearchResult[] => {
+  const pages = content.flatMap((item): WebSearchResult[] => {
     if (!item || typeof item !== 'object') return []
     const r = item as Record<string, unknown>
     if (typeof r.url !== 'string') return []
@@ -62,6 +62,11 @@ function toSearchResults(content: unknown): WebSearchResult[] {
       },
     ]
   })
+  if (!Array.isArray(apiSources)) return pages
+  const apis = apiSources.flatMap((name): WebSearchResult[] =>
+    typeof name === 'string' && name.trim() ? [{ title: name.trim(), url: null, snippet: '' }] : []
+  )
+  return [...pages, ...apis]
 }
 
 function parseSearchQuery(json: string): string {
@@ -150,7 +155,11 @@ function dispatchEvent(data: string, handlers: StreamHandlers, state: ParseState
         state.searchBlocks.set(event.index, { id: block.id, json: '' })
       } else if (block.type === 'web_search_tool_result' && typeof block.tool_use_id === 'string') {
         // 成功时 content 是结果数组；搜索出错时是 { type: 'web_search_tool_result_error' } 对象
-        handlers.onSearchResult(block.tool_use_id, toSearchResults(block.content), !Array.isArray(block.content))
+        handlers.onSearchResult(
+          block.tool_use_id,
+          toSearchResults(block.content, block.api_sources),
+          !Array.isArray(block.content)
+        )
       }
       break
     }

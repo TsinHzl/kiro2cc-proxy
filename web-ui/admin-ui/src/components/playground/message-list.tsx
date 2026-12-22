@@ -162,7 +162,7 @@ function SearchBlock({ search }: { search: WebSearchCall }) {
         <ul className="mt-1 max-h-72 space-y-2 overflow-y-auto border-l-2 border-hairline-2 pl-3">
           {search.results.map((r, i) => (
             <li key={`${r.url}-${i}`} className="min-w-0 text-[12.5px] leading-[1.6]">
-              {isHttpUrl(r.url) ? (
+              {r.url !== null && isHttpUrl(r.url) ? (
                 <a
                   href={r.url}
                   target="_blank"
@@ -174,7 +174,9 @@ function SearchBlock({ search }: { search: WebSearchCall }) {
               ) : (
                 <span className="block truncate font-medium text-ink-2">{r.title}</span>
               )}
-              <div className="truncate text-[11px] text-ink-3">{hostOf(r.url)}</div>
+              <div className="truncate text-[11px] text-ink-3">
+                {r.url === null ? t('playground.searchApiSource') : hostOf(r.url)}
+              </div>
               {r.snippet && <p className="line-clamp-2 break-words text-ink-3">{r.snippet}</p>}
             </li>
           ))}

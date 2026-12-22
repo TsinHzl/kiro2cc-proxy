@@ -71,6 +71,37 @@ async function receive(t, parts, fragmented = false, truncated = false, effort =
   return result
 }
 
+test('对话页保留无网址的天气 API 来源、网页混合来源和真正的空结果', async (t) => {
+  const page = { type: 'web_search_result', title: '预报', url: 'https://example.org/' }
+  const blocks = [
+    { content: [], api_sources: ['oai-weather'] },
+    { content: [page], api_sources: ['oai-weather', '', null] },
+    { content: [] },
+    { content: [page] },
+  ]
+  const events = blocks.map((block, index) => ({
+    type: 'content_block_start', index,
+    content_block: { type: 'web_search_tool_result', tool_use_id: `s${index}`, ...block },
+  }))
+  const wire = [...events, { type: 'message_stop' }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('')
+  t.mock.method(globalThis, 'fetch', async () => new Response(wire))
+  const calls = []
+  await streamMessage({
+    apiKey: 'test-only', model: 'gpt-6-sol', effort: 'high', webSearch: true,
+    messages: [{ role: 'user', content: '北京今天的天气如何' }],
+    signal: new AbortController().signal,
+  }, {
+    onThinking() {}, onText() {}, onUsage() {}, onSearchCall() {},
+    onSearchResult: (id, results, failed) => calls.push({ id, status: failed ? 'error' : 'done', results }),
+  })
+  const api = { title: 'oai-weather', url: null, snippet: '' }
+  const link = { title: '预报', url: 'https://example.org/', snippet: '' }
+  assert.deepEqual(calls.map((c) => c.results), [[api], [link, api], [], [link]])
+  assert.ok(calls.every((c) => c.status === 'done'))
+  const saved = { role: 'assistant', status: 'done', content: '晴', searches: calls }
+  assert.deepEqual(normalizeMessages(JSON.parse(JSON.stringify([saved]))), [saved])
+})
+
 test('会话页实时分离多段思考，标签分片期间也不闪现', async (t) => {
   for (const fragmented of [false, true]) {
     const result = await receive(t, [

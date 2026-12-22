@@ -861,6 +861,7 @@
     "searched": "已搜索：{{query}}",
     "searchResultCount": "{{count}} 条结果",
     "searchNoResults": "无结果",
+    "searchApiSource": "API 来源",
     "searchFailed": "搜索失败",
     "searchStopped": "搜索已中断",
     "attach": "添加图片或文件",

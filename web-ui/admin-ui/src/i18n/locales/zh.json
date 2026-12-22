@@ -978,9 +978,9 @@
     "sessionExpired": "管理密码已失效，请重新登录"
   },
   "prompts": {
-    "title": "系统提示词",
-    "desc": "按 API Key 为 Claude Code 和 Codex 指定系统提示词。",
-    "manage": "管理系统提示词",
+    "title": "自定义系统提示词",
+    "desc": "按 API Key 为 Claude Code 和 Codex 指定自定义系统提示词。",
+    "manage": "管理自定义系统提示词",
     "new": "新建预设",
     "newHint": "可以从空白开始，也可以选择模板后修改名称和正文。保存后需另行绑定密钥。",
     "template": "提示词模板",

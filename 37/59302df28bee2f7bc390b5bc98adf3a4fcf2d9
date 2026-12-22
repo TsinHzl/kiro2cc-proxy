@@ -1,0 +1,37 @@
+src/codex/handlers.rs
+  e02665c2fb205445 382-384
+web-ui/admin-ui/src/components/playground/message-list.tsx
+  e02665c2fb205445 165,177-179
+src/codex/anthropic.rs
+  e02665c2fb205445 546,562,577-581,649,652-667,936-969
+web-ui/admin-ui/src/i18n/locales/zh.json
+  e02665c2fb205445 864
+web-ui/admin-ui/src/components/playground/types.ts
+  e02665c2fb205445 13-14
+web-ui/admin-ui/src/i18n/locales/en.json
+  e02665c2fb205445 865
+web-ui/admin-ui/scripts/playground-stream.test.mjs
+  e02665c2fb205445 74-104
+web-ui/admin-ui/src/components/playground/stream.ts
+  e02665c2fb205445 51,53,65-69,158-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "3759302df28bee2f7bc390b5bc98adf3a4fcf2d9",
+  "prompts": {
+    "e02665c2fb205445": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "30a09d57-44b3-4557-8dd3-1e4959477df7",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 113,
+      "total_deletions": 8,
+      "accepted_lines": 113,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -784,6 +784,12 @@ fn parse_usage_filter(
         }
         Some(v) => Some(crate::model::usage::canonical_model_name(v)),
     };
+    match (source, codex.as_ref(), credential_id) {
+        (Some(UsageSource::Kiro), Some(_), _) | (Some(UsageSource::Codex), _, Some(_)) => {
+            return Err("source 与账号筛选冲突");
+        }
+        _ => {}
+    }
     Ok(UsageFilter {
         api_key_id,
         credential_id,

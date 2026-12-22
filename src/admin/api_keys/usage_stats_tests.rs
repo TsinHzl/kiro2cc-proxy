@@ -370,4 +370,12 @@ fn usage_filter_source_accepts_kiro_codex_and_blank() {
             "{query}"
         );
     }
+    // 来源与账号筛选冲突时返回错误，避免静默返回空数据
+    let err = super::parse_usage_filter(&state, &parse_test_query("source=codex&credential_id=7"))
+        .expect_err("source=codex + Kiro 账号应被拒绝");
+    assert_eq!(err, "source 与账号筛选冲突");
+    // 来源与账号属于同一侧时不冲突
+    assert!(
+        super::parse_usage_filter(&state, &parse_test_query("source=kiro&credential_id=7")).is_ok()
+    );
 }

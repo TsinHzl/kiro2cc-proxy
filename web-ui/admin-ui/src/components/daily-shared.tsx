@@ -186,6 +186,20 @@ export function UsageFilterSelects({
         ? t('dailyStats.sourceCodex')
         : t('dailyStats.filterAllSources')
 
+  // 来源与账号属于同一维度：切换来源时清掉不匹配的账号，切换账号时清掉不匹配的来源
+  const handleAccountChange = (id: number | null) => {
+    onCredentialChange(id)
+    if (id == null) return
+    const nextSource: UsageSource = id < 0 ? 'codex' : 'kiro'
+    if (source !== null && source !== nextSource) onSourceChange(null)
+  }
+  const handleSourceChange = (next: UsageSource | null) => {
+    onSourceChange(next)
+    if (next === null || credentialId === null) return
+    const accountSource: UsageSource = credentialId < 0 ? 'codex' : 'kiro'
+    if (accountSource !== next) onCredentialChange(null)
+  }
+
   return (
     <>
       <FilterDropdown
@@ -204,7 +218,7 @@ export function UsageFilterSelects({
         value={credentialId}
         selectedLabel={selectedAccountLabel}
         options={[...accountOptions, ...codexOptions]}
-        onChange={onCredentialChange}
+        onChange={handleAccountChange}
       />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -230,7 +244,7 @@ export function UsageFilterSelects({
         >
           <DropdownMenuRadioGroup
             value={source ?? 'all'}
-            onValueChange={(v) => onSourceChange(v === 'all' ? null : (v as UsageSource))}
+            onValueChange={(v) => handleSourceChange(v === 'all' ? null : (v as UsageSource))}
           >
             <DropdownMenuRadioItem value="all">
               <span className="truncate">{t('dailyStats.filterAllSources')}</span>

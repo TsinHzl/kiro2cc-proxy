@@ -197,7 +197,13 @@ export function DailySummaryPage({
       <PageHead
         crumb={[t('dashboard.navMain'), t('dailyStats.summaryPageTitle')]}
         title={t('dailyStats.summaryPageTitle')}
-        note={t('dailyStats.summaryHeadNote')}
+        note={
+          source === null
+            ? t('dailyStats.summaryHeadNote')
+            : `${t('dailyStats.summaryHeadNote')} · ${t('dailyStats.filterSourceLabel')}: ${
+                source === 'kiro' ? t('dailyStats.sourceKiro') : t('dailyStats.sourceCodex')
+              }`
+        }
         onBack={onBack}
         actions={
           <>

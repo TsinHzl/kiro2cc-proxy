@@ -980,9 +980,9 @@
     "sessionExpired": "Admin session expired, please log in again"
   },
   "prompts": {
-    "title": "System prompts",
-    "desc": "Choose a system prompt for Claude Code and Codex per API key.",
-    "manage": "Manage prompts",
+    "title": "Custom system prompts",
+    "desc": "Choose a custom system prompt for Claude Code and Codex per API key.",
+    "manage": "Manage custom system prompts",
     "new": "New preset",
     "newHint": "Start blank or choose a template, then edit the name and prompt. Assign API keys separately after saving.",
     "template": "Prompt template",
@@ -1091,7 +1091,6 @@
     "capDebug": "Debug",
     "capSecurity": "Auth & Security",
     "capUi": "Interface",
-    "capOther": "Other",
     "capAbout": "About",
     "adminPassword": "Admin Password",
     "adminPasswordPlaceholder": "Enter a new Admin Password",

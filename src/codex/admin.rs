@@ -564,12 +564,11 @@ mod tests {
     #[test]
     fn account_view_exposes_today_percent_7d_from_daily_history() {
         let now = Utc::now();
-        let today = Local::now().format("%Y-%m-%d").to_string();
-        let yesterday = (now.with_timezone(&Local) - chrono::Duration::days(1))
-            .format("%Y-%m-%d")
-            .to_string();
+        let date = now.with_timezone(&Local).date_naive();
+        let today = date.to_string();
+        let yesterday = date.pred_opt().expect("Local 日期存在前一日").to_string();
         let mut usage = CodexUsage::default();
-        usage.record_daily_percent_7d(20.0, now - chrono::Duration::days(1));
+        usage.daily_percent_7d.insert(yesterday.clone(), 20.0);
         usage.record_daily_percent_7d(26.0, now);
         assert!(usage.daily_percent_7d.contains_key(&yesterday));
         assert!(usage.daily_percent_7d.contains_key(&today));

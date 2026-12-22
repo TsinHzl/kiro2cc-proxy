@@ -24,7 +24,7 @@ import { useCredentials, useApiKeys, useDeleteCredential, useResetFailure, useRp
 import { useTheme } from '@/hooks/use-theme'
 import { useReturnRefresh } from '@/hooks/use-return-refresh'
 import { useNowTick } from '@/hooks/use-now-tick'
-import type { CustomRange } from '@/components/daily-shared'
+import { cstDateString, type CustomRange } from '@/components/daily-shared'
 import { DailyStatsPage, type RangeKey } from '@/components/daily-stats-page'
 import { DailySummaryPage, type SummaryRangeKey } from '@/components/daily-summary-page'
 import { ModelListPage } from '@/components/model-list-page'
@@ -56,7 +56,7 @@ import { DashboardDialogs } from '@/components/dashboard/dialogs'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { DashboardHeadMetrics } from '@/components/dashboard/head-metrics'
 import { useBalanceFetcher } from '@/components/dashboard/use-balance-fetcher'
-import { ACCOUNT_SORT_STORAGE_KEY, ACCOUNT_SORT_STORAGE_KEY_DIR, CREDITS_DELTA_MIN_BASE, formatLocalDate, SIDEBAR_MOTION_BASE, readStoredSidebarCollapsed, writeStoredSidebarCollapsed } from '@/components/dashboard/panel-constants'
+import { ACCOUNT_SORT_STORAGE_KEY, ACCOUNT_SORT_STORAGE_KEY_DIR, CREDITS_DELTA_MIN_BASE, SIDEBAR_MOTION_BASE, readStoredSidebarCollapsed, writeStoredSidebarCollapsed } from '@/components/dashboard/panel-constants'
 
 interface DashboardProps {
   onLogout: () => void
@@ -206,11 +206,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
   }
   useReturnRefresh(dailyView === 'list', resetDailyStatsView)
 
-  const now = new Date()
-  const todayLocal = formatLocalDate(now)
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
-  const yesterdayLocal = formatLocalDate(yesterday)
+  const now = Date.now()
+  const todayLocal = cstDateString(0, now)
+  const yesterdayLocal = cstDateString(1, now)
   const todayStats = dailyUsageData?.find((d) => d.date === todayLocal) ?? null
   const yesterdayStats = dailyUsageData?.find((d) => d.date === yesterdayLocal) ?? null
 

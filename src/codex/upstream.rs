@@ -257,14 +257,13 @@ fn apply_window(usage: &mut CodexUsage, obs: WindowObservation, now: DateTime<Ut
     let Some(reset_at) = reset_at else {
         return false;
     };
-    let (percent, reset) = match window {
-        Window::FiveHour => (&mut usage.percent_5h, &mut usage.reset_5h_at),
-        Window::Weekly => (&mut usage.percent_7d, &mut usage.reset_7d_at),
-    };
-    *percent = Some(obs.used_percent);
-    *reset = Some(reset_at);
     if window == Window::Weekly {
-        usage.record_daily_percent_7d(obs.used_percent, now);
+        usage.note_weekly_snapshot(obs.used_percent, now);
+        usage.percent_7d = Some(obs.used_percent);
+        usage.reset_7d_at = Some(reset_at);
+    } else {
+        usage.percent_5h = Some(obs.used_percent);
+        usage.reset_5h_at = Some(reset_at);
     }
     usage.updated_at = Some(now);
     true

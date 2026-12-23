@@ -1,0 +1,74 @@
+web-ui/admin-ui/src/components/daily-detail-page.tsx
+  26ccc0fb3d997b4f 63-67,123
+src/model/usage/export.rs
+  26ccc0fb3d997b4f 288,310-311,313,506-533
+src/admin/api_keys/credential_usage_tests.rs
+  26ccc0fb3d997b4f 1-64,66-81,83-97,99-123
+src/model/usage/pagination.rs
+  26ccc0fb3d997b4f 204,215,229
+src/model/usage/mod.rs
+  26ccc0fb3d997b4f 494-495,510-524,537,577,581-586
+src/admin/api_keys.rs
+  26ccc0fb3d997b4f 301,1015
+web-ui/admin-ui/src/components/credential-detail-page.tsx
+  26ccc0fb3d997b4f 54-58,115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d1903cc1739decf133054fbdc9c361bcf7a8c265",
+  "prompts": {
+    "1a8b798c743e283b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8b9081b5-433c-4b68-8678-142a4df0beb3",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 163,
+      "total_deletions": 0,
+      "accepted_lines": 163,
+      "overriden_lines": 0
+    },
+    "26ccc0fb3d997b4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1a65ef79-0224-4627-9f0a-83cbbf7fdc10",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 207,
+      "total_deletions": 116,
+      "accepted_lines": 195,
+      "overriden_lines": 3
+    },
+    "2d43a16300685653": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0363ae56-b925-452d-9168-28ed01f951a7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 164,
+      "total_deletions": 1,
+      "accepted_lines": 163,
+      "overriden_lines": 0
+    },
+    "ca1e06a070c1eeae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "307d18be-5833-4f08-ac7e-ae0c2a334df9",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 601,
+      "total_deletions": 0,
+      "accepted_lines": 601,
+      "overriden_lines": 0
+    }
+  }
+}

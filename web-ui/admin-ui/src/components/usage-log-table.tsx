@@ -132,6 +132,19 @@ export interface ModelFilter {
   onChange: (model: string | null) => void
 }
 
+/** 表头过滤下拉选项：id 为筛选值，label 为主文案，serial 为右侧编号 */
+export interface FilterOption {
+  id: number
+  label: string
+  serial: string
+}
+
+export interface AccountFilter {
+  value: number | null
+  options: FilterOption[]
+  onChange: (id: number | null) => void
+}
+
 /** 「全部模型」单选哨兵值：不可见控制字符前缀，不会与通过准入校验的模型名冲突 */
 const ALL_MODELS = '\u0001all'
 
@@ -180,17 +193,76 @@ function ModelHeaderDropdown({ value, options, onChange }: ModelFilter) {
   )
 }
 
+/** 「全部账号」单选哨兵值 */
+const ALL_ACCOUNTS = 'all'
+
+function AccountHeaderDropdown({ value, options, onChange }: AccountFilter) {
+  const { t } = useTranslation()
+  const selected = value !== null ? options.find((o) => o.id === value) : undefined
+  const selectedLabel =
+    value === null
+      ? t('dailyStats.filterAllAccounts')
+      : selected?.label ?? (value < 0 ? `Codex #${-value}` : `#${value}`)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`${t('dailyStats.filterAccountLabel')}: ${selectedLabel}`}
+          className="inline-flex max-w-full items-center gap-1 rounded-[4px] text-left uppercase tracking-[.07em] text-ink-3 transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <span>{t('common.colAccount')}</span>
+          {value !== null && (
+            <span
+              className="max-w-[110px] truncate text-[10px] font-semibold normal-case tracking-normal text-brand"
+              title={selectedLabel}
+            >
+              {selectedLabel}
+            </span>
+          )}
+          <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[300px] overflow-y-auto"
+      >
+        <DropdownMenuRadioGroup
+          value={value !== null ? String(value) : ALL_ACCOUNTS}
+          onValueChange={(next) => onChange(next === ALL_ACCOUNTS ? null : Number(next))}
+        >
+          <DropdownMenuRadioItem value={ALL_ACCOUNTS}>
+            <span className="truncate">{t('dailyStats.filterAllAccounts')}</span>
+          </DropdownMenuRadioItem>
+          {options.map((o) => (
+            <DropdownMenuRadioItem key={o.id} value={String(o.id)}>
+              <span className="min-w-0 flex-1 truncate" title={o.label}>
+                {o.label}
+              </span>
+              <span className="ml-2 shrink-0 font-mono text-[10.5px] tabular-nums text-ink-3">
+                {o.serial}
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export function UsageLogTable({
   records,
   geoMap,
   isLoading,
   isError = false,
+  accountFilter,
   modelFilter,
 }: {
   records: UsageRecord[]
   geoMap: Map<string, GeoInfo | null>
   isLoading: boolean
   isError?: boolean
+  accountFilter?: AccountFilter
   modelFilter?: ModelFilter
 }) {
   const { t } = useTranslation()
@@ -202,17 +274,27 @@ export function UsageLogTable({
       <table className="w-full border-separate border-spacing-0">
         <thead>
           <tr>
-            {LOG_COLS.map((col) =>
-              col.labelKey === 'common.colModel' && modelFilter ? (
-                <th key={col.labelKey} className={TH_BASE}>
-                  <ModelHeaderDropdown {...modelFilter} />
-                </th>
-              ) : (
+            {LOG_COLS.map((col) => {
+              if (col.labelKey === 'common.colAccount' && accountFilter) {
+                return (
+                  <th key={col.labelKey} className={TH_BASE}>
+                    <AccountHeaderDropdown {...accountFilter} />
+                  </th>
+                )
+              }
+              if (col.labelKey === 'common.colModel' && modelFilter) {
+                return (
+                  <th key={col.labelKey} className={TH_BASE}>
+                    <ModelHeaderDropdown {...modelFilter} />
+                  </th>
+                )
+              }
+              return (
                 <th key={col.labelKey} className={`${TH_BASE} ${col.num ? 'text-right' : ''}`}>
                   {t(col.labelKey)}
                 </th>
-              ),
-            )}
+              )
+            })}
           </tr>
         </thead>
         <tbody className="[&_tr:last-child>td]:border-b-0">

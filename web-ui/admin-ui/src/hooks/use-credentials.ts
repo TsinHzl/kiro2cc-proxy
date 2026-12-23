@@ -510,30 +510,43 @@ export function useKeyUsageRecords(id: number, page: number, pageSize = 50) {
   })
 }
 
-// 查询单个凭据的分页原始记录
-export function useCredentialUsageRecords(id: number, page: number, pageSize = 50) {
+// 查询单个凭据的分页原始记录（model 为 null 表示不按模型过滤）
+export function useCredentialUsageRecords(
+  id: number,
+  page: number,
+  pageSize = 50,
+  model: string | null = null,
+) {
   return useQuery({
-    queryKey: ['credentialUsageRecords', id, page, pageSize],
-    queryFn: () => getCredentialUsageRecords(id, page, pageSize),
+    queryKey: ['credentialUsageRecords', id, page, pageSize, model],
+    queryFn: () => getCredentialUsageRecords(id, page, pageSize, model),
     enabled: id > 0,
   })
 }
 
 // 查询单账号全部留存记录的用量汇总（60s 自动刷新；enabled=false 时停止请求与轮询）
-export function useCredentialUsageSummary(id: number, enabled = true) {
+export function useCredentialUsageSummary(
+  id: number,
+  enabled = true,
+  model: string | null = null,
+) {
   return useQuery({
-    queryKey: ['credentialUsageSummary', id],
-    queryFn: () => getCredentialUsageSummary(id),
+    queryKey: ['credentialUsageSummary', id, model],
+    queryFn: () => getCredentialUsageSummary(id, model),
     enabled: enabled && id > 0,
     refetchInterval: 60000,
   })
 }
 
 // 查询单账号 CST 今日用量汇总（60s 自动刷新；enabled=false 时停止请求与轮询）
-export function useCredentialTodaySummary(id: number, enabled = true) {
+export function useCredentialTodaySummary(
+  id: number,
+  enabled = true,
+  model: string | null = null,
+) {
   return useQuery({
-    queryKey: ['credentialTodaySummary', id],
-    queryFn: () => getCredentialTodaySummary(id),
+    queryKey: ['credentialTodaySummary', id, model],
+    queryFn: () => getCredentialTodaySummary(id, model),
     enabled: enabled && id > 0,
     refetchInterval: 60000,
   })

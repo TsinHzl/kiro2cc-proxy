@@ -60,7 +60,7 @@ impl UsageFilter {
     }
 
     /// 模型维度过滤：原始名直接等于筛选值时短路，否则按归一化结果比较
-    fn matches_model(&self, model: &str) -> bool {
+    pub(crate) fn matches_model(&self, model: &str) -> bool {
         self.model
             .as_deref()
             .is_none_or(|want| model == want || canonical_model_name(model) == want)
@@ -193,8 +193,18 @@ impl UsageTracker {
     /// 按账号聚合全部留存统计（不限日期）。
     ///
     /// 无记录时返回零值汇总（不报错），与 `get_today_summary_for_credential` 一致。
+    #[cfg(test)]
     pub fn get_summary_for_credential(&self, credential_id: u64) -> CredentialUsageSummary {
-        let t = self.sum_credential(credential_id, |_| true);
+        self.get_summary_for_credential_filtered(credential_id, &UsageFilter::default())
+    }
+
+    /// 按账号聚合全部留存统计，可按模型过滤（`filter.model`）
+    pub fn get_summary_for_credential_filtered(
+        &self,
+        credential_id: u64,
+        filter: &UsageFilter,
+    ) -> CredentialUsageSummary {
+        let t = self.sum_credential(credential_id, |k| filter.matches_model(&k.model));
         CredentialUsageSummary {
             credential_id,
             total_requests: t.requests,
@@ -211,9 +221,21 @@ impl UsageTracker {
     ///
     /// 返回结构包含今日的请求数、输入/输出 token、估算费用、credits 用量及节省值。
     /// 当 credential 在今日没有记录时返回零值汇总（不报错）。
+    #[cfg(test)]
     pub fn get_today_summary_for_credential(&self, credential_id: u64) -> CredentialDaySummary {
+        self.get_today_summary_for_credential_filtered(credential_id, &UsageFilter::default())
+    }
+
+    /// 按 CST 今日聚合指定账号用量，可按模型过滤（`filter.model`）
+    pub fn get_today_summary_for_credential_filtered(
+        &self,
+        credential_id: u64,
+        filter: &UsageFilter,
+    ) -> CredentialDaySummary {
         let today = cst_date_of(&chrono::Utc::now());
-        let t = self.sum_credential(credential_id, |k| k.date == today);
+        let t = self.sum_credential(credential_id, |k| {
+            k.date == today && filter.matches_model(&k.model)
+        });
         CredentialDaySummary {
             date: today,
             credential_id,

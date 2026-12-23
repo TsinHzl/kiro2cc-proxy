@@ -10,12 +10,13 @@ import { Metric, MetricFoot, MetricValue, MetricsBar } from '@/components/metric
 import { ModelAggPanel } from '@/components/model-agg-panel'
 import { PageHead } from '@/components/page-head'
 import { PANEL, PANEL_FOOT, PANEL_TITLE, Pager, TableScroll } from '@/components/table-kit'
-import { UsageLogTable, formatCost } from '@/components/usage-log-table'
+import { UsageLogTable, formatCost, type ModelFilter } from '@/components/usage-log-table'
 import {
   useCredentials,
   useCredentialUsageRecords,
   useCredentialUsageSummary,
   useCredentialTodaySummary,
+  useUsageModels,
 } from '@/hooks/use-credentials'
 import { useIpGeo } from '@/hooks/use-ip-geo'
 import { ACCOUNT_STATE_VISUAL, accountLabel, type AccountStateFor } from '@/lib/account-state'
@@ -42,13 +43,23 @@ export function CredentialDetailPage({ credentialId, stateFor, onBack }: Credent
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
+  const [model, setModel] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
   const { data: credentialsData } = useCredentials()
-  const { data: recordsData, isLoading, refetch } = useCredentialUsageRecords(credentialId, page, PAGE_SIZE)
+  const { data: recordsData, isLoading, refetch } = useCredentialUsageRecords(credentialId, page, PAGE_SIZE, model)
   // 两个汇总查询保留 query 对象以便刷新时一并 refetch
-  const todayQuery = useCredentialTodaySummary(credentialId)
-  const summaryQuery = useCredentialUsageSummary(credentialId)
+  const todayQuery = useCredentialTodaySummary(credentialId, true, model)
+  const summaryQuery = useCredentialUsageSummary(credentialId, true, model)
+  const { data: usageModels, isError: modelsError } = useUsageModels(undefined, undefined, { credentialId })
+  const modelFilter: ModelFilter = {
+    value: model,
+    options: usageModels ?? [],
+    onChange: (next) => {
+      setModel(next)
+      setPage(1)
+    },
+  }
   const todaySummary = todayQuery.data
   const usageSummary = summaryQuery.data
 
@@ -127,7 +138,7 @@ export function CredentialDetailPage({ credentialId, stateFor, onBack }: Credent
                 {t(visual.labelKey)}
               </span>
             )}
-            <DownloadCsvButton onDownload={() => downloadCredentialUsageRecordsCsv(credentialId)} />
+            <DownloadCsvButton onDownload={() => downloadCredentialUsageRecordsCsv(credentialId, model)} />
             <Button variant="outline" onClick={handleRefresh} disabled={isLoading || refreshing}>
               <RotateCw className={isLoading || refreshing ? 'animate-spin' : ''} aria-hidden="true" />
               {t('common.refresh')}
@@ -188,15 +199,26 @@ export function CredentialDetailPage({ credentialId, stateFor, onBack }: Credent
         </Metric>
       </MetricsBar>
 
+      {modelsError && (
+        <p role="alert" className="pb-2 text-[11.5px] text-danger">
+          {t('dailyStats.modelOptionsFailed')}
+        </p>
+      )}
+
       {/* 逐模型用量（可折叠面板，聚合与表格结构在 ModelAggPanel 内） */}
-      <ModelAggPanel filter={{ credentialId }} />
+      <ModelAggPanel filter={{ credentialId, model }} />
 
       {/* 请求日志（.panel + .tscroll + .panel-foot） */}
       <div className="mt-[15px] flex min-h-0 flex-1 flex-col">
         <h3 className={PANEL_TITLE}>{t('common.requestLog')}</h3>
         <section className={`${PANEL} flex min-h-0 flex-1 flex-col`}>
           <TableScroll className="relative min-h-0 flex-1 overflow-y-auto">
-            <UsageLogTable records={records} geoMap={geoMap} isLoading={isLoading} />
+            <UsageLogTable
+              records={records}
+              geoMap={geoMap}
+              isLoading={isLoading}
+              modelFilter={modelFilter}
+            />
           </TableScroll>
 
           {/* 面板脚（设计稿 .panel-foot）：右区计数 + 页码 + 每页条数；服务端分页 */}

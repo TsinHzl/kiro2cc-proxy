@@ -12,13 +12,14 @@ import {
   UsageFilterSelects,
   UsageMetricsBar,
   cstDateString,
+  useAccountFilterOptions,
   type CustomRange,
 } from '@/components/daily-shared'
 import { ModelAggPanel } from '@/components/model-agg-panel'
 import { PageHead } from '@/components/page-head'
 import { PANEL, PANEL_FOOT, PANEL_TITLE, Pager, TableScroll } from '@/components/table-kit'
 import { Segmented, Toolbar } from '@/components/toolbar'
-import { UsageLogTable, type ModelFilter } from '@/components/usage-log-table'
+import { UsageLogTable, type AccountFilter, type ModelFilter } from '@/components/usage-log-table'
 import { useDailyUsage, useDailyUsageRecords, useUsageModels, useUsageRecordsByRange } from '@/hooks/use-credentials'
 import { useIpGeo } from '@/hooks/use-ip-geo'
 import { downloadUsageRecordsCsv } from '@/api/credentials'
@@ -92,6 +93,19 @@ export function DailyStatsPage({
       : (fixedRangeObj ?? { from: todayCst, to: todayCst })
   const { data: usageModels, isError: modelsError } =
     useUsageModels(displayRange.from, displayRange.to, filter)
+  const accountOptions = useAccountFilterOptions()
+  // 账号与来源属于同一维度：切换账号时清掉不匹配的来源
+  const handleAccountChange = (id: number | null) => {
+    onCredentialChange(id)
+    if (id == null) return
+    const nextSource: UsageSource = id < 0 ? 'codex' : 'kiro'
+    if (source !== null && source !== nextSource) onSourceChange(null)
+  }
+  const accountFilter: AccountFilter = {
+    value: credentialId,
+    options: accountOptions,
+    onChange: handleAccountChange,
+  }
   const modelFilter: ModelFilter = {
     value: model,
     options: usageModels ?? [],
@@ -212,6 +226,7 @@ export function DailyStatsPage({
           dailyLoading={isLoading}
           dailyError={isError}
           filter={filter}
+          accountFilter={accountFilter}
           modelFilter={modelFilter}
         />
       ) : range === 'custom' && customRange ? (
@@ -221,6 +236,7 @@ export function DailyStatsPage({
           dailyLoading={isLoading}
           dailyError={isError}
           filter={filter}
+          accountFilter={accountFilter}
           modelFilter={modelFilter}
         />
       ) : fixedRangeObj ? (
@@ -230,6 +246,7 @@ export function DailyStatsPage({
           dailyLoading={isLoading}
           dailyError={isError}
           filter={filter}
+          accountFilter={accountFilter}
           modelFilter={modelFilter}
         />
       ) : (
@@ -238,6 +255,7 @@ export function DailyStatsPage({
           dailyLoading={isLoading}
           dailyError={isError}
           filter={filter}
+          accountFilter={accountFilter}
           modelFilter={modelFilter}
         />
       )}
@@ -263,6 +281,7 @@ interface DailyTotalsProps {
   dailyLoading: boolean
   dailyError: boolean
   filter: UsageLogFilter
+  accountFilter: AccountFilter
   modelFilter: ModelFilter
 }
 
@@ -279,7 +298,7 @@ const TODAY_PAGE_SIZE = 100
  * - 与 DailyDetailPage 的差异：无独立 PageHead/面包屑（tab 内嵌在本页），
  *   复用其明细表体 UsageLogTable
  */
-function TodayRecordsView({ daily, dailyLoading, dailyError, filter, modelFilter }: DailyTotalsProps) {
+function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilter, modelFilter }: DailyTotalsProps) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const todayCst = cstDateString(0)
@@ -331,6 +350,7 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter, modelFilter
               geoMap={geoMap}
               isLoading={isLoading}
               isError={isError}
+              accountFilter={accountFilter}
               modelFilter={modelFilter}
             />
           </TableScroll>
@@ -365,6 +385,7 @@ function CustomRangeRecordsView({
   dailyLoading,
   dailyError,
   filter,
+  accountFilter,
   modelFilter,
 }: { range: CustomRange } & DailyTotalsProps) {
   const { t } = useTranslation()
@@ -429,6 +450,7 @@ function CustomRangeRecordsView({
               geoMap={geoMap}
               isLoading={isLoading}
               isError={isError}
+              accountFilter={accountFilter}
               modelFilter={modelFilter}
             />
           </TableScroll>

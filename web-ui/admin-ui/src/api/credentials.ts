@@ -437,11 +437,14 @@ export async function getKeyUsageRecords(
 export async function getCredentialUsageRecords(
   id: number,
   page: number,
-  pageSize: number
+  pageSize: number,
+  model?: string | null,
 ): Promise<UsageRecordsResponse> {
+  const params: Record<string, string | number> = { page, page_size: pageSize }
+  if (model) params.model = model
   const { data } = await api.get<UsageRecordsResponse>(
     `/credentials/${id}/usage/records`,
-    { params: { page, page_size: pageSize } }
+    { params }
   )
   return data
 }
@@ -462,9 +465,10 @@ export function downloadUsageRecordsCsv(
   return downloadFile('/api/admin/usage/records/download', params, `usage-logs-${from}_${to}.csv`)
 }
 
-// 下载单个账号全部留存的请求记录
-export function downloadCredentialUsageRecordsCsv(id: number): Promise<void> {
-  return downloadFile(`/api/admin/credentials/${id}/usage/records/download`, undefined, `usage-logs-credential-${id}.csv`)
+// 下载单个账号全部留存的请求记录（可选按模型过滤）
+export function downloadCredentialUsageRecordsCsv(id: number, model?: string | null): Promise<void> {
+  const params = model ? { model } : undefined
+  return downloadFile(`/api/admin/credentials/${id}/usage/records/download`, params, `usage-logs-credential-${id}.csv`)
 }
 
 // 下载单个 API Key 全部留存的请求记录
@@ -481,22 +485,26 @@ export function exportCredentials(ids?: number[]): Promise<void> {
   )
 }
 
-// 获取单账号全部留存记录的用量汇总（不限日期）
+// 获取单账号全部留存记录的用量汇总（不限日期，可选按模型过滤）
 export async function getCredentialUsageSummary(
-  id: number
+  id: number,
+  model?: string | null,
 ): Promise<CredentialUsageSummary> {
   const { data } = await api.get<CredentialUsageSummary>(
-    `/credentials/${id}/usage/summary`
+    `/credentials/${id}/usage/summary`,
+    { params: model ? { model } : undefined }
   )
   return data
 }
 
-// 获取单账号 CST 今日的用量汇总
+// 获取单账号 CST 今日的用量汇总（可选按模型过滤）
 export async function getCredentialTodaySummary(
-  id: number
+  id: number,
+  model?: string | null,
 ): Promise<CredentialDaySummary> {
   const { data } = await api.get<CredentialDaySummary>(
-    `/credentials/${id}/usage/today`
+    `/credentials/${id}/usage/today`,
+    { params: model ? { model } : undefined }
   )
   return data
 }

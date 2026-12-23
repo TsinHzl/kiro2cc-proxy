@@ -270,8 +270,8 @@ pub async fn get_key_usage_records(
     }
 }
 
-/// GET /api/admin/credentials/:id/usage/records?page=1&page_size=50
-/// 分页获取单个账号的原始请求记录
+/// GET /api/admin/credentials/:id/usage/records?page=1&page_size=50&model=claude-opus-4.6
+/// 分页获取单个账号的原始请求记录（可选按模型过滤）
 pub async fn get_credential_usage_records(
     State(state): State<AdminState>,
     Path(id): Path<u64>,
@@ -280,6 +280,10 @@ pub async fn get_credential_usage_records(
     let Some(tracker) = &state.usage_tracker else {
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+    };
+    let filter = match parse_usage_filter(&state, &params) {
+        Ok(f) => f,
+        Err(message) => return bad_request(message),
     };
     let page = params
         .get("page")
@@ -294,7 +298,7 @@ pub async fn get_credential_usage_records(
     let service = std::sync::Arc::clone(&state.service);
     match tokio::task::spawn_blocking(move || {
         let labels = service.credential_labels();
-        tracker.get_records_paged_by_credential(id, page, page_size, &labels)
+        tracker.get_records_paged_by_credential_filtered(id, page, page_size, &labels, filter)
     })
     .await
     {
@@ -453,30 +457,40 @@ fn fill_record_metadata(
     }
 }
 
-/// GET /api/admin/credentials/:id/usage/summary
-/// 获取单个账号全部留存记录的用量汇总（不限日期）
+/// GET /api/admin/credentials/:id/usage/summary?model=claude-opus-4.6
+/// 获取单个账号全部留存记录的用量汇总（不限日期，可选按模型过滤）
 pub async fn get_credential_usage_summary(
     State(state): State<AdminState>,
     Path(id): Path<u64>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     let Some(tracker) = &state.usage_tracker else {
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
-    Json(tracker.get_summary_for_credential(id)).into_response()
+    let filter = match parse_usage_filter(&state, &params) {
+        Ok(f) => f,
+        Err(message) => return bad_request(message),
+    };
+    Json(tracker.get_summary_for_credential_filtered(id, &filter)).into_response()
 }
 
-/// GET /api/admin/credentials/:id/usage/today
-/// 获取单个账号在 CST 今日的用量汇总
+/// GET /api/admin/credentials/:id/usage/today?model=claude-opus-4.6
+/// 获取单个账号在 CST 今日的用量汇总（可选按模型过滤）
 pub async fn get_credential_today_summary(
     State(state): State<AdminState>,
     Path(id): Path<u64>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     let Some(tracker) = &state.usage_tracker else {
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
-    Json(tracker.get_today_summary_for_credential(id)).into_response()
+    let filter = match parse_usage_filter(&state, &params) {
+        Ok(f) => f,
+        Err(message) => return bad_request(message),
+    };
+    Json(tracker.get_today_summary_for_credential_filtered(id, &filter)).into_response()
 }
 
 /// GET /api/admin/credentials/:id/usage/7days
@@ -880,22 +894,31 @@ pub async fn download_usage_records(
     }
 }
 
-/// GET /api/admin/credentials/:id/usage/records/download
-/// 下载单个账号全部留存的请求记录（CSV）
+/// GET /api/admin/credentials/:id/usage/records/download?model=claude-opus-4.6
+/// 下载单个账号全部留存的请求记录（CSV，可选按模型过滤）
 pub async fn download_credential_usage_records(
     State(state): State<AdminState>,
     Path(id): Path<u64>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Response {
     let Some(tracker) = &state.usage_tracker else {
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+    };
+    let filter = match parse_usage_filter(&state, &params) {
+        Ok(f) => f,
+        Err(message) => return bad_request(message),
     };
     let filename = format!("usage-logs-credential-{id}-{}.csv", export_timestamp());
     let tracker = std::sync::Arc::clone(tracker);
     let service = std::sync::Arc::clone(&state.service);
     match tokio::task::spawn_blocking(move || {
         let emails = service.credential_emails();
-        tracker.export_records_csv(ExportScope::Credential(id), ExportAudience::Admin, &emails)
+        tracker.export_records_csv(
+            ExportScope::Credential { id, filter },
+            ExportAudience::Admin,
+            &emails,
+        )
     })
     .await
     {
@@ -1446,7 +1469,12 @@ mod tests {
         inject_usage_record(&tracker, utc_at("2026-10-01T00:00:00Z"), Some(7), None);
         inject_usage_record(&tracker, utc_at("2026-10-02T00:00:00Z"), Some(8), None);
 
-        let response = download_credential_usage_records(State(state.clone()), Path(7)).await;
+        let response = download_credential_usage_records(
+            State(state.clone()),
+            Path(7),
+            axum::extract::Query(Default::default()),
+        )
+        .await;
         let disposition = response.headers()["content-disposition"]
             .to_str()
             .unwrap()
@@ -1707,5 +1735,107 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    /// 账号维度接口按 model 过滤（记录 / 汇总 / 今日 / CSV 导出）
+    #[tokio::test]
+    async fn test_credential_usage_endpoints_filter_by_model() {
+        let (state, tracker, _guard) = admin_state_with_usage_tracker();
+        let insert = |model: &str, at: &str, cost: f64| {
+            let rec = crate::model::usage::UsageRecord {
+                api_key_id: 1,
+                credential_id: Some(7),
+                codex_account_label: None,
+                codex: None,
+                model: model.to_string(),
+                input_tokens: 100,
+                output_tokens: 20,
+                estimated_cost: cost,
+                credits_used: Some(cost * 2.0),
+                cache_read_input_tokens: None,
+                cache_creation_input_tokens: None,
+                cache_creation_5m_input_tokens: 0,
+                cache_creation_1h_input_tokens: 0,
+                created_at: utc_at(at),
+                client_ip: None,
+                effort: None,
+                first_token_ms: None,
+                duration_ms: None,
+                thinking_token_count: None,
+                is_stream: Some(true),
+                user_agent: None,
+                outcome: None,
+                error_message: None,
+                protocol: None,
+            };
+            tracker.daily.write().add(&rec);
+            tracker.records.write().push(rec);
+        };
+        // 今日（CST）与今日之前的记录，跨模型各一条
+        let cst = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        let today = chrono::Utc::now().with_timezone(&cst).date_naive();
+        let today_iso = format!("{today}T02:00:00+08:00");
+        let yesterday_iso = format!("{}T02:00:00+08:00", today - chrono::Duration::days(1));
+        insert("claude-opus-4.6", &today_iso, 1.0);
+        insert("claude-sonnet-4.5", &today_iso, 2.0);
+        insert("claude-sonnet-4.5", &yesterday_iso, 4.0);
+
+        let params = parse_test_query("model=claude-opus-4-6&page=1&page_size=50");
+        let response = get_credential_usage_records(
+            State(state.clone()),
+            Path(7),
+            axum::extract::Query(params),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["total"], 1);
+        assert_eq!(json["records"][0]["model"], "claude-opus-4.6");
+
+        let params = parse_test_query("model=claude-sonnet-4-5");
+        let response = get_credential_usage_summary(
+            State(state.clone()),
+            Path(7),
+            axum::extract::Query(params),
+        )
+        .await
+        .into_response();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["totalRequests"], 2);
+        assert!((json["totalCost"].as_f64().unwrap() - 6.0).abs() < 1e-9);
+
+        let params = parse_test_query("model=claude-sonnet-4-5");
+        let response = get_credential_today_summary(
+            State(state.clone()),
+            Path(7),
+            axum::extract::Query(params),
+        )
+        .await
+        .into_response();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["totalRequests"], 1);
+        assert!((json["totalCost"].as_f64().unwrap() - 2.0).abs() < 1e-9);
+
+        let params = parse_test_query("model=claude-opus-4-6");
+        let response =
+            download_credential_usage_records(State(state), Path(7), axum::extract::Query(params))
+                .await;
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let csv = String::from_utf8(body.to_vec()).unwrap();
+        assert_eq!(csv.trim_end().split("\r\n").count(), 2, "表头 + 1 条");
+        assert!(csv.contains("claude-opus-4.6"));
+        assert!(!csv.contains("claude-sonnet-4.5"));
     }
 }

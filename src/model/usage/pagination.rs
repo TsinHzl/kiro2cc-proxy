@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use std::collections::HashMap;
 
-use super::{UsageRecord, UsageTracker, get_k_ref};
+use super::{UsageFilter, UsageRecord, UsageTracker, get_k_ref};
 
 impl UsageTracker {
     /// 分页查询指定 API Key 的原始请求记录（按 created_at 降序）
@@ -188,12 +188,31 @@ pub struct UsageRecordItem {
 
 impl UsageTracker {
     /// 分页查询指定账号的原始请求记录（按 created_at 降序）
+    #[cfg(test)]
     pub fn get_records_paged_by_credential(
         &self,
         credential_id: u64,
         page: usize,
         page_size: usize,
         credential_labels: &HashMap<u64, String>,
+    ) -> UsageRecordsPage {
+        self.get_records_paged_by_credential_filtered(
+            credential_id,
+            page,
+            page_size,
+            credential_labels,
+            UsageFilter::default(),
+        )
+    }
+
+    /// 分页查询指定账号且满足 `filter.model` 的原始请求记录（按 created_at 降序）
+    pub fn get_records_paged_by_credential_filtered(
+        &self,
+        credential_id: u64,
+        page: usize,
+        page_size: usize,
+        credential_labels: &HashMap<u64, String>,
+        filter: UsageFilter,
     ) -> UsageRecordsPage {
         if page_size == 0 {
             return UsageRecordsPage {
@@ -207,7 +226,7 @@ impl UsageTracker {
 
         let (total, page, page_records): (usize, usize, Vec<UsageRecord>) = {
             let store = self.records.read();
-            store.paginate_by_credential(credential_id, page, page_size)
+            store.paginate_by_credential_filtered(credential_id, page, page_size, &filter)
         };
 
         if total == 0 {

@@ -14,8 +14,8 @@ use super::{UsageRecord, UsageTracker, get_k_ref};
 pub enum ExportScope<'a> {
     /// 单个 API Key 的全部明细
     ApiKey(u32),
-    /// 单个账号的全部明细
-    Credential(u64),
+    /// 单个账号的全部明细（可选按模型过滤）
+    Credential { id: u64, filter: super::UsageFilter },
     /// CST（UTC+8）日期闭区间 `[from, to]`（`YYYY-MM-DD`，两端含），可选按 API Key / 账号 / 模型过滤
     DateRange {
         from: &'a str,
@@ -284,7 +284,9 @@ impl UsageTracker {
         let matches_scope = |r: &UsageRecord| -> bool {
             match &scope {
                 ExportScope::ApiKey(id) => r.api_key_id == *id,
-                ExportScope::Credential(id) => r.credential_id == Some(*id),
+                ExportScope::Credential { id, filter } => {
+                    r.credential_id == Some(*id) && filter.matches_record(r)
+                }
                 ExportScope::DateRange { from, to, filter } => {
                     if !filter.matches_record(r) {
                         return false;
@@ -305,8 +307,10 @@ impl UsageTracker {
             if records.is_monotonic() {
                 let list = match &scope {
                     ExportScope::ApiKey(id) => records.collect_by_key_newest_first(*id),
-                    ExportScope::Credential(id) => records.collect_by_credential_newest_first(*id),
-                    ExportScope::DateRange { .. } => {
+                    ExportScope::Credential { id, filter } if filter.model.is_none() => {
+                        records.collect_by_credential_newest_first(*id)
+                    }
+                    ExportScope::DateRange { .. } | ExportScope::Credential { .. } => {
                         let start_bound = utc_range.map(|(s, _)| s);
                         let mut out = Vec::new();
                         for (_, r) in records.iter_newest_first() {
@@ -485,8 +489,14 @@ mod tests {
         ])
         .await;
         let emails = HashMap::from([(7u64, "a@example.com".to_string())]);
-        let csv =
-            tracker.export_records_csv(ExportScope::Credential(7), ExportAudience::Admin, &emails);
+        let csv = tracker.export_records_csv(
+            ExportScope::Credential {
+                id: 7,
+                filter: crate::model::usage::UsageFilter::default(),
+            },
+            ExportAudience::Admin,
+            &emails,
+        );
         let rows = lines(&csv);
         assert_eq!(rows.len(), 2);
         assert!(rows[1].contains(",7,a@example.com,"));

@@ -2605,7 +2605,10 @@ async fn equal_timestamp_order_survives_out_of_order_insert_in_other_key() {
     let assert_csv = || {
         for scope in [
             ExportScope::ApiKey(1),
-            ExportScope::Credential(10),
+            ExportScope::Credential {
+                id: 10,
+                filter: Default::default(),
+            },
             ExportScope::DateRange {
                 from: "2026-10-01",
                 to: "2026-10-01",

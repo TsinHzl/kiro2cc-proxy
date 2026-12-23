@@ -6,12 +6,20 @@ import { toast } from '@/lib/toast'
 import { RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DownloadCsvButton } from '@/components/download-csv-button'
-import { UsageFilterSelects, UsageMetricsBar } from '@/components/daily-shared'
+import {
+  UsageFilterSelects,
+  UsageMetricsBar,
+  useAccountFilterOptions,
+} from '@/components/daily-shared'
 import { ModelAggPanel } from '@/components/model-agg-panel'
 import { PageHead } from '@/components/page-head'
 import { PANEL, PANEL_FOOT, PANEL_TITLE, Pager, TableScroll } from '@/components/table-kit'
-import { UsageLogTable } from '@/components/usage-log-table'
-import { useDailyUsage, useDailyUsageRecords } from '@/hooks/use-credentials'
+import {
+  UsageLogTable,
+  type AccountFilter,
+  type ModelFilter,
+} from '@/components/usage-log-table'
+import { useDailyUsage, useDailyUsageRecords, useUsageModels } from '@/hooks/use-credentials'
 import { useIpGeo } from '@/hooks/use-ip-geo'
 import { downloadUsageRecordsCsv } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
@@ -42,7 +50,9 @@ export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) 
   const [apiKeyId, setApiKeyId] = useState<number | null>(null)
   const [credentialId, setCredentialId] = useState<number | null>(null)
   const [sourceFilter, setSourceFilter] = useState<UsageSource | null>(source)
-  const filter: UsageLogFilter = { apiKeyId, credentialId, source: sourceFilter }
+  const [model, setModel] = useState<string | null>(null)
+  const accountOptions = useAccountFilterOptions()
+  const filter: UsageLogFilter = { apiKeyId, credentialId, source: sourceFilter, model }
   const { data: recordsData, isLoading, refetch } = useDailyUsageRecords(
     date,
     page,
@@ -50,6 +60,7 @@ export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) 
     filter,
   )
   const dailyUsage = useDailyUsage(filter)
+  const { data: usageModels, isError: modelsError } = useUsageModels(date, date, filter)
   const queryClient = useQueryClient()
   const [refreshing, setRefreshing] = useState(false)
 
@@ -61,11 +72,31 @@ export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) 
   const handleCredentialChange = (id: number | null) => {
     setCredentialId(id)
     setPage(1)
+    // 账号与来源属于同一维度：切换账号时清掉不匹配的来源
+    if (id == null) return
+    const nextSource: UsageSource = id < 0 ? 'codex' : 'kiro'
+    if (sourceFilter !== null && sourceFilter !== nextSource) setSourceFilter(null)
   }
 
   const handleSourceChange = (next: UsageSource | null) => {
     setSourceFilter(next)
     setPage(1)
+  }
+
+  const handleModelChange = (next: string | null) => {
+    setModel(next)
+    setPage(1)
+  }
+
+  const accountFilter: AccountFilter = {
+    value: credentialId,
+    options: accountOptions,
+    onChange: handleCredentialChange,
+  }
+  const modelFilter: ModelFilter = {
+    value: model,
+    options: usageModels ?? [],
+    onChange: handleModelChange,
   }
 
   const records = recordsData?.records ?? []
@@ -116,7 +147,9 @@ export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) 
               source={sourceFilter}
               onSourceChange={handleSourceChange}
             />
-            <DownloadCsvButton onDownload={() => downloadUsageRecordsCsv(date, date, filter)} />
+            <DownloadCsvButton
+              onDownload={() => downloadUsageRecordsCsv(date, date, filter)}
+            />
             <Button variant="outline" onClick={handleRefresh} disabled={isLoading || refreshing}>
               <RotateCw className={isLoading || refreshing ? 'animate-spin' : ''} aria-hidden="true" />
               {t('common.refresh')}
@@ -124,6 +157,12 @@ export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) 
           </>
         }
       />
+
+      {modelsError && (
+        <p role="alert" className="pb-2 text-[11.5px] text-danger">
+          {t('dailyStats.modelOptionsFailed')}
+        </p>
+      )}
 
       <UsageMetricsBar
         daily={dailyUsage.data}
@@ -144,7 +183,13 @@ export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) 
         <h3 className={PANEL_TITLE}>{t('common.requestLog')}</h3>
         <section className={`${PANEL} flex min-h-0 flex-1 flex-col`}>
           <TableScroll className="relative min-h-0 flex-1 overflow-y-auto">
-            <UsageLogTable records={records} geoMap={geoMap} isLoading={isLoading} />
+            <UsageLogTable
+              records={records}
+              geoMap={geoMap}
+              isLoading={isLoading}
+              accountFilter={accountFilter}
+              modelFilter={modelFilter}
+            />
           </TableScroll>
 
           <div className={PANEL_FOOT}>

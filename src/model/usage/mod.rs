@@ -491,27 +491,34 @@ impl UsageRecordStore {
         }
     }
 
-    /// O(page_size) 按账号 ID 分页查询（单调快路径仅克隆当前页）
-    pub(crate) fn paginate_by_credential(
+    /// O(page_size) 按账号 ID + 模型过滤分页查询（单调快路径仅一次收集匹配引用并克隆当前页）
+    pub(crate) fn paginate_by_credential_filtered(
         &self,
         credential_id: u64,
         page: usize,
         page_size: usize,
+        filter: &UsageFilter,
     ) -> (usize, usize, Vec<UsageRecord>) {
         let Some(indices) = self.cred_indices.get(&credential_id) else {
             return (0, 1, Vec::new());
         };
-        let total = self.cred_live.get(&credential_id).copied().unwrap_or(0);
-        if total == 0 {
+        if indices.is_empty() {
             return (0, 1, Vec::new());
         }
-        let total_pages = total.div_ceil(page_size);
-        let p = page.max(1).min(total_pages);
-        let start = (p - 1) * page_size;
-
         if self.monotonic_time {
-            let recs = self
+            let matched: Vec<&UsageRecord> = self
                 .bucket_newest_first(indices)
+                .filter(|r| filter.matches_model(&r.model))
+                .collect();
+            let total = matched.len();
+            if total == 0 {
+                return (0, 1, Vec::new());
+            }
+            let total_pages = total.div_ceil(page_size);
+            let p = page.max(1).min(total_pages);
+            let start = (p - 1) * page_size;
+            let recs = matched
+                .into_iter()
                 .skip(start)
                 .take(page_size)
                 .cloned()
@@ -520,9 +527,18 @@ impl UsageRecordStore {
         } else {
             let mut pairs: Vec<(usize, DateTime<Utc>)> = indices
                 .iter()
-                .filter_map(|&idx| self.get(idx).map(|r| (idx, r.created_at)))
+                .filter_map(|&idx| self.get(idx).map(|r| (idx, r)))
+                .filter(|(_, r)| filter.matches_model(&r.model))
+                .map(|(idx, r)| (idx, r.created_at))
                 .collect();
+            let total = pairs.len();
+            if total == 0 {
+                return (0, 1, Vec::new());
+            }
             pairs.sort_unstable_by_key(|&(idx, ts)| (std::cmp::Reverse(ts), idx));
+            let total_pages = total.div_ceil(page_size);
+            let p = page.max(1).min(total_pages);
+            let start = (p - 1) * page_size;
             let recs = pairs
                 .into_iter()
                 .skip(start)

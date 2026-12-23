@@ -1,0 +1,49 @@
+src/model/usage/tests.rs
+  26ccc0fb3d997b4f 2608-2611
+src/model/usage/mod.rs
+  26ccc0fb3d997b4f 494-495,500,505,509,511-521,530-532,534-537,539-541
+src/admin/api_keys.rs
+  26ccc0fb3d997b4f 273-274,284-287,301,460-461,465,471-475,478-479,483,489-491,493,897-898,902,908-911,917-921,1472-1477,1739-1840
+web-ui/admin-ui/scripts/usage-model-filter.test.mjs
+  26ccc0fb3d997b4f 21-23,77-94
+src/model/usage/export.rs
+  26ccc0fb3d997b4f 17-18,287-289,310-313,492-499
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  26ccc0fb3d997b4f 513-518,521-522,528-531,534-535,542-545,548-549
+web-ui/admin-ui/src/components/credential-detail-page.tsx
+  26ccc0fb3d997b4f 13,19,46,50,52-62,141,202-207,209,216-221
+src/model/usage/daily.rs
+  26ccc0fb3d997b4f 63,196,198-207,224,226-234,236-238
+web-ui/admin-ui/src/api/credentials.ts
+  26ccc0fb3d997b4f 440-441,443-444,447,468-471,488,490-491,494-495,500,502-503,506-507
+src/model/usage/pagination.rs
+  26ccc0fb3d997b4f 6,191,199-215,229
+web-ui/admin-ui/src/components/daily-shared.tsx
+  26ccc0fb3d997b4f 31,112-114,157,218-244
+web-ui/admin-ui/src/components/daily-stats-page.tsx
+  26ccc0fb3d997b4f 15,22,96-108,229,239,249,258,284,301,353,388,453
+web-ui/admin-ui/src/components/daily-detail-page.tsx
+  26ccc0fb3d997b4f 9-12,17-20,22,53-55,63,75-78,86-99,150-152,161-166,186-192
+web-ui/admin-ui/src/components/usage-log-table.tsx
+  26ccc0fb3d997b4f 135-147,196-252,258,265,277-292,296-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "ab0aa3ba03322d7cceaa972aae7f1c80ab60fa25",
+  "prompts": {
+    "26ccc0fb3d997b4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1a65ef79-0224-4627-9f0a-83cbbf7fdc10",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 572,
+      "total_deletions": 179,
+      "accepted_lines": 553,
+      "overriden_lines": 0
+    }
+  }
+}

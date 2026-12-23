@@ -79,10 +79,18 @@ test('对话页保留无网址的天气 API 来源、网页混合来源和真正
     { content: [] },
     { content: [page] },
   ]
-  const events = blocks.map((block, index) => ({
-    type: 'content_block_start', index,
-    content_block: { type: 'web_search_tool_result', tool_use_id: `s${index}`, ...block },
-  }))
+  const queries = ['北京天气', '气温', '空结果', '预报']
+  const events = blocks.flatMap((block, i) => {
+    const index = i * 2
+    const id = `s${i}`
+    return [
+      { type: 'content_block_start', index, content_block: { type: 'server_tool_use', name: 'web_search', id, input: {} } },
+      { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ query: queries[i] }) } },
+      { type: 'content_block_stop', index },
+      { type: 'content_block_start', index: index + 1, content_block: { type: 'web_search_tool_result', tool_use_id: id, ...block } },
+      { type: 'content_block_stop', index: index + 1 },
+    ]
+  })
   const wire = [...events, { type: 'message_stop' }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('')
   t.mock.method(globalThis, 'fetch', async () => new Response(wire))
   const calls = []
@@ -91,11 +99,20 @@ test('对话页保留无网址的天气 API 来源、网页混合来源和真正
     messages: [{ role: 'user', content: '北京今天的天气如何' }],
     signal: new AbortController().signal,
   }, {
-    onThinking() {}, onText() {}, onUsage() {}, onSearchCall() {},
-    onSearchResult: (id, results, failed) => calls.push({ id, status: failed ? 'error' : 'done', results }),
+    onThinking() {}, onText() {}, onUsage() {},
+    onSearchCall(id, query) {
+      calls.push({ id, query, status: 'searching', results: [] })
+    },
+    onSearchResult(id, results, failed) {
+      const index = calls.findIndex((call) => call.id === id && call.status === 'searching')
+      assert.notEqual(index, -1, `结果缺少待完成的搜索调用：${id}`)
+      calls[index] = { ...calls[index], status: failed ? 'error' : 'done', results }
+    },
   })
   const api = { title: 'oai-weather', url: null, snippet: '' }
   const link = { title: '预报', url: 'https://example.org/', snippet: '' }
+  assert.deepEqual(calls.map((c) => c.id), ['s0', 's1', 's2', 's3'])
+  assert.deepEqual(calls.map((c) => c.query), queries)
   assert.deepEqual(calls.map((c) => c.results), [[api], [link, api], [], [link]])
   assert.ok(calls.every((c) => c.status === 'done'))
   const saved = { role: 'assistant', status: 'done', content: '晴', searches: calls }

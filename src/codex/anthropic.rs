@@ -399,7 +399,11 @@ fn anthropic_usage(usage: TokenUsage, searches: usize) -> Value {
     value
 }
 
-fn search_blocks(item: &Value, seen: &mut HashSet<String>) -> Option<[Value; 2]> {
+fn search_blocks(
+    item: &Value,
+    seen: &mut HashSet<String>,
+    include_api_sources: bool,
+) -> Option<[Value; 2]> {
     let action = &item["action"];
     if item["type"] != "web_search_call"
         || item["status"] != "completed"
@@ -444,10 +448,31 @@ fn search_blocks(item: &Value, seen: &mut HashSet<String>) -> Option<[Value; 2]>
             "encrypted_content": "", "page_age": null
         }));
     }
+    let mut result = json!({"type":"web_search_tool_result","tool_use_id":id,"content":content});
+    if include_api_sources {
+        let names = api_sources(action);
+        if !names.is_empty() {
+            result["api_sources"] = json!(names);
+        }
+    }
     Some([
         json!({"type":"server_tool_use","id":id,"name":"web_search","input":{"query":query}}),
-        json!({"type":"web_search_tool_result","tool_use_id":id,"content":content}),
+        result,
     ])
+}
+
+// 天气等 API 来源没有网页地址，单独返回，不伪造网页结果。
+fn api_sources(action: &Value) -> Vec<&str> {
+    let mut seen = HashSet::new();
+    action["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["type"] == "api")
+        .filter_map(|s| s["name"].as_str())
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && seen.insert(*name))
+        .collect()
 }
 
 fn message_id() -> String {
@@ -465,14 +490,14 @@ fn summary_text(item: &Value) -> String {
 }
 
 /// 非流式：终态 response → Anthropic message
-pub fn build_message(response: &Value, model: &str) -> Value {
+pub fn build_message(response: &Value, model: &str, include_api_sources: bool) -> Value {
     let mut content = Vec::new();
     let mut searches = HashSet::new();
     let mut has_tool_use = false;
     for item in response["output"].as_array().into_iter().flatten() {
         match item["type"].as_str() {
             Some("web_search_call") => {
-                if let Some(blocks) = search_blocks(item, &mut searches) {
+                if let Some(blocks) = search_blocks(item, &mut searches, include_api_sources) {
                     content.extend(blocks);
                 }
             }
@@ -646,25 +671,11 @@ impl AnthropicStream {
     }
 
     fn emit_search(&mut self, item: &Value, out: &mut Vec<SseEvent>) {
-        let Some([mut call, mut result]) = search_blocks(item, &mut self.searches) else {
+        let Some([mut call, result]) =
+            search_blocks(item, &mut self.searches, self.include_api_sources)
+        else {
             return;
         };
-        // 天气等 API 来源没有网页地址，单独传给对话页，不伪造网页结果。
-        if self.include_api_sources {
-            let mut seen = HashSet::new();
-            let names: Vec<_> = item["action"]["sources"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|s| s["type"] == "api")
-                .filter_map(|s| s["name"].as_str())
-                .map(str::trim)
-                .filter(|name| !name.is_empty() && seen.insert(*name))
-                .collect();
-            if !names.is_empty() {
-                result["api_sources"] = json!(names);
-            }
-        }
         let input = std::mem::replace(&mut call["input"], json!({}));
         self.open_block(Block::Search, call, out);
         self.delta(
@@ -889,6 +900,19 @@ mod tests {
         headers.insert("x-web-search-mode", "model".parse().unwrap());
         assert!(body(&req, &headers)["tool_choice"].is_null());
         headers.remove("x-web-search-mode");
+        let mut multi_tool = req.clone();
+        multi_tool["tools"].as_array_mut().unwrap().push(json!({
+            "name":"read","input_schema":{"type":"object"}
+        }));
+        assert!(body(&multi_tool, &headers)["tool_choice"].is_null());
+        let mut multi_turn = req.clone();
+        multi_turn["messages"].as_array_mut().unwrap().extend([
+            json!({"role":"assistant","content":"晴"}),
+            json!({"role":"user","content":"明天呢？"}),
+        ]);
+        assert!(body(&multi_turn, &headers)["tool_choice"].is_null());
+        req["tool_choice"] = json!({"type":"auto"});
+        assert_eq!(body(&req, &headers)["tool_choice"], "auto");
         req["tool_choice"] = json!({"type":"none"});
         assert_eq!(body(&req, &headers)["tool_choice"], "none");
         req["tool_choice"] = Value::Null;
@@ -941,14 +965,18 @@ mod tests {
                     "sources":[{"type":"api","name":"oai-weather"}]}}
         });
         let result = |event: &Value, enabled| {
-            AnthropicStream::new("gpt-6-sol")
+            let streamed = AnthropicStream::new("gpt-6-sol")
                 .with_api_sources(enabled)
                 .translate(event)
                 .into_iter()
                 .find(|e| e.data["content_block"]["type"] == "web_search_tool_result")
                 .unwrap()
                 .data["content_block"]
-                .clone()
+                .clone();
+            let response = json!({"output":[event["item"]]});
+            let message = build_message(&response, "gpt-6-sol", enabled);
+            assert_eq!(message["content"][1], streamed);
+            streamed
         };
         assert!(result(&event, false).get("api_sources").is_none());
         let weather = result(&event, true);
@@ -979,7 +1007,7 @@ mod tests {
              "action":{"type":"search","query":"气温","sources":[{"type":"url","url":"https://example.org/"}]},
              "results":[{"type":"text_result","url":"https://example.org/","title":"预报"}]}
         ]});
-        let msg = build_message(&response, "m");
+        let msg = build_message(&response, "m", false);
         assert_eq!(msg["content"].as_array().unwrap().len(), 4);
         assert_eq!(msg["content"][0]["input"]["query"], "天气");
         assert_eq!(msg["content"][1]["content"], json!([]));
@@ -1240,7 +1268,7 @@ mod tests {
             ],
             "usage": {"input_tokens": 10, "output_tokens": 3}
         });
-        let message = build_message(&response, "gpt-5.5");
+        let message = build_message(&response, "gpt-5.5", false);
         assert_eq!(
             message["content"][0],
             json!({"type": "thinking", "thinking": "ab", "signature": "sig"})
@@ -1254,6 +1282,9 @@ mod tests {
         assert_eq!(message["model"], "gpt-5.5");
 
         let truncated = json!({"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": []});
-        assert_eq!(build_message(&truncated, "m")["stop_reason"], "max_tokens");
+        assert_eq!(
+            build_message(&truncated, "m", false)["stop_reason"],
+            "max_tokens"
+        );
     }
 }

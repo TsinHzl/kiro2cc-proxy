@@ -51,7 +51,11 @@ export function CredentialDetailPage({ credentialId, stateFor, onBack }: Credent
   // 两个汇总查询保留 query 对象以便刷新时一并 refetch
   const todayQuery = useCredentialTodaySummary(credentialId, true, model)
   const summaryQuery = useCredentialUsageSummary(credentialId, true, model)
-  const { data: usageModels, isError: modelsError } = useUsageModels(undefined, undefined, { credentialId })
+  const {
+    data: usageModels,
+    isError: modelsError,
+    refetch: refetchModels,
+  } = useUsageModels(undefined, undefined, { credentialId })
   const modelFilter: ModelFilter = {
     value: model,
     options: usageModels ?? [],
@@ -108,6 +112,7 @@ export function CredentialDetailPage({ credentialId, stateFor, onBack }: Credent
         refetch(),
         summaryQuery.refetch(),
         todayQuery.refetch(),
+        refetchModels(),
       ])
       const failed = results.find((result) => result.isError)
       if (failed) {

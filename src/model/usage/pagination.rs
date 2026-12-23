@@ -201,7 +201,7 @@ impl UsageTracker {
             page,
             page_size,
             credential_labels,
-            UsageFilter::default(),
+            &UsageFilter::default(),
         )
     }
 
@@ -212,7 +212,7 @@ impl UsageTracker {
         page: usize,
         page_size: usize,
         credential_labels: &HashMap<u64, String>,
-        filter: UsageFilter,
+        filter: &UsageFilter,
     ) -> UsageRecordsPage {
         if page_size == 0 {
             return UsageRecordsPage {
@@ -226,7 +226,7 @@ impl UsageTracker {
 
         let (total, page, page_records): (usize, usize, Vec<UsageRecord>) = {
             let store = self.records.read();
-            store.paginate_by_credential_filtered(credential_id, page, page_size, &filter)
+            store.paginate_by_credential_filtered(credential_id, page, page_size, filter)
         };
 
         if total == 0 {

@@ -491,7 +491,8 @@ impl UsageRecordStore {
         }
     }
 
-    /// O(page_size) 按账号 ID + 模型过滤分页查询（单调快路径仅一次收集匹配引用并克隆当前页）
+    /// 无模型过滤：O(start + page_size)，直接按存活计数取页；
+    /// 有模型过滤：O(n) 收集匹配引用后仅克隆当前页
     pub(crate) fn paginate_by_credential_filtered(
         &self,
         credential_id: u64,
@@ -506,6 +507,21 @@ impl UsageRecordStore {
             return (0, 1, Vec::new());
         }
         if self.monotonic_time {
+            if filter.model.is_none() {
+                let total = self.cred_live.get(&credential_id).copied().unwrap_or(0);
+                if total == 0 {
+                    return (0, 1, Vec::new());
+                }
+                let total_pages = total.div_ceil(page_size);
+                let p = page.max(1).min(total_pages);
+                let recs = self
+                    .bucket_newest_first(indices)
+                    .skip((p - 1) * page_size)
+                    .take(page_size)
+                    .cloned()
+                    .collect();
+                return (total, p, recs);
+            }
             let matched: Vec<&UsageRecord> = self
                 .bucket_newest_first(indices)
                 .filter(|r| filter.matches_model(&r.model))
@@ -516,10 +532,9 @@ impl UsageRecordStore {
             }
             let total_pages = total.div_ceil(page_size);
             let p = page.max(1).min(total_pages);
-            let start = (p - 1) * page_size;
             let recs = matched
                 .into_iter()
-                .skip(start)
+                .skip((p - 1) * page_size)
                 .take(page_size)
                 .cloned()
                 .collect();
@@ -559,10 +574,16 @@ impl UsageRecordStore {
     pub(crate) fn collect_by_credential_newest_first(
         &self,
         credential_id: u64,
+        filter: &UsageFilter,
     ) -> Vec<UsageRecord> {
         self.cred_indices
             .get(&credential_id)
-            .map(|indices| self.bucket_newest_first(indices).cloned().collect())
+            .map(|indices| {
+                self.bucket_newest_first(indices)
+                    .filter(|r| filter.matches_model(&r.model))
+                    .cloned()
+                    .collect()
+            })
             .unwrap_or_default()
     }
 

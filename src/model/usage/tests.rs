@@ -3542,3 +3542,54 @@ async fn codex_requests_are_priced_with_codex_rates_not_the_claude_fallback() {
     assert!((calculate_cost("gpt-6.2-astra", 1_000_000, 100_000) - 4.5).abs() < 1e-9);
     cleanup_usage_path(&path);
 }
+
+#[tokio::test]
+async fn test_credential_pagination_model_filter_monotonic_and_zero_match() {
+    use crate::model::usage::UsageFilter;
+    let path = temp_usage_path("cred_page_model_filter");
+    let tracker = UsageTracker::load(&path).unwrap();
+    // 按时间顺序插入，保持 monotonic_time 为真
+    inject_model_record_at(
+        &tracker,
+        7,
+        "claude-opus-4.6",
+        utc_at("2026-10-01T02:00:00Z"),
+        1.0,
+    );
+    inject_model_record_at(
+        &tracker,
+        7,
+        "claude-sonnet-4.5",
+        utc_at("2026-10-02T02:00:00Z"),
+        1.0,
+    );
+    inject_model_record_at(
+        &tracker,
+        7,
+        "claude-opus-4.6",
+        utc_at("2026-10-03T02:00:00Z"),
+        1.0,
+    );
+    assert!(tracker.records.read().is_monotonic());
+    let labels = HashMap::new();
+    let filter = UsageFilter {
+        model: Some(crate::model::usage::canonical_model_name("claude-opus-4-6")),
+        ..Default::default()
+    };
+    let page1 = tracker.get_records_paged_by_credential_filtered(7, 1, 1, &labels, &filter);
+    assert_eq!(page1.total, 2);
+    assert_eq!(page1.records.len(), 1);
+    // 页码越界 clamp 到末页
+    let page99 = tracker.get_records_paged_by_credential_filtered(7, 99, 1, &labels, &filter);
+    assert_eq!(page99.page, 2);
+    assert_eq!(page99.records[0].model, "claude-opus-4.6");
+    // 零匹配
+    let none = UsageFilter {
+        model: Some("nonexistent-model".to_string()),
+        ..Default::default()
+    };
+    let empty = tracker.get_records_paged_by_credential_filtered(7, 1, 1, &labels, &none);
+    assert_eq!(empty.total, 0);
+    assert!(empty.records.is_empty());
+    cleanup_usage_path(&path);
+}

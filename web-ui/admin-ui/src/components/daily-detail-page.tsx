@@ -60,7 +60,11 @@ export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) 
     filter,
   )
   const dailyUsage = useDailyUsage(filter)
-  const { data: usageModels, isError: modelsError } = useUsageModels(date, date, filter)
+  const {
+    data: usageModels,
+    isError: modelsError,
+    refetch: refetchModels,
+  } = useUsageModels(date, date, filter)
   const queryClient = useQueryClient()
   const [refreshing, setRefreshing] = useState(false)
 
@@ -116,6 +120,7 @@ export function DailyDetailPage({ date, onBack, source }: DailyDetailPageProps) 
         queryClient.invalidateQueries({ queryKey: ['usageByModel'] }),
         refetch(),
         dailyUsage.refetch(),
+        refetchModels(),
       ])
       const failed = results.find((result) => result.isError)
       if (failed) {

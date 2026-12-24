@@ -154,11 +154,11 @@ function InputTypesCell({ inputTypes }: { inputTypes?: string[] | null }) {
   )
 }
 
-export function ModelListPage() {
+export function ModelListPage({ initialProvider }: { initialProvider: 'kiro' | 'codex' }) {
   const { t } = useTranslation()
   const { theme } = useTheme()
   const { data: config } = useCodexEnabled()
-  const [provider, setProvider] = useState<'kiro' | 'codex'>('kiro')
+  const [provider, setProvider] = useState(initialProvider)
   const codex = config?.enabled === true && provider === 'codex'
   const kiroList = useModels(!codex)
   const codexList = useCodexAccountModels(codex)

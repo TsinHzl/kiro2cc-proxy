@@ -952,7 +952,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
             }}
           />
         ) : activeTab === 'models' ? (
-          <ModelListPage />
+          <ModelListPage initialProvider={provider} />
         ) : activeTab === 'chat' ? (
           <PlaygroundPage />
         ) : activeTab === 'changelog' ? (

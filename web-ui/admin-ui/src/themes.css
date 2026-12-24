@@ -19,8 +19,8 @@
   }
 
   :root.theme-glass {
-    --primary: 32 92% 48%;
-    --ring: 32 92% 48%;
+    --primary: 32 91% 36%;
+    --ring: 32 91% 36%;
     --background: 210 33% 96%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
@@ -36,8 +36,8 @@
     --sidebar: #f8fafc;
     --hairline: #d3dae3;
     --hairline-2: #c7d0db;
-    --brand: #eb820a;
-    --brand-hover: #ce7209;
+    --brand: #b06208;
+    --brand-hover: #a15a07;
     --brand-deep: #b06107;
     --brand-soft: hsla(32, 92%, 48%, 0.12);
     --brand-line: hsla(32, 92%, 48%, 0.32);
@@ -71,10 +71,10 @@
     --ring-grad-from: #27bf78;
     --ring-grad-to: #1d8c58;
     --ring-glow: rgba(29, 140, 88, 0.2);
-    --primary-foreground: 0 0% 20%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #5b6062;
     --ink-2: #585c63;
-    --brand-fg: #212121;
+    --brand-fg: #ffffff;
     --brand-ink: #8e4f06;
     --enable: #1c752f;
 
@@ -144,8 +144,8 @@
   }
 
   :root.theme-graphite {
-    --primary: 194 72% 38%;
-    --ring: 194 72% 38%;
+    --primary: 194 72% 36%;
+    --ring: 194 72% 36%;
     --background: 216 18% 96%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
@@ -161,8 +161,8 @@
     --sidebar: #ffffff;
     --hairline: #d7dae0;
     --hairline-2: #ccd0d7;
-    --brand: #1b86a7;
-    --brand-hover: #1d91b3;
+    --brand: #1a7f9e;
+    --brand-hover: #17718c;
     --brand-deep: #135c72;
     --brand-soft: hsla(194, 72%, 38%, 0.12);
     --brand-line: hsla(194, 72%, 38%, 0.32);
@@ -196,10 +196,10 @@
     --ring-grad-from: #3792ae;
     --ring-grad-to: #286b80;
     --ring-glow: rgba(40, 107, 128, 0.2);
-    --primary-foreground: 0 0% 6%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #585d5f;
     --ink-2: #555a60;
-    --brand-fg: #0f1113;
+    --brand-fg: #ffffff;
     --brand-ink: #15667f;
     --enable: #1c752f;
 
@@ -268,8 +268,8 @@
   }
 
   :root.theme-tokyo-night {
-    --primary: 214 82% 52%;
-    --ring: 214 82% 52%;
+    --primary: 214 82% 50%;
+    --ring: 214 82% 50%;
     --background: 229 11% 95%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
@@ -285,8 +285,8 @@
     --sidebar: #ffffff;
     --hairline: #ced2de;
     --hairline-2: #c2c7d6;
-    --brand: #2077e9;
-    --brand-hover: #3282eb;
+    --brand: #1771e8;
+    --brand-hover: #1568d5;
     --brand-deep: #125bba;
     --brand-soft: hsla(214, 82%, 52%, 0.12);
     --brand-line: hsla(214, 82%, 52%, 0.32);
@@ -321,10 +321,10 @@
     --ring-grad-to: #228657;
     --ring-glow: rgba(34, 134, 87, 0.2);
     --muted-foreground: 215 6% 39%;
-    --primary-foreground: 0 0% 5%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #53585a;
     --ink-2: #51555b;
-    --brand-fg: #000000;
+    --brand-fg: #ffffff;
     --brand-ink: #1156b0;
     --enable: #1a6d2b;
 
@@ -516,8 +516,8 @@
   }
 
   :root.theme-github {
-    --primary: 137 63% 33%;
-    --ring: 137 63% 33%;
+    --primary: 137 63% 32%;
+    --ring: 137 63% 32%;
     --background: 210 29% 97%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
@@ -533,8 +533,8 @@
     --sidebar: #f5f7fa;
     --hairline: #dce3ea;
     --hairline-2: #d0d9e2;
-    --brand: #1f893d;
-    --brand-hover: #209141;
+    --brand: #1e853b;
+    --brand-hover: #197032;
     --brand-deep: #145727;
     --brand-soft: hsla(137, 63%, 33%, 0.12);
     --brand-line: hsla(137, 63%, 33%, 0.32);
@@ -568,10 +568,10 @@
     --ring-grad-from: #3fa75c;
     --ring-grad-to: #2e7a44;
     --ring-glow: rgba(46, 122, 68, 0.2);
-    --primary-foreground: 0 0% 2%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #5d6364;
     --ink-2: #5a5f66;
-    --brand-fg: #000000;
+    --brand-fg: #ffffff;
     --brand-ink: #197032;
     --enable: #1d7930;
 
@@ -2351,8 +2351,8 @@
   }
 
   :root.theme-claude {
-    --primary: 16 76% 50%;
-    --ring: 16 76% 50%;
+    --primary: 16 75% 46%;
+    --ring: 16 75% 46%;
     --background: 30 20% 97%;
     --card: 30 17% 95%;
     --popover: 30 17% 95%;
@@ -2368,8 +2368,8 @@
     --sidebar: #f4f2f0;
     --hairline: #e2deda;
     --hairline-2: #d9d4ce;
-    --brand: #e0521f;
-    --brand-hover: #e36030;
+    --brand: #ce4b1d;
+    --brand-hover: #c1461b;
     --brand-deep: #ab3f17;
     --brand-soft: hsla(16, 76%, 50%, 0.12);
     --brand-line: hsla(16, 76%, 50%, 0.32);
@@ -2403,10 +2403,10 @@
     --ring-grad-from: #34b177;
     --ring-grad-to: #268257;
     --ring-glow: rgba(38, 130, 87, 0.2);
-    --primary-foreground: 0 0% 9%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #5b6062;
     --ink-2: #585c63;
-    --brand-fg: #0f1113;
+    --brand-fg: #ffffff;
     --brand-ink: #a63d17;
     --enable: #1c752f;
 
@@ -2475,8 +2475,8 @@
   }
 
   :root.theme-chatgpt {
-    --primary: 160 84% 33%;
-    --ring: 160 84% 33%;
+    --primary: 160 85% 28%;
+    --ring: 160 85% 28%;
     --background: 0 0% 100%;
     --card: 0 0% 97%;
     --popover: 0 0% 97%;
@@ -2492,8 +2492,8 @@
     --sidebar: #f7f7f7;
     --hairline: #e3e3e3;
     --hairline-2: #d9d9d9;
-    --brand: #0d9b6c;
-    --brand-hover: #0c8d62;
+    --brand: #0b835c;
+    --brand-hover: #0a7a55;
     --brand-deep: #096345;
     --brand-soft: hsla(160, 84%, 33%, 0.12);
     --brand-line: hsla(160, 84%, 33%, 0.32);
@@ -2527,10 +2527,10 @@
     --ring-grad-from: #2db98a;
     --ring-grad-to: #218765;
     --ring-glow: rgba(33, 135, 101, 0.2);
-    --primary-foreground: 0 0% 13%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #5d6364;
     --ink-2: #5a5f66;
-    --brand-fg: #0f1113;
+    --brand-fg: #ffffff;
     --brand-ink: #09714e;
     --enable: #1d7930;
 
@@ -2721,8 +2721,8 @@
   }
 
   :root.theme-aurora {
-    --primary: 173 78% 32%;
-    --ring: 173 78% 32%;
+    --primary: 173 78% 29%;
+    --ring: 173 78% 29%;
     --background: 166 33% 96%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
@@ -2738,8 +2738,8 @@
     --sidebar: #ffffff;
     --hairline: #cfe3e8;
     --hairline-2: #c1dbe1;
-    --brand: #129182;
-    --brand-hover: #149a8b;
+    --brand: #108376;
+    --brand-hover: #0f766a;
     --brand-deep: #0b5b51;
     --brand-soft: hsla(173, 78%, 32%, 0.12);
     --brand-line: hsla(173, 78%, 32%, 0.32);
@@ -2773,10 +2773,10 @@
     --ring-grad-from: #32b3a4;
     --ring-grad-to: #258378;
     --ring-glow: rgba(37, 131, 120, 0.2);
-    --primary-foreground: 0 0% 9%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #5b6062;
     --ink-2: #585c63;
-    --brand-fg: #0f1113;
+    --brand-fg: #ffffff;
     --brand-ink: #0d685d;
     --enable: #1c752f;
 
@@ -2967,8 +2967,8 @@
   }
 
   :root.theme-solarized-light {
-    --primary: 205 69% 49%;
-    --ring: 205 69% 49%;
+    --primary: 205 69% 43%;
+    --ring: 205 69% 43%;
     --background: 44 87% 94%;
     --card: 46 42% 88%;
     --popover: 46 42% 88%;
@@ -2984,8 +2984,8 @@
     --sidebar: #ede7d4;
     --hairline: #bec6c6;
     --hairline-2: #b3bdbd;
-    --brand: #278bd3;
-    --brand-hover: #227ab9;
+    --brand: #227ab9;
+    --brand-hover: #2071ac;
     --brand-deep: #1d699f;
     --brand-soft: hsla(205, 69%, 49%, 0.12);
     --brand-line: hsla(205, 69%, 49%, 0.32);
@@ -3020,10 +3020,10 @@
     --ring-grad-to: #2a7e57;
     --ring-glow: rgba(42, 126, 87, 0.2);
     --muted-foreground: 215 6% 35%;
-    --primary-foreground: 0 0% 11%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #4c5052;
     --ink-2: #494d53;
-    --brand-fg: #000000;
+    --brand-fg: #ffffff;
     --brand-ink: #185581;
     --enable: #186428;
 
@@ -3215,8 +3215,8 @@
   }
 
   :root.theme-ayu-light {
-    --primary: 28 100% 52%;
-    --ring: 28 100% 52%;
+    --primary: 28 100% 37%;
+    --ring: 28 100% 37%;
     --background: 0 0% 98%;
     --card: 0 0% 95%;
     --popover: 0 0% 95%;
@@ -3232,8 +3232,8 @@
     --sidebar: #f2f2f2;
     --hairline: #d8dbdf;
     --hairline-2: #cdd1d5;
-    --brand: #ff7c0a;
-    --brand-hover: #eb6d00;
+    --brand: #bc5800;
+    --brand-hover: #ad5100;
     --brand-deep: #cc5f00;
     --brand-soft: hsla(28, 100%, 52%, 0.12);
     --brand-line: hsla(28, 100%, 52%, 0.32);
@@ -3267,10 +3267,10 @@
     --ring-grad-from: #20c578;
     --ring-grad-to: #189158;
     --ring-glow: rgba(24, 145, 88, 0.2);
-    --primary-foreground: 0 0% 22%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #5b6062;
     --ink-2: #585c63;
-    --brand-fg: #2b2b2b;
+    --brand-fg: #ffffff;
     --brand-ink: #994700;
     --enable: #1c752f;
 
@@ -3340,8 +3340,8 @@
   }
 
   :root.theme-noctis-lux {
-    --primary: 34 92% 44%;
-    --ring: 34 92% 44%;
+    --primary: 34 92% 35%;
+    --ring: 34 92% 35%;
     --background: 36 64% 88%;
     --card: 50 84% 93%;
     --popover: 50 84% 93%;
@@ -3357,8 +3357,8 @@
     --sidebar: #fcf7de;
     --hairline: #dbd4bd;
     --hairline-2: #d4cbaf;
-    --brand: #d77e09;
-    --brand-hover: #ba6d08;
+    --brand: #ab6407;
+    --brand-hover: #a15e07;
     --brand-deep: #9d5c07;
     --brand-soft: hsla(34, 92%, 44%, 0.12);
     --brand-line: hsla(34, 92%, 44%, 0.32);
@@ -3393,10 +3393,10 @@
     --ring-grad-to: #1c8c58;
     --ring-glow: rgba(28, 140, 88, 0.2);
     --muted-foreground: 215 6% 38%;
-    --primary-foreground: 0 0% 17%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #565b5c;
     --ink-2: #53575d;
-    --brand-fg: #171717;
+    --brand-fg: #ffffff;
     --brand-ink: #844d06;
     --enable: #1a6d2b;
 
@@ -3834,8 +3834,8 @@
   }
 
   :root.theme-monokai-pro {
-    --primary: 341 75% 52%;
-    --ring: 341 75% 52%;
+    --primary: 341 74% 51%;
+    --ring: 341 74% 51%;
     --background: 13 33% 96%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
@@ -3851,8 +3851,8 @@
     --sidebar: #ffffff;
     --hairline: #e9ded8;
     --hairline-2: #e2d2cb;
-    --brand: #e02963;
-    --brand-hover: #e43e73;
+    --brand: #df2560;
+    --brand-hover: #cd1d55;
     --brand-deep: #b3194a;
     --brand-soft: hsla(341, 75%, 52%, 0.12);
     --brand-line: hsla(341, 75%, 52%, 0.32);
@@ -3886,10 +3886,10 @@
     --ring-grad-from: #35b077;
     --ring-grad-to: #278157;
     --ring-glow: rgba(39, 129, 87, 0.2);
-    --primary-foreground: 0 0% 2%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #585d5f;
     --ink-2: #555a60;
-    --brand-fg: #000000;
+    --brand-fg: #ffffff;
     --brand-ink: #b61a4c;
     --enable: #1d7930;
 
@@ -3959,8 +3959,8 @@
   }
 
   :root.theme-nord {
-    --primary: 213 32% 52%;
-    --ring: 213 32% 52%;
+    --primary: 213 32% 49%;
+    --ring: 213 32% 49%;
     --background: 218 27% 94%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
@@ -3976,8 +3976,8 @@
     --sidebar: #ffffff;
     --hairline: #cbd3e1;
     --hairline-2: #bec8da;
-    --brand: #5d81ac;
-    --brand-hover: #6889b1;
+    --brand: #5579a5;
+    --brand-hover: #50729b;
     --brand-deep: #456387;
     --brand-soft: hsla(213, 32%, 52%, 0.12);
     --brand-line: hsla(213, 32%, 52%, 0.32);
@@ -4012,10 +4012,10 @@
     --ring-grad-to: #416855;
     --ring-glow: rgba(65, 104, 85, 0.2);
     --muted-foreground: 215 6% 39%;
-    --primary-foreground: 0 0% 8%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #565b5c;
     --ink-2: #53575d;
-    --brand-fg: #0f1113;
+    --brand-fg: #ffffff;
     --brand-ink: #405c7d;
     --enable: #1b712d;
 
@@ -4209,8 +4209,8 @@
   }
 
   :root.theme-gruvbox {
-    --primary: 35 80% 39%;
-    --ring: 35 80% 39%;
+    --primary: 35 80% 36%;
+    --ring: 35 80% 36%;
     --background: 48 87% 88%;
     --card: 53 73% 91%;
     --popover: 53 73% 91%;
@@ -4226,8 +4226,8 @@
     --sidebar: #f9f5d7;
     --hairline: #e7d3a2;
     --hairline-2: #e3cc92;
-    --brand: #b37114;
-    --brand-hover: #c07916;
+    --brand: #a56812;
+    --brand-hover: #975f11;
     --brand-deep: #7c4e0e;
     --brand-soft: hsla(35, 80%, 39%, 0.12);
     --brand-line: hsla(35, 80%, 39%, 0.32);
@@ -4262,10 +4262,10 @@
     --ring-grad-to: #248557;
     --ring-glow: rgba(36, 133, 87, 0.2);
     --muted-foreground: 215 6% 38%;
-    --primary-foreground: 0 0% 9%;
+    --primary-foreground: 0 0% 100%;
     --ink-3: #53585a;
     --ink-2: #51555b;
-    --brand-fg: #0f1113;
+    --brand-fg: #ffffff;
     --brand-ink: #7c4e0e;
     --enable: #1a6d2b;
 

@@ -64,7 +64,7 @@ pub enum HeaderValue {
 
 impl HeaderValue {
     /// 尝试获取字符串值
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(s) => Some(s),
@@ -151,7 +151,7 @@ impl Headers {
     }
 
     /// 获取字符串类型的头部值
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn get_string(&self, name: &str) -> Option<&str> {
         match name {
             ":message-type" => self.message_type.as_deref(),

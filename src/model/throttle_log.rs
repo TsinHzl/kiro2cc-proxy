@@ -206,7 +206,7 @@ impl ThrottleLogStore {
     }
 
     /// 统计指定 credential 在 `since` 时间点（含）之后的限流事件数（O(K)，K ≤ 500）
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn count_within(&self, credential_id: u64, since: DateTime<Utc>) -> usize {
         let map = self.events.read();
         map.get(&credential_id)

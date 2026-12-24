@@ -5,10 +5,9 @@ import { storage } from '@/lib/storage'
 import { login } from '@/api/user'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
-import type { LoginResponse } from '@/types/api'
 
 interface LoginPageProps {
-  onLogin: (data: LoginResponse) => void
+  onLogin: () => void
 }
 
 /** 字段标签：与 `.panel-title` / `Metric` 标签同款小型大写字 */
@@ -31,9 +30,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
 
     setLoading(true)
     try {
-      const data = await login(key)
+      await login(key)
       storage.setApiKey(key)
-      onLogin(data)
+      onLogin()
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: string } } }
       const msg = axiosErr.response?.data?.error || '登录失败，请检查 API Key'

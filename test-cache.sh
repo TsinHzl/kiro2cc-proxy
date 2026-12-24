@@ -166,9 +166,7 @@ Keep-alive enabled. For >100 req/s increase max_idle_per_host to 50.
 ulimit -n ≥ 65536 recommended for high-throughput deployments.
 """
 
-full = "\n".join(sections) + filler * 8
-target = 40000
-print(full[:target])
+print("\n".join(sections) + filler * 8)
 PYEOF
 }
 
@@ -225,7 +223,7 @@ cache_read = max(0, saved / (0.9 * rate))
 cache_read = min(cache_read, inp_tok)
 hit_rate   = cache_read / inp_tok * 100 if inp_tok > 0 else 0
 
-print(f"{cache_read:.0f} {hit_rate:.1f} {saved:.6f}")
+print(f"{cache_read:.0f} {hit_rate:.1f}")
 PYEOF
 }
 
@@ -238,10 +236,6 @@ echo ""
 
 MESSAGES=$(jq -n --arg c "$LARGE_CONTENT" '[{"role":"user","content":$c}]')
 PREV_TEXT=""
-
-# 记录测试开始前的记录数（用于精确匹配本次测试的记录）
-RECORDS_BEFORE=$(curl -s "${BASE_URL}/api/admin/api-keys/1/usage/records" \
-  -H "Authorization: Bearer ${ADMIN_KEY}" | jq '.records | length' 2>/dev/null || echo 0)
 
 echo -e "${BOLD}┌──────┬──────────────┬──────────┬──────────────┬──────────────┬──────────┬──────────┐${RESET}"
 echo -e "${BOLD}│ 轮次 │  总input tok │ out tok  │ creditsUsed  │ 推算cache_rd │ 真实命中 │ 模拟命中 │${RESET}"

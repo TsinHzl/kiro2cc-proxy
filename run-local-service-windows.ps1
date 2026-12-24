@@ -43,7 +43,6 @@ function Setup-Config {
 
     $ADMIN_KEY_INPUT = Read-Host "  Admin Password（管理后台密码，直接回车跳过）"
 
-    $PORT_INPUT = 5678
     while ($true) {
         $input_port = Read-Host "  端口 [默认: 5678]"
         if ([string]::IsNullOrWhiteSpace($input_port)) {
@@ -73,7 +72,7 @@ function Setup-Config {
         port      = $PORT_INPUT
         tlsBackend = "rustls"
         region    = $REGION_INPUT
-        clientTokenPassthrough = -not ($input_passthrough -eq "y" -or $input_passthrough -eq "Y")
+        clientTokenPassthrough = -not ($input_passthrough -eq "y")
     }
     if (-not [string]::IsNullOrWhiteSpace($ADMIN_KEY_INPUT)) {
         $config.adminPsw = $ADMIN_KEY_INPUT

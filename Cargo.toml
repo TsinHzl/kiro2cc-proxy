@@ -31,7 +31,6 @@ sha2 = "0.10"
 regex = "1"         # 脱敏规则匹配（原为间接依赖，Cargo.lock 已含）
 hex = "0.4"
 base64 = "0.22"
-crc = "3"           # CRC32C 计算
 crc32fast = "1"     # 硬件加速 CRC32 (ISO-HDLC / EventStream / ZIP)
 bytes = "1"         # 高效的字节缓冲区
 tower-http = { version = "0.6", features = ["cors", "trace"] }

@@ -772,10 +772,6 @@
     min-width: 0;
     color: var(--ink-2);
   }
-  .logrow .msg b {
-    color: var(--ink);
-    font-weight: 600;
-  }
   .logrow.is-err .msg {
     color: var(--danger);
   }

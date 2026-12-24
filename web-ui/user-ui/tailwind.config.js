@@ -50,7 +50,6 @@ export default {
           2: 'var(--surface-2)',
           3: 'var(--surface-3)',
         },
-        sidebar: 'var(--sidebar)',
         hairline: {
           DEFAULT: 'var(--hairline)',
           2: 'var(--hairline-2)',
@@ -83,21 +82,6 @@ export default {
           line: 'var(--danger-line)',
         },
         track: 'var(--track)',
-        'code-bg': 'var(--code-bg)',
-        space: {
-          950: '#09090b',
-          900: '#0f0f11',
-          850: '#121214',
-          800: '#18181b',
-          border: '#27272a',
-        },
-        neon: {
-          purple: '#a855f7',
-          cyan: '#06b6d4',
-          green: '#22c55e',
-          yellow: '#eab308',
-          red: '#ef4444',
-        },
       },
       borderRadius: {
         lg: 'var(--radius)',

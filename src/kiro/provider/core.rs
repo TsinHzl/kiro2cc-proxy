@@ -252,7 +252,7 @@ impl KiroProvider {
     }
 
     /// 从请求体中提取模型信息（零 DOM 轻量反序列化）
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn extract_model_from_request(request_body: &str) -> Option<String> {
         Self::extract_request_meta(request_body).0
     }

@@ -571,7 +571,7 @@ def compare_fills(old_path, new_path):
 def suggest_base(variants, bases):
     with open(os.path.join(SRC, "index.css"), encoding="utf-8") as fh:
         text = fh.read()
-    for (name, mode, tokens), (label, sel) in zip(variants, ((":root", r":root"), (".dark", r"\.dark"))):
+    for (_, mode, tokens), (label, sel) in zip(variants, ((":root", r":root"), (".dark", r"\.dark"))):
         m = re.search(r"(?m)^\s*" + sel + r"\s*\{", text)
         end = text.index("}", m.end())
         print(f"[{label}] {mode}")

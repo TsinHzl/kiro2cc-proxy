@@ -22,8 +22,7 @@ import {
 import type { GeoInfo } from '@/hooks/use-ip-geo'
 import type { UsageRecord } from '@/types/api'
 
-export { formatCost, recordCredits, fallbackCredits, cacheHitRate } from '@/lib/usage-log-detail'
-export { OutcomeCell } from '@/components/usage-log-detail-dialog'
+export { formatCost, fallbackCredits } from '@/lib/usage-log-detail'
 
 /**
  * 请求日志表（API Key 详情页 / 每日明细页 / 使用日志页 / 账号详情页共用）。

@@ -73,11 +73,10 @@ def main() -> int:
             if denom_usd <= 0:
                 continue
             ratio = credits / denom_usd  # 估计 k_ref（假设无缓存）
-            entry = (model, inp, out, credits, cr, cc, ratio)
             if cr == 0 and cc == 0:
-                by_model[fam].append(entry)
+                by_model[fam].append(ratio)
             else:
-                by_model_cached[fam].append(entry)
+                by_model_cached[fam].append(ratio)
 
     print(f"# 校准 k_ref（当前代码硬编码 sonnet/opus k_ref = 1.43）\n")
     print("⚠️  注意: cache_read=0 来自代理 infer_cache_read_tokens 反推。")
@@ -87,10 +86,7 @@ def main() -> int:
     if skipped:
         print(f"已跳过 haiku 等不参与反推的样本: {skipped}\n")
 
-    for fam, rows in sorted(by_model.items()):
-        ratios = [r[6] for r in rows]
-        if not ratios:
-            continue
+    for fam, ratios in sorted(by_model.items()):
         print(f"## {fam} (无缓存样本 n={len(ratios)})")
         print(f"  k_ref 估计: mean={mean(ratios):.4f}  median={median(ratios):.4f}  "
               f"min={min(ratios):.4f}  max={max(ratios):.4f}")
@@ -99,10 +95,7 @@ def main() -> int:
 
     if args.include_cached:
         print("# 含缓存命中样本（参考用,不可直接拟合 k_ref）\n")
-        for fam, rows in sorted(by_model_cached.items()):
-            ratios = [r[6] for r in rows]
-            if not ratios:
-                continue
+        for fam, ratios in sorted(by_model_cached.items()):
             print(f"## {fam} (cache_read>0 n={len(ratios)})")
             print(f"  视为无缓存的 ratio: mean={mean(ratios):.4f}  "
                   f"median={median(ratios):.4f}")

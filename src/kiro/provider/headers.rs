@@ -23,7 +23,7 @@ const CLI_AMZ_TARGET: &str = "AmazonCodeWhispererStreamingService.GenerateAssist
 
 impl KiroProvider {
     /// `invocation_id` 为 Some 时复用调用方给定的 amz-sdk-invocation-id（同一请求的重试共用）
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn build_headers(
         &self,
         ctx: &CallContext,

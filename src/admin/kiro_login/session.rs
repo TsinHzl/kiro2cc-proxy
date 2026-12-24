@@ -129,7 +129,7 @@ impl KiroLoginSessions {
     }
 
     /// 取出并删除会话（一次性消费）；过期视为不存在
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn take(&self, key: &str) -> Option<PendingLogin> {
         let now = Instant::now();
         let mut map = self.inner.lock();

@@ -5,7 +5,6 @@ import { login } from '@/api/user'
 import { LoginPage } from '@/components/login-page'
 import { Dashboard } from '@/components/dashboard'
 import { Toaster } from '@/components/ui/sonner'
-import type { LoginResponse } from '@/types/api'
 
 function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
@@ -24,7 +23,7 @@ function App() {
     }
   }, [])
 
-  const handleLogin = (_data: LoginResponse) => {
+  const handleLogin = () => {
     setIsLoggedIn(true)
   }
 

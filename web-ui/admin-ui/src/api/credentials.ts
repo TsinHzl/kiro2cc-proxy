@@ -569,8 +569,6 @@ export async function getCredentialModels(id: number): Promise<ModelsResponse> {
 
 // ============ 测试连接 ============
 
-export type { TestConnectionEvent }
-
 /**
  * 测试连接：只发往指定账号，流式返回增量文本与统计。
  *

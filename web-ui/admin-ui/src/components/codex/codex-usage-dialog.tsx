@@ -25,7 +25,7 @@ interface Props {
 export function CodexUsageDialog({ account, onClose }: Props) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<Tab>('overview')
-  const [range, setRange] = useState<CodexRange>('30')
+  const [range, setRange] = useState<CodexRange>('today')
   const today = cstDateString(0, useNowTick())
   const days = range === 'today' ? 1 : usageRangeToDays(range)
   const stats = useQuery({

@@ -273,13 +273,13 @@ export function Dashboard({ onLogout }: DashboardProps) {
                 <MetricValue value={data.totalRequests.toLocaleString()} />
                 <MetricFoot>累计代理请求次数</MetricFoot>
               </Metric>
-              <Metric label="输入 Tokens" icon={<ArrowUpFromLine />}>
+              <Metric label="输入" icon={<ArrowUpFromLine />}>
                 <MetricValue value={formatTokens(data.totalInputTokens)} />
-                <MetricFoot>累计输入 Token 消耗</MetricFoot>
+                <MetricFoot>累计输入消耗</MetricFoot>
               </Metric>
-              <Metric label="输出 Tokens" icon={<ArrowDownToLine />}>
+              <Metric label="输出" icon={<ArrowDownToLine />}>
                 <MetricValue value={formatTokens(data.totalOutputTokens)} />
-                <MetricFoot>累计输出 Token 消耗</MetricFoot>
+                <MetricFoot>累计输出消耗</MetricFoot>
               </Metric>
               <Metric label="总费用" icon={<DollarSign />}>
                 <MetricValue value={formatCost(data.totalCost)} />
@@ -299,7 +299,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                       <tr>
                         <th className={TH_BASE}>模型</th>
                         <th className={`${TH_BASE} text-right`}>请求数</th>
-                        <th className={`${TH_BASE} text-right`}>输入 / 输出 Tokens</th>
+                        <th className={`${TH_BASE} text-right`}>输入 / 输出</th>
                         <th className={`${TH_BASE} w-[180px]`}>费用占比</th>
                         <th className={`${TH_BASE} text-right`}>费用</th>
                       </tr>

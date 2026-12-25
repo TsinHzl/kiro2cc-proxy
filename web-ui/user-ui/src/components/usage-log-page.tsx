@@ -279,9 +279,9 @@ export function UsageLogPage({ onBack }: UsageLogPageProps) {
                               </td>
                               <td className={CELL}>
                                 <div className="space-y-0.5 text-left text-[11.5px] text-ink-2">
-                                  <div>输入 Tokens：<span className="font-mono tabular-nums">{formatTokens(Math.max(0, r.inputTokens - (r.cacheReadInputTokens ?? 0)))}</span></div>
+                                  <div>输入：<span className="font-mono tabular-nums">{formatTokens(Math.max(0, r.inputTokens - (r.cacheReadInputTokens ?? 0)))}</span></div>
                                   <div className={(r.thinkingTokenCount ?? 0) > 0 ? 'flex items-center gap-2' : undefined}>
-                                    <div>输出 Tokens：<span className="font-mono tabular-nums">{formatTokens(r.outputTokens)}</span></div>
+                                    <div>输出：<span className="font-mono tabular-nums">{formatTokens(r.outputTokens)}</span></div>
                                     {r.thinkingTokenCount != null && r.thinkingTokenCount > 0 && (
                                       <div className="inline-flex items-center gap-0.5 rounded-full bg-warn-soft px-1.5 py-px font-mono text-[10px] font-semibold text-warn" title="深度思考 Tokens">
                                         <span className="sr-only">深度思考 Tokens：</span>

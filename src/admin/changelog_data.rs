@@ -69,6 +69,40 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.16".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "Codex 代理支持 Claude Code WebSearch 搜索并回传来源，对话页正确展示搜索与 API 来源",
+                        "The Codex proxy now supports WebSearch for Claude Code and returns search sources, and the playground displays search and API sources correctly",
+                    ),
+                    Bilingual::new(
+                        "账号管理按来源拆分 Kiro / Codex 统计，新增 Codex 今日使用百分比；账号筛选移至表头，明细页支持模型筛选并联动导出",
+                        "Account management separates Kiro and Codex statistics by source and adds today's usage percentage for Codex; account filters move to table headers, and detail pages support model filtering that also applies to exports",
+                    ),
+                    Bilingual::new(
+                        "进入模型列表时自动选中账号管理当前选中的 Kiro 或 Codex 标签",
+                        "Opening the model list now selects the same Kiro or Codex tab you chose in account management",
+                    ),
+                ]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复 Kiro / Codex 今日指标串源，以及账号用量筛选、导出与分页过滤口径不一致的问题",
+                        "Fixed mixed Kiro and Codex today metrics and inconsistent filtering, export and pagination for account usage",
+                    ),
+                    Bilingual::new(
+                        "修复使用日志的 IP 归属地在缺少城市时只显示国家的问题，现回退显示省份",
+                        "Fixed usage log IP locations showing only the country when the city was missing; the province is now shown instead",
+                    ),
+                    Bilingual::new(
+                        "提升 13 个浅色主题主按钮文字的对比度，满足 WCAG AA",
+                        "Improved primary button text contrast in 13 light themes to meet WCAG AA",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.15".to_string(),
             is_latest: false,
             groups: vec![

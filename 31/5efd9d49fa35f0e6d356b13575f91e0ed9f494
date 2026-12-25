@@ -1,0 +1,23 @@
+build-mac.sh
+  8be1fd0d9b486f79 99-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "315efd9d49fa35f0e6d356b13575f91e0ed9f494",
+  "prompts": {
+    "8be1fd0d9b486f79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eee29b5b-b841-43bc-bc5b-4183b63c5d47",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 5,
+      "overriden_lines": 0
+    }
+  }
+}

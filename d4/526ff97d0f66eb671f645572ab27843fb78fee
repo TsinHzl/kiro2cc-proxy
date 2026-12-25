@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/settings-panel.tsx
+  8be1fd0d9b486f79 491-503
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d4526ff97d0f66eb671f645572ab27843fb78fee",
+  "prompts": {
+    "8be1fd0d9b486f79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eee29b5b-b841-43bc-bc5b-4183b63c5d47",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 13,
+      "total_deletions": 13,
+      "accepted_lines": 13,
+      "overriden_lines": 0
+    }
+  }
+}

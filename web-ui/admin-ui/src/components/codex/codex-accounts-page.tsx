@@ -21,6 +21,7 @@ import { CodexAccountRow } from '@/components/codex/codex-account-row'
 import { CodexAddAccountDialog } from '@/components/codex/codex-add-account-dialog'
 import { CodexTestDialog } from '@/components/codex/codex-test-dialog'
 import { CodexUsageDialog } from './codex-usage-dialog'
+import { CodexBalanceDialog } from './codex-balance-dialog'
 import {
   useCodexAccounts,
   useDeleteCodexAccount,
@@ -35,7 +36,7 @@ type StatusFilter = 'all' | 'active' | 'rate_limited' | 'abnormal' | 'disabled'
 
 const ITEMS_PER_PAGE = 50
 /** 列宽：账号列 auto 吃掉剩余宽度 */
-const COLUMN_WIDTHS: (number | undefined)[] = [32, 42, undefined, 132, 120, 164, 120, 190, 196]
+const COLUMN_WIDTHS: (number | undefined)[] = [32, 42, undefined, 132, 120, 164, 120, 190, 223]
 const COLUMNS: { labelKey: string; num?: boolean }[] = [
   { labelKey: 'credentials.colId' },
   { labelKey: 'credentials.colAccount' },
@@ -85,6 +86,8 @@ export function CodexAccountsPage({
   const [testId, setTestId] = useState<number | null>(null)
   const [usage, setUsage] = useState<CodexAccount | null>(null)
   const current = usage && accounts.find(a => a.id === usage.id && a.createdAt === usage.createdAt)
+  const [balance, setBalance] = useState<Pick<CodexAccount, 'id' | 'createdAt'> | null>(null)
+  const detail = balance && accounts.find(a => a.id === balance.id && a.createdAt === balance.createdAt)
   const [probe, setProbe] = useState<{ current: number; total: number } | null>(null)
   const setDisabled = useSetCodexDisabled()
   const remove = useDeleteCodexAccount()
@@ -442,6 +445,7 @@ export function CodexAccountsPage({
                         onToggleSelect={() => toggleSelect(account.id)}
                         onTest={setTestId}
                         onUsage={setUsage}
+                        onBalance={({ id, createdAt }) => setBalance({ id, createdAt })}
                       />
                     ))
                   )}
@@ -493,6 +497,7 @@ export function CodexAccountsPage({
       <CodexAddAccountDialog open={addOpen} onOpenChange={setAddOpen} />
       <CodexTestDialog accountId={testId} onClose={() => setTestId(null)} />
       {current && <CodexUsageDialog account={current} onClose={() => setUsage(null)} />}
+      {detail && <CodexBalanceDialog account={detail} onClose={() => setBalance(null)} />}
     </>
   )
 }

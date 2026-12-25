@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useTranslation } from 'react-i18next'
-import { Activity, BarChart3, MoreHorizontal, Plug, Power, RefreshCw, RotateCcw, Sparkles, Trash2, Timer } from 'lucide-react'
+import { Activity, BarChart3, MoreHorizontal, Plug, Power, RefreshCw, RotateCcw, Sparkles, Trash2, Timer, Wallet } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { ChatGptIcon } from '@/components/brand-icons'
 import { Button } from '@/components/ui/button'
@@ -70,10 +70,11 @@ export interface CodexAccountRowProps {
   onToggleSelect: () => void
   onTest: (id: number) => void
   onUsage: (account: CodexAccount) => void
+  onBalance: (account: CodexAccount) => void
 }
 
 /** Codex 账号表格行：选择框 / 序号 / 账号 / 状态 / 套餐 / 今日 / 请求 / 额度 / 操作 */
-export function CodexAccountRow({ account, sequence, selected, onToggleSelect, onTest, onUsage }: CodexAccountRowProps) {
+export function CodexAccountRow({ account, sequence, selected, onToggleSelect, onTest, onUsage, onBalance }: CodexAccountRowProps) {
   const { t } = useTranslation()
   const nowMs = useNowTick()
   const numFmt = localeTag()
@@ -289,6 +290,16 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
             onClick={() => onUsage(account)}
           >
             <BarChart3 className="size-[15px]" strokeWidth={1.7} />
+          </button>
+          <button
+            type="button"
+            className={ICON_BTN}
+            title={t('codex.viewBalance')}
+            aria-label={t('codex.balanceTitle', { id: account.id })}
+            aria-haspopup="dialog"
+            onClick={() => onBalance(account)}
+          >
+            <Wallet className="size-[15px]" strokeWidth={1.7} aria-hidden="true" />
           </button>
           <span aria-hidden="true" className="mx-[3px] h-4 w-[0.5px] flex-none bg-hairline" />
           <button

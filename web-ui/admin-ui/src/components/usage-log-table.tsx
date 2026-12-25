@@ -125,11 +125,13 @@ const LOG_COLS: { labelKey: string; num?: boolean }[] = [
   { labelKey: 'common.colCredits', num: true },
 ]
 
-export interface ModelFilter {
+export interface TextFilter {
   value: string | null
   options: string[]
-  onChange: (model: string | null) => void
+  onChange: (value: string | null) => void
 }
+
+export type ModelFilter = TextFilter
 
 /** 表头过滤下拉选项：id 为筛选值，label 为主文案，serial 为右侧编号 */
 export interface FilterOption {
@@ -144,21 +146,23 @@ export interface AccountFilter {
   onChange: (id: number | null) => void
 }
 
-/** 「全部模型」单选哨兵值：不可见控制字符前缀，不会与通过准入校验的模型名冲突 */
-const ALL_MODELS = '\u0001all'
+/** 不与合法模型名或 IP 冲突。 */
+const ALL_VALUES = '\u0001all'
 
-function ModelHeaderDropdown({ value, options, onChange }: ModelFilter) {
+function TextHeaderDropdown({ value, options, onChange, kind }: TextFilter & { kind: 'ip' | 'model' }) {
   const { t } = useTranslation()
+  const label = kind === 'ip' ? t('dailyStats.filterIpLabel') : t('dailyStats.filterModelLabel')
+  const all = kind === 'ip' ? t('dailyStats.filterAllIps') : t('dailyStats.filterAllModels')
   const allOptions = value && !options.includes(value) ? [value, ...options] : options
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`${t('dailyStats.filterModelLabel')}: ${value ?? t('dailyStats.filterAllModels')}`}
+          aria-label={`${label}: ${value ?? all}`}
           className="inline-flex max-w-full items-center gap-1 rounded-[4px] text-left uppercase tracking-[.07em] text-ink-3 transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
-          <span>{t('common.colModel')}</span>
+          <span>{kind === 'ip' ? t('common.colIp') : t('common.colModel')}</span>
           {value && (
             <span
               className="max-w-[96px] truncate font-mono text-[10px] font-semibold normal-case tracking-normal text-brand"
@@ -175,15 +179,15 @@ function ModelHeaderDropdown({ value, options, onChange }: ModelFilter) {
         className="max-h-[min(360px,60vh)] min-w-[188px] max-w-[300px] overflow-y-auto"
       >
         <DropdownMenuRadioGroup
-          value={value ?? ALL_MODELS}
-          onValueChange={(next) => onChange(next === ALL_MODELS ? null : next)}
+          value={value ?? ALL_VALUES}
+          onValueChange={(next) => onChange(next === ALL_VALUES ? null : next)}
         >
-          <DropdownMenuRadioItem value={ALL_MODELS}>
-            <span className="truncate">{t('dailyStats.filterAllModels')}</span>
+          <DropdownMenuRadioItem value={ALL_VALUES}>
+            <span className="truncate">{all}</span>
           </DropdownMenuRadioItem>
-          {allOptions.map((model) => (
-            <DropdownMenuRadioItem key={model} value={model}>
-              <span className="min-w-0 flex-1 truncate font-mono" title={model}>{model}</span>
+          {allOptions.map((option) => (
+            <DropdownMenuRadioItem key={option} value={option}>
+              <span className="min-w-0 flex-1 truncate font-mono" title={option}>{option}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -255,6 +259,7 @@ export function UsageLogTable({
   isLoading,
   isError = false,
   accountFilter,
+  ipFilter,
   modelFilter,
 }: {
   records: UsageRecord[]
@@ -262,6 +267,7 @@ export function UsageLogTable({
   isLoading: boolean
   isError?: boolean
   accountFilter?: AccountFilter
+  ipFilter?: TextFilter
   modelFilter?: ModelFilter
 }) {
   const { t } = useTranslation()
@@ -281,10 +287,17 @@ export function UsageLogTable({
                   </th>
                 )
               }
+              if (col.labelKey === 'common.colIp' && ipFilter) {
+                return (
+                  <th key={col.labelKey} className={TH_BASE}>
+                    <TextHeaderDropdown kind="ip" {...ipFilter} />
+                  </th>
+                )
+              }
               if (col.labelKey === 'common.colModel' && modelFilter) {
                 return (
                   <th key={col.labelKey} className={TH_BASE}>
-                    <ModelHeaderDropdown {...modelFilter} />
+                    <TextHeaderDropdown kind="model" {...modelFilter} />
                   </th>
                 )
               }

@@ -748,6 +748,10 @@
     "filterSourceLabel": "按来源过滤",
     "sourceKiro": "Kiro",
     "sourceCodex": "Codex",
+    "filterAllIps": "全部 IP",
+    "filterIpLabel": "按 IP 筛选",
+    "ipOptionsFailed": "IP 选项加载失败，下拉可能不完整",
+    "ipTotalsNote": "仅统计 IP {{ip}} 在所选区间内仍保留的已完成请求，不受分页限制",
     "filterAllModels": "全部模型",
     "filterModelLabel": "按模型过滤",
     "modelOptionsFailed": "模型选项加载失败，下拉可能不完整"

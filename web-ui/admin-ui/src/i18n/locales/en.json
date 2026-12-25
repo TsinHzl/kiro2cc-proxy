@@ -748,6 +748,10 @@
     "filterSourceLabel": "Filter by source",
     "sourceKiro": "Kiro",
     "sourceCodex": "Codex",
+    "filterAllIps": "All IPs",
+    "filterIpLabel": "Filter by IP",
+    "ipOptionsFailed": "Failed to load IP options; the dropdown may be incomplete",
+    "ipTotalsNote": "Totals include all retained completed requests from {{ip}} in this range, across all pages",
     "filterAllModels": "All Models",
     "filterModelLabel": "Filter by model",
     "modelOptionsFailed": "Failed to load model options; the dropdown may be incomplete"

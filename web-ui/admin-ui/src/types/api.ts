@@ -406,6 +406,7 @@ export interface UsageLogFilter {
   source?: UsageSource | null
   /** 已归一化的模型名；null / 未传表示不按模型过滤 */
   model?: string | null
+  ip?: string | null
 }
 
 // 每日用量汇总

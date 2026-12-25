@@ -258,6 +258,7 @@ function FootText({ children, title }: { children: ReactNode; title?: string }) 
  * 四项单行指标条：CST 闭区间 [from, to] 的日报总计（全部留存记录，不受分页与截断影响）
  */
 export function UsageMetricsBar({
+  ip,
   daily,
   from,
   to,
@@ -267,6 +268,7 @@ export function UsageMetricsBar({
   page,
   totalPages,
 }: {
+  ip?: string | null
   daily: DailySummary[] | undefined
   from: string
   to: string
@@ -308,7 +310,7 @@ export function UsageMetricsBar({
     ? t(hasDaily ? 'dailyStats.totalsRefreshFailed' : 'common.loadFailed')
     : isDailyLoading
       ? t('common.loading')
-      : t('dailyStats.totalsRetainedNote')
+      : ip ? t('dailyStats.ipTotalsNote', { ip }) : t('dailyStats.totalsRetainedNote')
 
   return (
     <div className="shrink-0" aria-busy={isDailyLoading}>

@@ -578,11 +578,12 @@ pub async fn get_daily_usage(
         let error = AdminErrorResponse::internal_error("用量追踪未启用");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
     };
-    let filter = match parse_usage_filter(&state, &params) {
+    let filter = match parse_log_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
-    Json(tracker.get_daily_summaries_filtered(filter)).into_response()
+    let tracker = std::sync::Arc::clone(tracker);
+    usage_json(move || tracker.get_daily_summaries_filtered(filter)).await
 }
 
 /// GET /api/admin/usage/daily/{date}/records?page=1&page_size=50&api_key_id=1&credential_id=2&model=claude-opus-4.6
@@ -599,7 +600,7 @@ pub async fn get_daily_usage_records(
     if !is_valid_date(&date) {
         return bad_request("date 须为 YYYY-MM-DD 格式");
     }
-    let filter = match parse_usage_filter(&state, &params) {
+    let filter = match parse_log_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -648,7 +649,7 @@ pub async fn get_usage_records(
         Ok(range) => (range.0.to_string(), range.1.to_string()),
         Err(message) => return bad_request(message),
     };
-    let filter = match parse_usage_filter(&state, &params) {
+    let filter = match parse_log_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -702,11 +703,56 @@ pub async fn get_usage_by_model(
     } else {
         None
     };
+    let filter = match parse_log_filter(&state, &params) {
+        Ok(f) => f,
+        Err(message) => return bad_request(message),
+    };
+    let tracker = std::sync::Arc::clone(tracker);
+    let range = range.map(|(from, to)| (from.to_owned(), to.to_owned()));
+    usage_json(move || {
+        let range = range
+            .as_ref()
+            .map(|(from, to)| (from.as_str(), to.as_str()));
+        tracker.get_model_summaries_filtered(range, filter)
+    })
+    .await
+}
+
+async fn usage_json<T: Serialize + Send + 'static>(
+    query: impl FnOnce() -> T + Send + 'static,
+) -> Response {
+    match tokio::task::spawn_blocking(query).await {
+        Ok(data) => Json(data).into_response(),
+        Err(e) => {
+            tracing::error!("查询使用日志失败: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(AdminErrorResponse::internal_error("查询使用日志失败")),
+            )
+                .into_response()
+        }
+    }
+}
+
+/// GET /api/admin/usage/ips：按日期及其他条件列出 IP，不受自身筛选和分页限制。
+pub async fn get_usage_ips(
+    State(state): State<AdminState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let Some(tracker) = &state.usage_tracker else {
+        let error = AdminErrorResponse::internal_error("用量追踪未启用");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+    };
+    let (from, to) = match parse_cst_date_range(&params) {
+        Ok((from, to)) => (from.to_owned(), to.to_owned()),
+        Err(message) => return bad_request(message),
+    };
     let filter = match parse_usage_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
-    Json(tracker.get_model_summaries_filtered(range, filter)).into_response()
+    let tracker = std::sync::Arc::clone(tracker);
+    usage_json(move || tracker.get_usage_ips(&from, &to, &filter)).await
 }
 
 /// GET /api/admin/usage/models?api_key_id=1&credential_id=2&from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -727,7 +773,7 @@ pub async fn get_usage_models(
     } else {
         None
     };
-    let filter = match parse_usage_filter(&state, &params) {
+    let filter = match parse_log_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -755,6 +801,20 @@ pub async fn get_usage_models(
 fn bad_request(message: &str) -> Response {
     let error = AdminErrorResponse::invalid_request(message);
     (StatusCode::BAD_REQUEST, Json(error)).into_response()
+}
+
+fn parse_log_filter(
+    state: &AdminState,
+    params: &std::collections::HashMap<String, String>,
+) -> Result<UsageFilter, &'static str> {
+    let mut filter = parse_usage_filter(state, params)?;
+    filter.ip = params
+        .get("ip")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse().map_err(|_| "ip 须为有效的 IPv4 或 IPv6 地址"))
+        .transpose()?;
+    Ok(filter)
 }
 
 /// 解析可选的 `api_key_id` / `credential_id` / `codex_account_id` / `source` / `model` 过滤参数
@@ -810,6 +870,7 @@ fn parse_usage_filter(
         codex,
         source,
         model,
+        ip: None,
     })
 }
 
@@ -861,7 +922,7 @@ pub async fn download_usage_records(
         Ok(range) => (range.0.to_string(), range.1.to_string()),
         Err(message) => return bad_request(message),
     };
-    let filter = match parse_usage_filter(&state, &params) {
+    let filter = match parse_log_filter(&state, &params) {
         Ok(f) => f,
         Err(message) => return bad_request(message),
     };
@@ -1663,6 +1724,55 @@ mod tests {
             status,
             serde_json::from_slice(&body).expect("解析响应体失败"),
         )
+    }
+
+    #[tokio::test]
+    async fn test_usage_ip_filter_records_totals_and_csv() {
+        let (state, tracker, _guard) = admin_state_with_usage_tracker();
+        for (ip, model, outcome) in [
+            ("2001:db8::1", "first", None),
+            ("2001:0db8::1", "first", Some("failed")),
+            ("192.0.2.1", "second", None),
+        ] {
+            let rec: crate::model::usage::UsageRecord = serde_json::from_value(serde_json::json!({
+                "apiKeyId": 1, "model": model, "clientIp": ip, "outcome": outcome,
+                "inputTokens": 100, "outputTokens": 10, "estimatedCost": 1.0,
+                "cacheCreation5mInputTokens": 0, "cacheCreation1hInputTokens": 0,
+                "createdAt": "2026-10-01T16:00:00Z"
+            }))
+            .unwrap();
+            if rec.is_completed() {
+                tracker.daily.write().add(&rec);
+            }
+            tracker.records.write().push(rec);
+        }
+        let q = "from=2026-10-02&to=2026-10-02&ip=2001:db8::1";
+        let (status, page) = call_usage_records(state.clone(), &format!("{q}&page_size=1")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["total"], 2);
+        assert_eq!(page["records"].as_array().unwrap().len(), 1);
+        let (_, models) = call_usage_models(state.clone(), q).await;
+        assert_eq!(models, serde_json::json!(["first"]));
+        let (_, grouped) = call_usage_by_model(state.clone(), q).await;
+        assert_eq!(grouped.as_array().unwrap().len(), 1);
+        assert_eq!(grouped[0]["requests"], 1);
+        let response = get_daily_usage(
+            State(state.clone()),
+            axum::extract::Query(parse_test_query(q)),
+        )
+        .await
+        .into_response();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let daily: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(daily[0]["totalRequests"], 1);
+        assert_eq!(daily[0]["totalCost"], 1.0);
+        let (_, status, csv) = call_download(state.clone(), q).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(csv.contains("2001:db8::1") && !csv.contains("192.0.2.1"));
+        let (status, _) = call_usage_records(state, "from=2026-10-02&to=2026-10-02&ip=bad").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

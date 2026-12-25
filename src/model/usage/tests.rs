@@ -2086,6 +2086,7 @@ fn test_usage_filter_matching_semantics() {
         codex: None,
         source: None,
         model: None,
+        ip: None,
     };
     assert!(both.matches_record(&rec(1, Some(7))));
     assert!(!both.matches_record(&rec(1, None)));
@@ -2101,6 +2102,7 @@ fn test_usage_filter_matching_semantics() {
         codex: None,
         source: None,
         model: None,
+        ip: None,
     };
     assert!(key_only.matches_record(&rec(1, None)));
     assert!(key_only.matches_record(&rec(1, Some(7))));
@@ -2114,6 +2116,7 @@ fn test_usage_filter_matching_semantics() {
         codex: None,
         source: None,
         model: None,
+        ip: None,
     };
     assert!(acct_only.matches_record(&rec(9, Some(7))));
     assert!(!acct_only.matches_record(&rec(9, None)));
@@ -2368,10 +2371,41 @@ async fn test_model_summaries_group_range_and_filter() {
             codex: None,
             source: None,
             model: None,
+            ip: None,
         },
     );
     assert_eq!(acct2.len(), 1);
     assert_eq!(acct2[0].model, "claude-sonnet-4.5");
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_usage_ips_filter_before_dedup_and_respect_cst() {
+    let path = temp_usage_path("usage_ips");
+    let tracker = UsageTracker::load(&path).unwrap();
+    for (ip, model, at) in [
+        ("192.0.2.1", "first", "2026-10-01T15:59:59Z"),
+        ("2001:db8::1", "first", "2026-10-01T16:00:00Z"),
+        ("2001:0db8::1", "first", "2026-10-02T00:00:00Z"),
+        ("192.0.2.2", "second", "2026-10-02T00:00:00Z"),
+        ("invalid", "first", "2026-10-02T00:00:00Z"),
+    ] {
+        let rec = serde_json::from_value(serde_json::json!({
+            "apiKeyId": 1, "model": model, "clientIp": ip, "createdAt": at,
+            "inputTokens": 1, "outputTokens": 1, "estimatedCost": 0.0,
+            "cacheCreation5mInputTokens": 0, "cacheCreation1hInputTokens": 0
+        }))
+        .unwrap();
+        tracker.records.write().push(rec);
+    }
+    let filter = super::UsageFilter {
+        model: Some("first".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        tracker.get_usage_ips("2026-10-02", "2026-10-02", &filter),
+        ["2001:db8::1"]
+    );
     cleanup_usage_path(&path);
 }
 

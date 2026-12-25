@@ -62,6 +62,7 @@ import {
   getUsageRecordsByRange,
   getUsageByModel,
   getUsageModels,
+  getUsageIps,
   getThrottleLogs,
   getFailureLogs,
   getModels,
@@ -754,11 +755,11 @@ export function useDailyUsage(filter?: UsageLogFilter) {
   const credentialId = filter?.credentialId ?? null
   const source = filter?.source ?? null
   const model = filter?.model ?? null
-  const hasFilter = apiKeyId !== null || credentialId !== null || source !== null || model !== null
+  const ip = filter?.ip ?? null
+  const hasFilter = apiKeyId !== null || credentialId !== null || source !== null || model !== null || ip !== null
   return useQuery({
-    queryKey: hasFilter ? ['dailyUsage', apiKeyId, credentialId, model, source] : ['dailyUsage'],
-    queryFn: () =>
-      getDailyUsage(hasFilter ? { apiKeyId, credentialId, model, source } : undefined),
+    queryKey: hasFilter ? ['dailyUsage', apiKeyId, credentialId, model, source, ip] : ['dailyUsage'],
+    queryFn: () => getDailyUsage(hasFilter ? filter : undefined),
     refetchInterval: 60000,
   })
 }
@@ -774,9 +775,8 @@ export function useDailyUsageRecords(
   const source = filter?.source ?? null
   const model = filter?.model ?? null
   return useQuery({
-    queryKey: ['dailyUsageRecords', date, page, pageSize, apiKeyId, credentialId, model, source],
-    queryFn: () =>
-      getDailyUsageRecords(date, page, pageSize, { apiKeyId, credentialId, model, source }),
+    queryKey: ['dailyUsageRecords', date, page, pageSize, apiKeyId, credentialId, model, source, filter?.ip ?? null],
+    queryFn: () => getDailyUsageRecords(date, page, pageSize, filter),
     enabled: !!date,
   })
 }
@@ -803,9 +803,9 @@ export function useUsageRecordsByRange(
       credentialId,
       model,
       source,
+      filter?.ip ?? null,
     ],
-    queryFn: () =>
-      getUsageRecordsByRange(from, to, page, pageSize, { apiKeyId, credentialId, model, source }),
+    queryFn: () => getUsageRecordsByRange(from, to, page, pageSize, filter),
     enabled: !!from && !!to,
   })
 }
@@ -815,13 +815,14 @@ export function useUsageByModel(from?: string, to?: string, filter?: UsageLogFil
   const credentialId = filter?.credentialId ?? null
   const source = filter?.source ?? null
   const model = filter?.model ?? null
+  const ip = filter?.ip ?? null
   return useQuery({
-    queryKey: ['usageByModel', from ?? null, to ?? null, apiKeyId, credentialId, model, source],
-    queryFn: () => getUsageByModel(from, to, { apiKeyId, credentialId, model, source }),
+    queryKey: ['usageByModel', from ?? null, to ?? null, apiKeyId, credentialId, model, source, ip],
+    queryFn: () => getUsageByModel(from, to, filter),
     placeholderData: (previousData, previousQuery) => {
       if (credentialId != null && credentialId < 0) return undefined
       const key = previousQuery?.queryKey
-      return key && key[key.length - 1] === source ? previousData : undefined
+      return key && key[key.length - 2] === source && key[key.length - 1] === ip ? previousData : undefined
     },
     refetchInterval: 60000,
   })
@@ -831,9 +832,18 @@ export function useUsageModels(from?: string, to?: string, filter?: UsageLogFilt
   const apiKeyId = filter?.apiKeyId ?? null
   const credentialId = filter?.credentialId ?? null
   const source = filter?.source ?? null
+  const ip = filter?.ip ?? null
   return useQuery({
-    queryKey: ['usageModels', from ?? null, to ?? null, apiKeyId, credentialId, source],
-    queryFn: () => getUsageModels(from, to, { apiKeyId, credentialId, source }),
+    queryKey: ['usageModels', from ?? null, to ?? null, apiKeyId, credentialId, source, ip],
+    queryFn: () => getUsageModels(from, to, { apiKeyId, credentialId, source, ip }),
+    refetchInterval: 60000,
+  })
+}
+
+export function useUsageIps(from: string, to: string, { apiKeyId, credentialId, source, model }: UsageLogFilter) {
+  return useQuery({
+    queryKey: ['usageIps', from, to, apiKeyId, credentialId, source, model],
+    queryFn: () => getUsageIps(from, to, { apiKeyId, credentialId, source, model }),
     refetchInterval: 60000,
   })
 }

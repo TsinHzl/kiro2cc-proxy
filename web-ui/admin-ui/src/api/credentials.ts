@@ -460,6 +460,7 @@ export function downloadUsageRecordsCsv(
   const params: Record<string, string> = { from, to }
   if (filter?.apiKeyId != null) params.api_key_id = String(filter.apiKeyId)
   if (filter?.model) params.model = filter.model
+  if (filter?.ip) params.ip = filter.ip
   for (const [key, id] of Object.entries(accountFilter(filter?.credentialId))) params[key] = String(id)
   Object.assign(params, sourceFilter(filter?.source))
   return downloadFile('/api/admin/usage/records/download', params, `usage-logs-${from}_${to}.csv`)
@@ -695,6 +696,7 @@ export async function getDailyUsage(filter?: UsageLogFilter): Promise<DailySumma
   const params: Record<string, string | number> = {}
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
   if (filter?.model) params.model = filter.model
+  if (filter?.ip) params.ip = filter.ip
   Object.assign(params, accountFilter(filter?.credentialId), sourceFilter(filter?.source))
   const { data } = await api.get<DailySummary[]>('/usage/daily', {
     params: Object.keys(params).length > 0 ? params : undefined,
@@ -711,6 +713,7 @@ export async function getDailyUsageRecords(
   const params: Record<string, string | number> = { page, page_size: pageSize }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
   if (filter?.model) params.model = filter.model
+  if (filter?.ip) params.ip = filter.ip
   Object.assign(params, accountFilter(filter?.credentialId), sourceFilter(filter?.source))
   const { data } = await api.get<UsageRecordsResponse>(
     `/usage/daily/${date}/records`,
@@ -730,6 +733,7 @@ export async function getUsageRecordsByRange(
   const params: Record<string, string | number> = { from, to, page, page_size: pageSize }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
   if (filter?.model) params.model = filter.model
+  if (filter?.ip) params.ip = filter.ip
   Object.assign(params, accountFilter(filter?.credentialId), sourceFilter(filter?.source))
   const { data } = await api.get<UsageRecordsResponse>('/usage/records', {
     params,
@@ -750,6 +754,7 @@ export async function getUsageByModel(
   }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
   if (filter?.model) params.model = filter.model
+  if (filter?.ip) params.ip = filter.ip
   Object.assign(params, accountFilter(filter?.credentialId), sourceFilter(filter?.source))
   const { data } = await api.get<ModelUsage[]>('/usage/by-model', { params })
   return data
@@ -767,8 +772,18 @@ export async function getUsageModels(
     params.to = to
   }
   if (filter?.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter?.ip) params.ip = filter.ip
   Object.assign(params, accountFilter(filter?.credentialId), sourceFilter(filter?.source))
   const { data } = await api.get<string[]>('/usage/models', { params })
+  return data
+}
+
+export async function getUsageIps(from: string, to: string, filter: UsageLogFilter): Promise<string[]> {
+  const params: Record<string, string | number> = { from, to }
+  if (filter.apiKeyId != null) params.api_key_id = filter.apiKeyId
+  if (filter.model) params.model = filter.model
+  Object.assign(params, accountFilter(filter.credentialId), sourceFilter(filter.source))
+  const { data } = await api.get<string[]>('/usage/ips', { params })
   return data
 }
 

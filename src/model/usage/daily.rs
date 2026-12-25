@@ -29,6 +29,7 @@ pub struct UsageFilter {
     pub source: Option<UsageSource>,
     /// 归一化后的模型名（与 canonical_model_name 同口径）；None 表示不按模型过滤
     pub model: Option<String>,
+    pub ip: Option<std::net::IpAddr>,
 }
 
 impl UsageFilter {
@@ -57,6 +58,9 @@ impl UsageFilter {
                 .credential_id
                 .is_none_or(|cid| r.credential_id == Some(cid))
             && self.matches_source(r.codex.is_some())
+            && self
+                .ip
+                .is_none_or(|ip| r.client_ip.as_deref().and_then(|s| s.parse().ok()) == Some(ip))
     }
 
     /// 模型维度过滤：原始名直接等于筛选值时短路，否则按归一化结果比较
@@ -321,6 +325,20 @@ impl UsageTracker {
         }
     }
 
+    pub(crate) fn get_usage_ips(&self, from: &str, to: &str, filter: &UsageFilter) -> Vec<String> {
+        let Some((start, end)) = super::aggregate::cst_date_range_to_utc(from, to) else {
+            return Vec::new();
+        };
+        let ips = self
+            .records
+            .read()
+            .iter()
+            .filter(|r| start <= r.created_at && r.created_at < end && filter.matches_record(r))
+            .filter_map(|r| r.client_ip.as_deref()?.parse::<std::net::IpAddr>().ok())
+            .collect::<std::collections::BTreeSet<_>>();
+        ips.into_iter().map(|ip| ip.to_string()).collect()
+    }
+
     /// 指定时间范围与 API Key / 账号筛选下出现过的模型（归一化去重，按字典序）；
     /// 忽略 `filter.model` 自身，供模型下拉选项使用。
     pub fn get_usage_models(
@@ -331,7 +349,7 @@ impl UsageTracker {
         use std::collections::{BTreeSet, HashSet};
         let mut models = BTreeSet::new();
         // 日汇总：读锁止于块尾，不与 records 锁嵌套（全仓锁序保持 records → daily）
-        {
+        if filter.ip.is_none() {
             let daily = self.daily.read();
             let mut seen: HashSet<&str> = HashSet::new();
             for (k, _) in daily.iter() {
@@ -394,15 +412,38 @@ impl UsageTracker {
         self.get_daily_summaries_filtered(UsageFilter::default())
     }
 
+    /// 日汇总没有 IP 维度；仅在选中 IP 时用留存的已完成明细临时聚合。
+    fn visit_usage_totals(
+        &self,
+        filter: &UsageFilter,
+        mut visit: impl FnMut(&DailyKey, &DayTotals),
+    ) {
+        if filter.ip.is_none() {
+            for (k, t) in self.daily.read().iter() {
+                if filter.matches_daily_key(k) {
+                    visit(k, t);
+                }
+            }
+            return;
+        }
+        let mut daily = super::DailyStore::default();
+        for r in self.records.read().iter() {
+            if r.is_completed() && filter.matches_record(r) {
+                daily.add(r);
+            }
+        }
+        for (k, t) in daily.iter() {
+            visit(k, t);
+        }
+    }
+
     /// 按 CST（UTC+8）日期聚合满足过滤条件（API Key / 账号 / 模型）的请求，返回按日期降序的汇总列表
     pub fn get_daily_summaries_filtered(&self, filter: UsageFilter) -> Vec<DailySummary> {
         use std::collections::BTreeMap;
         let mut map: BTreeMap<String, DayTotals> = BTreeMap::new();
-        for (k, t) in self.daily.read().iter() {
-            if filter.matches_daily_key(k) {
-                map.entry(k.date.clone()).or_default().merge(t);
-            }
-        }
+        self.visit_usage_totals(&filter, |k, t| {
+            map.entry(k.date.clone()).or_default().merge(t);
+        });
         let mut result: Vec<DailySummary> = map
             .into_iter()
             .map(|(date, t)| DailySummary {
@@ -421,7 +462,7 @@ impl UsageTracker {
     }
 
     /// 按模型聚合日汇总：range 为 CST 闭区间 [from, to]，None 表示不限日期；叠加 API Key / 账号 / 模型过滤。
-    /// 读日汇总而非明细缓冲，只含已完成请求，不受明细截断影响；按 credits 降序。
+    /// 仅含已完成请求，按 credits 降序；筛选 IP 时限于留存明细。
     pub fn get_model_summaries_filtered(
         &self,
         range: Option<(&str, &str)>,
@@ -429,17 +470,14 @@ impl UsageTracker {
     ) -> Vec<ModelUsage> {
         use std::collections::BTreeMap;
         let mut map: BTreeMap<String, DayTotals> = BTreeMap::new();
-        for (k, t) in self.daily.read().iter() {
-            if !filter.matches_daily_key(k) {
-                continue;
-            }
+        self.visit_usage_totals(&filter, |k, t| {
             if range.is_some_and(|(from, to)| k.date.as_str() < from || k.date.as_str() > to) {
-                continue;
+                return;
             }
             map.entry(canonical_model_name(&k.model))
                 .or_default()
                 .merge(t);
-        }
+        });
         let mut result: Vec<ModelUsage> = map
             .into_iter()
             .map(|(model, t)| ModelUsage {

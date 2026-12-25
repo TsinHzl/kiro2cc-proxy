@@ -127,6 +127,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [dailyCredentialId, setDailyCredentialId] = useState<number | null>(null)
   const [dailySource, setDailySource] = useState<UsageSource | null>(null)
   const [dailyModel, setDailyModel] = useState<string | null>(null)
+  const [dailyIp, setDailyIp] = useState<string | null>(null)
   // 每日统计汇总页的区间选择：提升持有，下钻日明细返回后保持
   const [dailySummaryRange, setDailySummaryRange] = useState<SummaryRangeKey>('7')
   const [dailySummaryCustomRange, setDailySummaryCustomRange] = useState<CustomRange | null>(null)
@@ -427,6 +428,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setDailyCredentialId(credentialId)
     setDailySource(null)
     setDailyModel(null)
+    setDailyIp(null)
     setDailyFromSidebar(true)
     setDailyDetailFromSummary(false)
     if (jump.kind === 'preset') {
@@ -984,6 +986,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
             onSourceChange={setDailySource}
             model={dailyModel}
             onModelChange={setDailyModel}
+            ip={dailyIp}
+            onIpChange={setDailyIp}
           />
         ) : dailyView === 'summary' ? (
           <DailySummaryPage
@@ -1070,6 +1074,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
             setDailyCredentialId(null)
             setDailySource('kiro')
             setDailyModel(null)
+            setDailyIp(null)
             setDailyDetailFromSummary(false)
           }}
           onOpenDocs={() => { setActiveTab('docs'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) }}

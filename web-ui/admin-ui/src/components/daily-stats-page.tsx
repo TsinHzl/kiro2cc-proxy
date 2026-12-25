@@ -19,8 +19,8 @@ import { ModelAggPanel } from '@/components/model-agg-panel'
 import { PageHead } from '@/components/page-head'
 import { PANEL, PANEL_FOOT, PANEL_TITLE, Pager, TableScroll } from '@/components/table-kit'
 import { Segmented, Toolbar } from '@/components/toolbar'
-import { UsageLogTable, type AccountFilter, type ModelFilter } from '@/components/usage-log-table'
-import { useDailyUsage, useDailyUsageRecords, useUsageModels, useUsageRecordsByRange } from '@/hooks/use-credentials'
+import { UsageLogTable, type AccountFilter, type ModelFilter, type TextFilter } from '@/components/usage-log-table'
+import { useDailyUsage, useDailyUsageRecords, useUsageIps, useUsageModels, useUsageRecordsByRange } from '@/hooks/use-credentials'
 import { useIpGeo } from '@/hooks/use-ip-geo'
 import { downloadUsageRecordsCsv } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
@@ -42,6 +42,8 @@ interface DailyStatsPageProps {
   onSourceChange: (source: UsageSource | null) => void
   model: string | null
   onModelChange: (model: string | null) => void
+  ip: string | null
+  onIpChange: (ip: string | null) => void
 }
 
 export type RangeKey = 'today' | '7' | '14' | '30' | 'custom'
@@ -53,6 +55,7 @@ const REFRESH_QUERY_ROOTS = [
   'usageRecordsByRange',
   'usageByModel',
   'usageModels',
+  'usageIps',
 ] as const
 
 export function DailyStatsPage({
@@ -71,10 +74,12 @@ export function DailyStatsPage({
   onSourceChange,
   model,
   onModelChange,
+  ip,
+  onIpChange,
 }: DailyStatsPageProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const filter: UsageLogFilter = { apiKeyId, credentialId, source, model }
+  const filter: UsageLogFilter = { apiKeyId, credentialId, source, model, ip }
   // 保持无条件挂载：60s 轮询触发重渲染驱动今日视图跨午夜滚动日期（不依赖区间模式被选中）
   const { data: dailyUsage, isLoading, isError } = useDailyUsage(filter)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -93,6 +98,8 @@ export function DailyStatsPage({
       : (fixedRangeObj ?? { from: todayCst, to: todayCst })
   const { data: usageModels, isError: modelsError } =
     useUsageModels(displayRange.from, displayRange.to, filter)
+  const { data: usageIps, isError: ipsError } = useUsageIps(displayRange.from, displayRange.to, filter)
+  const ipFilter = { value: ip, options: usageIps ?? [], onChange: onIpChange }
   const accountOptions = useAccountFilterOptions()
   // 账号与来源属于同一维度：切换账号时清掉不匹配的来源
   const handleAccountChange = (id: number | null) => {
@@ -213,6 +220,11 @@ export function DailyStatsPage({
       />
 
       <Toolbar className="-mt-1.5 pb-[14px] pt-0 2xl:hidden">{filterControls}</Toolbar>
+      {ipsError && (
+        <p role="alert" className="pb-2 text-[11.5px] text-danger">
+          {t('dailyStats.ipOptionsFailed')}
+        </p>
+      )}
       {modelsError && (
         <p role="alert" className="pb-2 text-[11.5px] text-danger">
           {t('dailyStats.modelOptionsFailed')}
@@ -227,6 +239,7 @@ export function DailyStatsPage({
           dailyError={isError}
           filter={filter}
           accountFilter={accountFilter}
+          ipFilter={ipFilter}
           modelFilter={modelFilter}
         />
       ) : range === 'custom' && customRange ? (
@@ -237,6 +250,7 @@ export function DailyStatsPage({
           dailyError={isError}
           filter={filter}
           accountFilter={accountFilter}
+          ipFilter={ipFilter}
           modelFilter={modelFilter}
         />
       ) : fixedRangeObj ? (
@@ -247,6 +261,7 @@ export function DailyStatsPage({
           dailyError={isError}
           filter={filter}
           accountFilter={accountFilter}
+          ipFilter={ipFilter}
           modelFilter={modelFilter}
         />
       ) : (
@@ -256,6 +271,7 @@ export function DailyStatsPage({
           dailyError={isError}
           filter={filter}
           accountFilter={accountFilter}
+          ipFilter={ipFilter}
           modelFilter={modelFilter}
         />
       )}
@@ -282,6 +298,7 @@ interface DailyTotalsProps {
   dailyError: boolean
   filter: UsageLogFilter
   accountFilter: AccountFilter
+  ipFilter: TextFilter
   modelFilter: ModelFilter
 }
 
@@ -298,7 +315,7 @@ const TODAY_PAGE_SIZE = 100
  * - 与 DailyDetailPage 的差异：无独立 PageHead/面包屑（tab 内嵌在本页），
  *   复用其明细表体 UsageLogTable
  */
-function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilter, modelFilter }: DailyTotalsProps) {
+function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilter, ipFilter, modelFilter }: DailyTotalsProps) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const todayCst = cstDateString(0)
@@ -310,7 +327,7 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilt
   )
 
   // 跨 CST 午夜日期滚动或切换过滤条件后重置回第一页，避免停留在已越界的旧页码
-  const queryKey = `${todayCst}|${filter.apiKeyId ?? ''}|${filter.credentialId ?? ''}|${filter.source ?? ''}|${filter.model ?? ''}`
+  const queryKey = JSON.stringify([todayCst, filter])
   const [lastQueryKey, setLastQueryKey] = useState(queryKey)
   if (lastQueryKey !== queryKey) {
     setLastQueryKey(queryKey)
@@ -327,6 +344,7 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilt
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <UsageMetricsBar
+        ip={filter.ip}
         daily={daily}
         from={todayCst}
         to={todayCst}
@@ -351,6 +369,7 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilt
               isLoading={isLoading}
               isError={isError}
               accountFilter={accountFilter}
+              ipFilter={ipFilter}
               modelFilter={modelFilter}
             />
           </TableScroll>
@@ -386,13 +405,14 @@ function CustomRangeRecordsView({
   dailyError,
   filter,
   accountFilter,
+  ipFilter,
   modelFilter,
 }: { range: CustomRange } & DailyTotalsProps) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
 
   // 重新应用新区间或切换过滤条件后重置回第一页，避免残留页码越界（与今日视图跨午夜重置同模式）
-  const rangeKey = `${range.from}~${range.to}|${filter.apiKeyId ?? ''}|${filter.credentialId ?? ''}|${filter.source ?? ''}|${filter.model ?? ''}`
+  const rangeKey = JSON.stringify([range.from, range.to, filter])
   const [lastRangeKey, setLastRangeKey] = useState(rangeKey)
   if (lastRangeKey !== rangeKey) {
     setLastRangeKey(rangeKey)
@@ -418,6 +438,7 @@ function CustomRangeRecordsView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <UsageMetricsBar
+        ip={filter.ip}
         daily={daily}
         from={range.from}
         to={range.to}
@@ -451,6 +472,7 @@ function CustomRangeRecordsView({
               isLoading={isLoading}
               isError={isError}
               accountFilter={accountFilter}
+              ipFilter={ipFilter}
               modelFilter={modelFilter}
             />
           </TableScroll>

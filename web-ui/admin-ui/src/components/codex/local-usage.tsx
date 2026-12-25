@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Activity, Clock, Hash } from 'lucide-react'
+import { useNowTick } from '@/hooks/use-now-tick'
 import { Card } from '@/components/ui/card'
 import { Segmented } from '@/components/toolbar'
 import { Ring } from '@/components/metrics'
@@ -8,11 +9,13 @@ import { CompactMetric, DistributionRow, HighlightStrip, SignalRow, TokenBar } f
 import { fmtInt, fmtAvg, metricPercent } from '@/components/account-usage-dialog/format'
 import { formatCost } from '@/components/usage-log-table'
 import { formatAvgDuration } from '@/lib/account-usage'
+import { formatResetTime } from '@/lib/codex-reset-credits'
 import { formatCompactToken } from '@/lib/locale'
 import { measure, rank, summarize, tokens, type Metric } from '@/lib/codex-usage'
-import type { CodexStats, CodexTotals } from '@/types/codex'
+import type { CodexStats, CodexTotals, CodexUsage } from '@/types/codex'
 
 type Props = { stats: CodexStats }
+type OverviewProps = Props & { usage: CodexUsage }
 const usd = (n: number) => n > 0 && n < 0.01 ? formatCost(n) : `$${n.toFixed(2)}`
 const duration = (q: CodexStats['quality']) => formatAvgDuration(q.avgDurationMs, q.durationSamples)
 
@@ -47,8 +50,11 @@ export function UsageTrend({ rows, title, format, precise = format }: {
   )
 }
 
-function Overview({ stats, days }: Props & { days: number }) {
+function Overview({ stats, days, usage }: OverviewProps & { days: number }) {
   const { t } = useTranslation()
+  const nowMs = useNowTick()
+  const reset5h = formatResetTime(usage.reset5hAt, nowMs)
+  const reset7d = formatResetTime(usage.reset7dAt, nowMs)
   const s = summarize(stats)
   const today = stats.history[stats.toDate]
   return <>
@@ -71,6 +77,8 @@ function Overview({ stats, days }: Props & { days: number }) {
           <SignalRow label={t('usageDetail.requests')} value={fmtInt(today?.requests ?? 0)} />
           <SignalRow label={t('usageDetail.tokens')} value={formatCompactToken(today ? tokens(today) : 0)} />
           <SignalRow label={t('codexStats.cost')} value={usd(today?.cost ?? 0)} />
+          <SignalRow label={t('usageDetail.nextReset', { window: '5h' })} value={reset5h ?? '—'} />
+          <SignalRow label={t('usageDetail.nextReset', { window: '7d' })} value={reset7d ?? '—'} />
         </Card>
         <Card className="space-y-3 p-4">
           <strong>{t('usageDetail.dailyBaseline')}</strong>
@@ -163,9 +171,9 @@ function Quality({ stats }: Props) {
   </>
 }
 
-export function LocalUsage({ stats, tab, days }: Props & { tab: 'overview' | 'detail' | 'quality'; days: number }) {
+export function LocalUsage({ stats, usage, tab, days }: OverviewProps & { tab: 'overview' | 'detail' | 'quality'; days: number }) {
   const { t } = useTranslation()
   if (!stats.total.requests) return <p className="py-12 text-center text-ink-3">{t('usageDetail.noData')}</p>
-  if (tab === 'overview') return <Overview stats={stats} days={days} />
+  if (tab === 'overview') return <Overview stats={stats} days={days} usage={usage} />
   return tab === 'detail' ? <Detail stats={stats} /> : <Quality stats={stats} />
 }

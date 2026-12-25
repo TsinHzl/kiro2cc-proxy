@@ -1389,6 +1389,7 @@
     "avgResponse": "平均响应",
     "trendEmpty": "暂无趋势数据",
     "todayOverview": "今日概览",
+    "nextReset": "{{window}} 下次重置",
     "requests": "请求",
     "tokens": "Token",
     "todayCredits": "今日 Credits",

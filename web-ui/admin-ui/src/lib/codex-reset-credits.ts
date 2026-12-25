@@ -36,3 +36,14 @@ export function formatCreditExpiry(iso: string, offsetMinutes = 480): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
 }
+
+/** 格式化未来的重置时间；缺失、无效或已过期返回 null */
+export function formatResetTime(
+  iso: string | null | undefined,
+  nowMs = Date.now(),
+  offsetMinutes = 480,
+): string | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  return Number.isFinite(ms) && ms > nowMs ? formatCreditExpiry(iso, offsetMinutes) : null
+}

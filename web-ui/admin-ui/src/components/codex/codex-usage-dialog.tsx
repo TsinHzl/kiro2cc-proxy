@@ -77,7 +77,7 @@ export function CodexUsageDialog({ account, onClose }: Props) {
                 </Button>
               </div>
               {stats.isPending ? t('common.loading') : stats.isError ? t('common.loadFailed') :
-                <LocalUsage stats={stats.data} tab={tab} days={days} />}
+                <LocalUsage stats={stats.data} usage={account.usage} tab={tab} days={days} />}
               </>}
             </div>
           </div>

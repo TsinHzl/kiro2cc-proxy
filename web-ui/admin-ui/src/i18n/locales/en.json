@@ -1391,6 +1391,7 @@
     "avgResponse": "Avg response",
     "trendEmpty": "No trend data",
     "todayOverview": "Today overview",
+    "nextReset": "Next {{window}} reset",
     "requests": "Requests",
     "tokens": "Tokens",
     "todayCredits": "Today's credits",

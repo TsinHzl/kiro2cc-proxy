@@ -77,7 +77,9 @@ function Overview({ stats, days, usage }: OverviewProps & { days: number }) {
           <SignalRow label={t('usageDetail.requests')} value={fmtInt(today?.requests ?? 0)} />
           <SignalRow label={t('usageDetail.tokens')} value={formatCompactToken(today ? tokens(today) : 0)} />
           <SignalRow label={t('codexStats.cost')} value={usd(today?.cost ?? 0)} />
-          <SignalRow label={t('usageDetail.nextReset', { window: '5h' })} value={reset5h ?? '—'} />
+          {Number.isFinite(usage.percent5h) && (
+            <SignalRow label={t('usageDetail.nextReset', { window: '5h' })} value={reset5h ?? '—'} />
+          )}
           <SignalRow label={t('usageDetail.nextReset', { window: '7d' })} value={reset7d ?? '—'} />
         </Card>
         <Card className="space-y-3 p-4">

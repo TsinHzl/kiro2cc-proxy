@@ -1,10 +1,12 @@
-import { Activity, KeyRound, User, Wallet } from 'lucide-react'
+import { Activity, Boxes, KeyRound, User, Wallet } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { CopyButton } from '@/components/copy-button'
+import { ModalityIcons } from '@/components/modality-icons'
 import { Card } from '@/components/ui/card'
 import { CardHeader } from '@/components/ui/card-header'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
+import { useCodexAccountSupportedModels } from '@/hooks/use-codex'
 import { useNowTick } from '@/hooks/use-now-tick'
 import { codexStatusVisual, planLabel, planTone, resetSeconds } from '@/lib/codex'
 import { formatDateTime, formatTokenCount } from '@/lib/locale'
@@ -62,7 +64,9 @@ function QuotaCard({ account }: { account: CodexAccount }) {
           {planLabel(planType) || '—'}
         </span>
       </div>
-      <WindowQuota label={t('codex.window5h')} percent={usage.percent5h} reset={usage.reset5hAt} />
+      {Number.isFinite(usage.percent5h) && (
+        <WindowQuota label={t('codex.window5h')} percent={usage.percent5h} reset={usage.reset5hAt} />
+      )}
       <WindowQuota label={t('codex.window7d')} percent={usage.percent7d} reset={usage.reset7dAt} />
       <dl className="grid grid-cols-2 gap-3 pt-1">
         <Field label={t('codex.todayWeekly')} value={todayPercent7d == null ? null : `${todayPercent7d.toFixed(1)}%`} />
@@ -121,6 +125,45 @@ function StatsCard({ account }: { account: CodexAccount }) {
   )
 }
 
+function ModelsCard({ accountId }: { accountId: number }) {
+  const { t } = useTranslation()
+  const { data, isPending, isError } = useCodexAccountSupportedModels(accountId)
+  const models = data?.data ?? []
+  return (
+    <Card className="space-y-3 bg-surface p-4">
+      <CardHeader
+        label={
+          <span className="flex items-center gap-2">
+            {t('credentials.modelsSectionTitle')}
+            {data && !isError && (
+              <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-[10.5px] tabular-nums text-ink-2">
+                {t('credentials.modelCountBadge', { count: models.length })}
+              </span>
+            )}
+          </span>
+        }
+        icon={<Boxes className="size-3.5" aria-hidden="true" />}
+      />
+      {isPending ? (
+        <p role="status" className="text-[11.5px] text-ink-3">{t('common.loading')}</p>
+      ) : isError ? (
+        <p role="alert" className="text-[11.5px] text-danger">{t('common.loadFailed')}</p>
+      ) : models.length === 0 ? (
+        <p className="text-[11.5px] text-ink-3">{t('credentials.modelsSectionEmpty')}</p>
+      ) : (
+        <ul className="space-y-2">
+          {models.map(model => (
+            <li key={model.id} className="flex items-center justify-between gap-2">
+              <span className="min-w-0 font-mono text-[11.5px] text-ink-2 [overflow-wrap:anywhere]">{model.id}</span>
+              <ModalityIcons inputTypes={model.input_types} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
 export function CodexBalanceDialog({ account, onClose }: { account: CodexAccount; onClose: () => void }) {
   const { t } = useTranslation()
   const visual = codexStatusVisual(account.status)
@@ -138,6 +181,7 @@ export function CodexBalanceDialog({ account, onClose }: { account: CodexAccount
           <QuotaCard account={account} />
           <IdentityCards account={account} />
           <StatsCard account={account} />
+          <ModelsCard accountId={account.id} />
         </div>
       </DialogContent>
     </Dialog>

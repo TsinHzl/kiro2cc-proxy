@@ -24,15 +24,22 @@ test('概览页今日概览显示 5h 与 7d 下次重置时间', async (t) => {
       firstTokenSamples: 1, p95DurationMs: 1000, streamRate: 1, streamRequests: 1,
     },
   }
-  const html = renderToStaticMarkup(createElement(LocalUsage, {
+  const render = (percent5h, reset5hAt = '2099-01-02T03:04:05Z') => renderToStaticMarkup(createElement(LocalUsage, {
     stats, tab: 'overview', days: 30,
     usage: {
-      percent5h: 10, reset5hAt: '2099-01-02T03:04:05Z',
+      percent5h, reset5hAt,
       percent7d: 20, reset7dAt: '2099-01-03T04:05:06Z', updatedAt: null,
     },
   }))
+  const html = render(10)
   assert.ok(html.includes('5h 下次重置'))
   assert.ok(html.includes('2099-01-02 11:04:05'))
   assert.ok(html.includes('7d 下次重置'))
   assert.ok(html.includes('2099-01-03 12:05:06'))
+  const weekly = render(null)
+  assert.doesNotMatch(weekly, /5h 下次重置|2099-01-02 11:04:05/)
+  assert.ok(weekly.includes('7d 下次重置'))
+  for (const used of [0, 100]) {
+    assert.ok(render(used, null).includes('5h 下次重置'))
+  }
 })

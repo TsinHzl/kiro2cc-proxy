@@ -1,0 +1,25 @@
+web-ui/admin-ui/scripts/codex-usage-default-range.test.mjs
+  c39312bb4963224d 1-53
+web-ui/admin-ui/src/components/codex/codex-usage-dialog.tsx
+  c39312bb4963224d 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d69a76c936d4e3db7966ea42a1d086ae4a08a85a",
+  "prompts": {
+    "c39312bb4963224d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b4091fba-2641-4c60-89c1-83b7eb15150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 129,
+      "total_deletions": 76,
+      "accepted_lines": 54,
+      "overriden_lines": 0
+    }
+  }
+}

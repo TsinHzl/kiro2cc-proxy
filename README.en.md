@@ -1,4 +1,4 @@
-# 🌉 kiro2cc-proxy
+# <img src="web-ui/admin-ui/public/logo-aurora-light.svg" width="32" height="32" align="center" alt=""> kiro2cc-proxy
 
 **A Rust-based Anthropic Claude API-compatible proxy that converts Anthropic API requests into Kiro API requests.**
 

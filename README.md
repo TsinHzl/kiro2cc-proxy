@@ -1,4 +1,4 @@
-# 🌉 kiro2cc-proxy
+# <img src="web-ui/admin-ui/public/logo-aurora-light.svg" width="32" height="32" align="center" alt=""> kiro2cc-proxy
 
 **将 Anthropic Claude API 请求转换为 Kiro API 请求的 Rust 代理服务**
 

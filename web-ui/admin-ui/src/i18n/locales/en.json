@@ -1455,6 +1455,7 @@
     "official": "Official usage",
     "todayLocal": "Today's usage (UTC+8)",
     "todayUtc": "Today's usage (UTC)",
+    "switching": "Updating… Showing the previous results.",
     "scope": "Workspace usage may include other clients. Up to 84 days, converted at 25 credits per USD.",
     "days": "{{n}} days returned",
     "unsettled": "Includes provisional days (*). Totals may change. Missing values appear as —.",

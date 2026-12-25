@@ -9,6 +9,7 @@ import { DistributionRow, HighlightStrip, SignalRow } from '@/components/account
 import { fmtInt, metricPercent } from '@/components/account-usage-dialog/format'
 import { cycleEstimate, officialCredits, officialRows, officialSummary, officialUsd, splitClientTotals, splitTotals, unpriced } from '@/lib/codex-usage'
 import { useNowTick } from '@/hooks/use-now-tick'
+import { useUsageSnapshot } from '@/hooks/use-usage-snapshot'
 import { formatCompactToken } from '@/lib/locale'
 import type { CodexAccount, OfficialHistory } from '@/types/codex'
 import { UsageTrend } from './local-usage'
@@ -126,15 +127,18 @@ export function OfficialUsage({ account, days }: { account: CodexAccount; days: 
     staleTime: 60000,
     refetchOnReconnect: false,
   })
+  const shown = useUsageSnapshot(account, utcDate, days, query.data)
   return <>
     <div className="flex items-center justify-between gap-2 text-xs text-ink-3">
-      {t('codexStats.scope')}
+      <span role="status">
+        {t(shown && query.isPending ? 'codexStats.switching' : 'codexStats.scope')}
+      </span>
       <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
         <RefreshCw aria-hidden="true" className={query.isFetching ? 'animate-spin' : ''} />{t('common.refresh')}
       </Button>
     </div>
-    {query.isPending && <p>{t('common.loading')}</p>}
+    {!shown && query.isPending && <p>{t('common.loading')}</p>}
     {query.isError && <p role="alert" className="text-danger">{t('codexStats.failed')}</p>}
-    {query.data && <History data={query.data} account={account} todayUtc={days === 1 ? utcDate : undefined} />}
+    {shown && <History data={shown.data} account={account} todayUtc={shown.days === 1 ? shown.date : undefined} />}
   </>
 }

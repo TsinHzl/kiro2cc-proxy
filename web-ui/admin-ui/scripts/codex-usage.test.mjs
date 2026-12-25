@@ -2,6 +2,30 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cycleEstimate, officialCredits, officialRows, officialSummary, officialUsd, rank, splitTotals, summarize, unpriced } from '../src/lib/codex-usage.ts'
 
+test('首次切换范围时保留数据和原天数，连续切换只展示已就绪的结果', async () => {
+  const { selectUsageSnapshot } = await import('../src/hooks/use-usage-snapshot.ts')
+  const account = { id: 1, createdAt: '2026-12-01' }
+  const select = (previous, days, data) =>
+    selectUsageSnapshot(previous, account, '2026-12-25', days, data)
+  assert.equal(select(undefined, 1), undefined)
+  const today = select(undefined, 1, { requests: 2 })
+  for (const days of [7, 30, 90, 0]) assert.equal(select(today, days), today)
+  const month = select(today, 30, { requests: 80 })
+  assert.equal(month.days, 30)
+  assert.equal(month.data.requests, 80)
+  assert.equal(select(month, 1), month)
+  assert.equal(select(month, 30, month.data), month)
+})
+
+test('切换账号、同编号重建或统计日变化时不沿用旧数据', async () => {
+  const { selectUsageSnapshot } = await import('../src/hooks/use-usage-snapshot.ts')
+  const account = { id: 1, createdAt: '2026-12-01' }
+  const old = selectUsageSnapshot(undefined, account, '2026-12-25', 7, { rows: [] })
+  assert.equal(selectUsageSnapshot(old, { ...account, id: 2 }, old.date, 1), undefined)
+  assert.equal(selectUsageSnapshot(old, { ...account, createdAt: '2026-12-02' }, old.date, 1), undefined)
+  assert.equal(selectUsageSnapshot(old, account, '2026-12-26', 1), undefined)
+})
+
 test('官方今日只统计 UTC 当天，缺失时不回退到最近一天，不改动周数据', () => {
   const rows = [
     { date: '2026-12-19', credits: 100 },

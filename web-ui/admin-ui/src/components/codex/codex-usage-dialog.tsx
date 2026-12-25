@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNowTick } from '@/hooks/use-now-tick'
+import { useUsageSnapshot } from '@/hooks/use-usage-snapshot'
 import { useTranslation } from 'react-i18next'
 import { BarChart3, RefreshCw } from 'lucide-react'
 import { getCodexStats } from '@/api/codex'
@@ -32,8 +33,8 @@ export function CodexUsageDialog({ account, onClose }: Props) {
     queryKey: ['codexStats', account.id, account.createdAt, days, today],
     queryFn: () => getCodexStats(account.id, days),
     retry: false,
-    placeholderData: (previous, query) => days === 1 || query?.queryKey[3] === 1 ? undefined : previous,
   })
+  const shown = useUsageSnapshot(account, today, days, stats.data)
   const visual = codexStatusVisual(account.status)
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose() }}>
@@ -71,13 +72,17 @@ export function CodexUsageDialog({ account, onClose }: Props) {
             <div className="space-y-3 px-4 pb-4">
               {tab === 'official' ? <OfficialUsage account={account} days={days} /> : <>
               <div className="flex items-center justify-between gap-2 text-[11.5px] text-ink-3">
-                {t('codexStats.local')}
+                <span role="status">
+                  {shown && stats.isError ? t('dailyStats.totalsRefreshFailed')
+                    : shown && stats.isPending ? t('codexStats.switching')
+                    : t('codexStats.local')}
+                </span>
                 <Button size="icon" variant="ghost" disabled={stats.isFetching} aria-label={t('common.refresh')} onClick={() => void stats.refetch()}>
                   <RefreshCw className={stats.isFetching ? 'animate-spin' : ''} aria-hidden="true" />
                 </Button>
               </div>
-              {stats.isPending ? t('common.loading') : stats.isError ? t('common.loadFailed') :
-                <LocalUsage stats={stats.data} usage={account.usage} tab={tab} days={days} />}
+              {shown ? <LocalUsage stats={shown.data} usage={account.usage} tab={tab} days={shown.days} />
+                : t(stats.isError ? 'common.loadFailed' : 'common.loading')}
               </>}
             </div>
           </div>

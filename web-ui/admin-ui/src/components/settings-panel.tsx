@@ -373,19 +373,6 @@ export function SettingsPanel({
               {t('prompts.manage')}
             </Button>
           </Row>
-          <Row label={t('settings.codexEnabled')} desc={codexEnabledError ? t('common.loadFailed') : t('settings.codexEnabledDesc')}>
-            <Sw
-              label={t('settings.codexEnabled')}
-              on={!!codexEnabledData?.enabled}
-              disabled={codexEnabledError || isLoadingCodexEnabled || isSettingCodexEnabled}
-              onToggle={() =>
-                setCodexEnabledMut(!codexEnabledData?.enabled, {
-                  onSuccess: (d) => toast.success(d.message),
-                  onError: (e) => toast.error(extractErrorMessage(e)),
-                })
-              }
-            />
-          </Row>
           <Row label={t('settings.suggestionMode')} desc={suggestionModeError ? t('common.loadFailed') : t('settings.suggestionModeDesc')}>
             <Sw
               label={t('settings.suggestionMode')}
@@ -495,6 +482,19 @@ export function SettingsPanel({
               disabled={redactPersonalError || isLoadingRedactPersonal || isSettingRedactPersonal}
               onToggle={() =>
                 setRedactPersonal(!redactPersonalData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
+          </Row>
+          <Row label={t('settings.codexEnabled')} desc={codexEnabledError ? t('common.loadFailed') : t('settings.codexEnabledDesc')}>
+            <Sw
+              label={t('settings.codexEnabled')}
+              on={!!codexEnabledData?.enabled}
+              disabled={codexEnabledError || isLoadingCodexEnabled || isSettingCodexEnabled}
+              onToggle={() =>
+                setCodexEnabledMut(!codexEnabledData?.enabled, {
                   onSuccess: (d) => toast.success(d.message),
                   onError: (e) => toast.error(extractErrorMessage(e)),
                 })

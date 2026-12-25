@@ -1,0 +1,29 @@
+web-ui/admin-ui/src/components/usage-log-detail-dialog.tsx
+  c39312bb4963224d 74,236
+web-ui/user-ui/src/components/usage-log-page.tsx
+  c39312bb4963224d 228,242
+web-ui/admin-ui/src/components/usage-log-table.tsx
+  c39312bb4963224d 319,348
+web-ui/admin-ui/scripts/usage-log-geo.test.mjs
+  c39312bb4963224d 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "ca70ab87735695bcd1fd10e892c75916c9e445de",
+  "prompts": {
+    "c39312bb4963224d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b4091fba-2641-4c60-89c1-83b7eb15150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 36,
+      "total_deletions": 4,
+      "accepted_lines": 37,
+      "overriden_lines": 0
+    }
+  }
+}

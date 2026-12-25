@@ -96,8 +96,11 @@ build_ui user-ui
 echo ""
 echo "[3/3] 编译 Rust 二进制..."
 jobs=${CARGO_BUILD_JOBS:-4}
-log "cargo build --release 开始（并发: ${jobs}，首次建立增量缓存较慢）..."
-CARGO_PROFILE_RELEASE_INCREMENTAL=true taskpolicy -c utility cargo build --release -j "$jobs"
+# 本地默认关闭跨依赖优化，避免仅更新嵌入页面也重复优化依赖；发布构建仍按 Cargo.toml。
+lto=${CARGO_PROFILE_RELEASE_LTO:-off}
+log "cargo build --release 开始（并发: ${jobs}，LTO: ${lto}，首次构建或切换 LTO 模式较慢）..."
+CARGO_PROFILE_RELEASE_INCREMENTAL=true CARGO_PROFILE_RELEASE_LTO="$lto" \
+    taskpolicy -c utility cargo build --release -j "$jobs"
 log "编译完成 ✓"
 
 echo ""

@@ -1,0 +1,31 @@
+web-ui/admin-ui/src/components/codex/local-usage.tsx
+  c39312bb4963224d 4,12,15,18,53,55-57,80-81,174,177
+web-ui/admin-ui/src/lib/codex-reset-credits.ts
+  c39312bb4963224d 39-49
+web-ui/admin-ui/scripts/codex-reset-credits.test.mjs
+  c39312bb4963224d 16,45-52
+web-ui/admin-ui/src/components/codex/codex-usage-dialog.tsx
+  c39312bb4963224d 80
+web-ui/admin-ui/scripts/codex-usage-reset.test.mjs
+  c39312bb4963224d 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "0d63592be84ed127232986bdb1590390cc749564",
+  "prompts": {
+    "c39312bb4963224d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b4091fba-2641-4c60-89c1-83b7eb15150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 77,
+      "total_deletions": 10,
+      "accepted_lines": 74,
+      "overriden_lines": 0
+    }
+  }
+}

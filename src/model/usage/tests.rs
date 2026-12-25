@@ -2385,6 +2385,10 @@ async fn test_usage_ips_filter_before_dedup_and_respect_cst() {
     let tracker = UsageTracker::load(&path).unwrap();
     for (ip, model, at) in [
         ("192.0.2.1", "first", "2026-10-01T15:59:59Z"),
+        ("192.0.2.3:443", "first", "2026-10-01T16:00:00Z"),
+        ("192.0.2.3:80", "first", "2026-10-02T15:59:59Z"),
+        ("192.0.2.3", "first", "2026-10-02T16:00:00Z"),
+        ("[2001:db8::2]:443", "first", "2026-10-02T00:00:00Z"),
         ("2001:db8::1", "first", "2026-10-01T16:00:00Z"),
         ("2001:0db8::1", "first", "2026-10-02T00:00:00Z"),
         ("192.0.2.2", "second", "2026-10-02T00:00:00Z"),
@@ -2404,8 +2408,17 @@ async fn test_usage_ips_filter_before_dedup_and_respect_cst() {
     };
     assert_eq!(
         tracker.get_usage_ips("2026-10-02", "2026-10-02", &filter),
-        ["2001:db8::1"]
+        ["192.0.2.3", "2001:db8::1", "2001:db8::2"]
     );
+    let filter = super::UsageFilter {
+        ip: Some("192.0.2.3".parse().unwrap()),
+        ..filter
+    };
+    let range = Some(("2026-10-02", "2026-10-02"));
+    let grouped = tracker.get_model_summaries_filtered(range, filter.clone());
+    assert_eq!(grouped.len(), 1);
+    assert_eq!(grouped[0].requests, 2);
+    assert_eq!(tracker.get_daily_summaries_filtered(filter).len(), 2);
     cleanup_usage_path(&path);
 }
 

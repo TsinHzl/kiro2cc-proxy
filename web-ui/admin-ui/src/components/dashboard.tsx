@@ -203,6 +203,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
     queryClient.invalidateQueries({ queryKey: ['dailyUsage'] })
     queryClient.invalidateQueries({ queryKey: ['dailyUsageRecords'] })
     queryClient.invalidateQueries({ queryKey: ['usageRecordsByRange'] })
+    queryClient.invalidateQueries({ queryKey: ['usageIps'] })
     setDailyStatsRemountKey((k) => k + 1)
   }
   useReturnRefresh(dailyView === 'list', resetDailyStatsView)

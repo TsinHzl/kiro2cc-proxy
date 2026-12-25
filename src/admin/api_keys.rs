@@ -1731,6 +1731,7 @@ mod tests {
         let (state, tracker, _guard) = admin_state_with_usage_tracker();
         for (ip, model, outcome) in [
             ("2001:db8::1", "first", None),
+            ("[2001:db8::1]:443", "first", None),
             ("2001:0db8::1", "first", Some("failed")),
             ("192.0.2.1", "second", None),
         ] {
@@ -1749,13 +1750,13 @@ mod tests {
         let q = "from=2026-10-02&to=2026-10-02&ip=2001:db8::1";
         let (status, page) = call_usage_records(state.clone(), &format!("{q}&page_size=1")).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(page["total"], 2);
+        assert_eq!(page["total"], 3);
         assert_eq!(page["records"].as_array().unwrap().len(), 1);
         let (_, models) = call_usage_models(state.clone(), q).await;
         assert_eq!(models, serde_json::json!(["first"]));
         let (_, grouped) = call_usage_by_model(state.clone(), q).await;
         assert_eq!(grouped.as_array().unwrap().len(), 1);
-        assert_eq!(grouped[0]["requests"], 1);
+        assert_eq!(grouped[0]["requests"], 2);
         let response = get_daily_usage(
             State(state.clone()),
             axum::extract::Query(parse_test_query(q)),
@@ -1766,11 +1767,19 @@ mod tests {
             .await
             .unwrap();
         let daily: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(daily[0]["totalRequests"], 1);
-        assert_eq!(daily[0]["totalCost"], 1.0);
+        assert_eq!(daily[0]["totalRequests"], 2);
+        assert_eq!(daily[0]["totalCost"], 2.0);
         let (_, status, csv) = call_download(state.clone(), q).await;
         assert_eq!(status, StatusCode::OK);
         assert!(csv.contains("2001:db8::1") && !csv.contains("192.0.2.1"));
+        assert!(csv.contains("[2001:db8::1]:443"));
+        let (status, _) = call_usage_records(state.clone(), &format!("{q}:443")).await;
+        assert_eq!(status, StatusCode::OK);
+        let query = "from=2026-10-02&to=2026-10-02&ip=192.0.2.3:443";
+        assert_eq!(
+            call_usage_records(state.clone(), query).await.0,
+            StatusCode::BAD_REQUEST
+        );
         let (status, _) = call_usage_records(state, "from=2026-10-02&to=2026-10-02&ip=bad").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }

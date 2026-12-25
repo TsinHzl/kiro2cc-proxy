@@ -32,6 +32,15 @@ pub struct UsageFilter {
     pub ip: Option<std::net::IpAddr>,
 }
 
+fn record_ip(r: &UsageRecord) -> Option<std::net::IpAddr> {
+    let raw = r.client_ip.as_deref()?.trim();
+    raw.parse().ok().or_else(|| {
+        raw.parse::<std::net::SocketAddr>()
+            .ok()
+            .map(|addr| addr.ip())
+    })
+}
+
 impl UsageFilter {
     fn matches_source(&self, is_codex: bool) -> bool {
         self.source.is_none_or(|source| match source {
@@ -58,9 +67,7 @@ impl UsageFilter {
                 .credential_id
                 .is_none_or(|cid| r.credential_id == Some(cid))
             && self.matches_source(r.codex.is_some())
-            && self
-                .ip
-                .is_none_or(|ip| r.client_ip.as_deref().and_then(|s| s.parse().ok()) == Some(ip))
+            && self.ip.is_none_or(|ip| record_ip(r) == Some(ip))
     }
 
     /// 模型维度过滤：原始名直接等于筛选值时短路，否则按归一化结果比较
@@ -334,7 +341,7 @@ impl UsageTracker {
             .read()
             .iter()
             .filter(|r| start <= r.created_at && r.created_at < end && filter.matches_record(r))
-            .filter_map(|r| r.client_ip.as_deref()?.parse::<std::net::IpAddr>().ok())
+            .filter_map(record_ip)
             .collect::<std::collections::BTreeSet<_>>();
         ips.into_iter().map(|ip| ip.to_string()).collect()
     }
@@ -416,6 +423,7 @@ impl UsageTracker {
     fn visit_usage_totals(
         &self,
         filter: &UsageFilter,
+        range: Option<(&str, &str)>,
         mut visit: impl FnMut(&DailyKey, &DayTotals),
     ) {
         if filter.ip.is_none() {
@@ -426,8 +434,12 @@ impl UsageTracker {
             }
             return;
         }
+        let bounds = range.and_then(|(from, to)| super::aggregate::cst_date_range_to_utc(from, to));
         let mut daily = super::DailyStore::default();
         for r in self.records.read().iter() {
+            if bounds.is_some_and(|(start, end)| r.created_at < start || r.created_at >= end) {
+                continue;
+            }
             if r.is_completed() && filter.matches_record(r) {
                 daily.add(r);
             }
@@ -441,7 +453,7 @@ impl UsageTracker {
     pub fn get_daily_summaries_filtered(&self, filter: UsageFilter) -> Vec<DailySummary> {
         use std::collections::BTreeMap;
         let mut map: BTreeMap<String, DayTotals> = BTreeMap::new();
-        self.visit_usage_totals(&filter, |k, t| {
+        self.visit_usage_totals(&filter, None, |k, t| {
             map.entry(k.date.clone()).or_default().merge(t);
         });
         let mut result: Vec<DailySummary> = map
@@ -470,7 +482,7 @@ impl UsageTracker {
     ) -> Vec<ModelUsage> {
         use std::collections::BTreeMap;
         let mut map: BTreeMap<String, DayTotals> = BTreeMap::new();
-        self.visit_usage_totals(&filter, |k, t| {
+        self.visit_usage_totals(&filter, range, |k, t| {
             if range.is_some_and(|(from, to)| k.date.as_str() < from || k.date.as_str() > to) {
                 return;
             }

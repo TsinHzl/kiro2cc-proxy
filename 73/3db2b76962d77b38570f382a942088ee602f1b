@@ -1,0 +1,33 @@
+web-ui/admin-ui/src/i18n/locales/zh.json
+  c39312bb4963224d 1456
+web-ui/admin-ui/scripts/codex-usage.test.mjs
+  c39312bb4963224d 5-28
+web-ui/admin-ui/src/hooks/use-usage-snapshot.ts
+  c39312bb4963224d 1-31
+web-ui/admin-ui/src/components/codex/codex-usage-dialog.tsx
+  c39312bb4963224d 4,37,75-79,84-85
+web-ui/admin-ui/src/i18n/locales/en.json
+  c39312bb4963224d 1458
+web-ui/admin-ui/src/components/codex/official-usage.tsx
+  c39312bb4963224d 12,130,133-135,140,142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "733db2b76962d77b38570f382a942088ee602f1b",
+  "prompts": {
+    "c39312bb4963224d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b4091fba-2641-4c60-89c1-83b7eb15150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 73,
+      "total_deletions": 7,
+      "accepted_lines": 73,
+      "overriden_lines": 0
+    }
+  }
+}

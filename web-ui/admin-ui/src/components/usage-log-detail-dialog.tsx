@@ -71,6 +71,7 @@ export function UsageLogDetailDialog({ record, geo, onClose }: UsageLogDetailDia
   if (record !== null) lastShownRef.current = { record, geo }
   const shown = record ?? lastShownRef.current?.record ?? null
   const shownGeo = record !== null ? geo : lastShownRef.current?.geo
+  const locality = shownGeo?.city || shownGeo?.regionName
 
   const breakdown = shown ? buildUsageCostBreakdown(shown, shown.pricing) : null
   const billed = shown ? shown.outcome == null : false
@@ -232,7 +233,7 @@ export function UsageLogDetailDialog({ record, geo, onClose }: UsageLogDetailDia
                   <span className="font-mono">
                     {shownGeo?.displayIp ?? shown.clientIp}
                     {shownGeo?.country
-                      ? ` · ${shownGeo.city ? `${shownGeo.country}·${shownGeo.city}` : shownGeo.country}`
+                      ? ` · ${locality ? `${shownGeo.country}·${locality}` : shownGeo.country}`
                       : ''}
                   </span>
                 ) : (

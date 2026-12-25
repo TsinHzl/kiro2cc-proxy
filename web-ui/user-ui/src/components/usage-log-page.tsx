@@ -225,6 +225,7 @@ export function UsageLogPage({ onBack }: UsageLogPageProps) {
                       <tbody className="[&_tr:last-child>td]:border-b-0">
                         {allRecords.map((r) => {
                           const geo = r.clientIp ? geoMap.get(r.clientIp) : undefined
+                          const locality = geo?.city || geo?.regionName
                           const badge = (r.outcome && OUTCOME_BADGE[r.outcome]) || OUTCOME_DONE_BADGE
                           const tone = getModelTone(r.model)
                           return (
@@ -238,7 +239,7 @@ export function UsageLogPage({ onBack }: UsageLogPageProps) {
                                     <span className="font-mono">{geo?.displayIp ?? r.clientIp}</span>
                                     {geo && geo.country && (
                                       <span className="text-ink-3">
-                                        {geo.city ? `${geo.country}·${geo.city}` : geo.country}
+                                        {locality ? `${geo.country}·${locality}` : geo.country}
                                       </span>
                                     )}
                                   </span>

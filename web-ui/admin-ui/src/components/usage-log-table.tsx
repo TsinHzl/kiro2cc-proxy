@@ -316,6 +316,7 @@ export function UsageLogTable({
             /* records are returned newest-first by the API */
             records.map((record, idx) => {
               const geo = record.clientIp ? geoMap.get(record.clientIp) : undefined
+              const locality = geo?.city || geo?.regionName
               const hitRate = cacheHitRate(record)
               // 失败 / 客户端取消不计费，费用与 credits 列显示占位符而非 $0.0000
               const billed = record.outcome == null
@@ -342,10 +343,9 @@ export function UsageLogTable({
                     {record.clientIp ? (
                       <span title={record.clientIp} className="flex flex-col items-start">
                         <span className="font-mono">{geo?.displayIp ?? record.clientIp}</span>
-                        {/* city 缺失颗粒度的 IP（如 8.8.8.8）返回空串，拼接会留下悬空分隔符 */}
                         {geo?.country && (
                           <span className="text-ink-3">
-                            {geo.city ? `${geo.country}·${geo.city}` : geo.country}
+                            {locality ? `${geo.country}·${locality}` : geo.country}
                           </span>
                         )}
                       </span>

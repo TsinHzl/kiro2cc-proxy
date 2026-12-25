@@ -732,7 +732,7 @@
 /* 组件类白名单（design.md 决策 2）：仅以下三类落 CSS，其余一律 Tailwind 原子类。
    令牌名已由设计稿映射到本项目命名（--accent→--brand、--text*→--ink*）。 */
 @layer components {
-  /* 白名单 1：日志流等宽行 —— 需精确行高、连字关闭与行内 <b> 高亮后代选择器 */
+  /* 白名单 1：日志流等宽行 —— 需精确行高、连字关闭 */
   .logstream {
     flex: 1;
     min-height: 0;

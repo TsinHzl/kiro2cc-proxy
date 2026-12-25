@@ -1,0 +1,25 @@
+README.md
+  c39312bb4963224d 1
+README.en.md
+  c39312bb4963224d 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "62a8cccf93e6f31c92224aa4068c618755c14943",
+  "prompts": {
+    "c39312bb4963224d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b4091fba-2641-4c60-89c1-83b7eb15150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 2,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    }
+  }
+}

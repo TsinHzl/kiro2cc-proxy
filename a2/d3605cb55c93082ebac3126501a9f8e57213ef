@@ -1,0 +1,35 @@
+src/openai/error.rs
+  c5150849963c4a7e 60,89,98-100,140,162,166-171,181-186
+docs/Kiro缓存与状态管理解析.md
+  c5150849963c4a7e 34
+src/anthropic/handlers/error.rs
+  c5150849963c4a7e 6,40-51,55,59
+src/kiro/provider/mod.rs
+  c5150849963c4a7e 24
+src/kiro/provider/retry.rs
+  c5150849963c4a7e 16-58,411-417
+src/anthropic/stream/mod.rs
+  c5150849963c4a7e 16
+src/anthropic/handlers/tests/error.rs
+  c5150849963c4a7e 15,349-364,368-391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a2d3605cb55c93082ebac3126501a9f8e57213ef",
+  "prompts": {
+    "c5150849963c4a7e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3357d01c-4ed1-48bb-a241-e94d1561e000",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 138,
+      "total_deletions": 108,
+      "accepted_lines": 129,
+      "overriden_lines": 0
+    }
+  }
+}

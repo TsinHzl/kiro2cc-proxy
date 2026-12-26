@@ -51,14 +51,13 @@ pub(crate) fn convert_error_body(status: StatusCode, body: &[u8]) -> Value {
         .and_then(|d| d.get("type"))
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
-    let (err_type, code) = map_type_and_code(status.as_u16(), anthropic_type);
-
     let message = detail
         .and_then(|d| d.get("message"))
         .and_then(Value::as_str)
         .map(str::to_string)
         .unwrap_or_else(|| fallback_message(status, body));
 
+    let (err_type, code) = map_type_and_code(status.as_u16(), anthropic_type, &message);
     error_body(err_type, message, code)
 }
 
@@ -87,6 +86,7 @@ fn fallback_message(status: StatusCode, body: &[u8]) -> String {
 fn map_type_and_code(
     status: u16,
     anthropic_type: Option<&str>,
+    message: &str,
 ) -> (&'static str, Option<&'static str>) {
     match anthropic_type {
         Some("authentication_error") => ("invalid_request_error", Some("invalid_api_key")),
@@ -95,6 +95,9 @@ fn map_type_and_code(
         Some("rate_limit_error") => ("rate_limit_error", Some("rate_limit_exceeded")),
         // 额度耗尽当月不恢复，用 OpenAI 的 insufficient_quota 让客户端判定为不可重试
         Some("quota_exceeded_error") => ("insufficient_quota", Some("insufficient_quota")),
+        Some("invalid_request_error") if message.starts_with("prompt is too long:") => {
+            ("invalid_request_error", Some("context_length_exceeded"))
+        }
         Some("invalid_request_error") => ("invalid_request_error", None),
         Some("overloaded_error") => ("server_error", Some("overloaded")),
         Some("api_error") => ("server_error", None),
@@ -129,12 +132,12 @@ pub(crate) fn extract_stream_error(data: &Value) -> (String, &'static str, Optio
         .and_then(|d| d.get("type"))
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
-    let (err_type, code) = map_type_and_code(500, anthropic_type);
     let message = detail
         .and_then(|d| d.get("message"))
         .and_then(Value::as_str)
         .unwrap_or("Upstream stream failed without a message.")
         .to_string();
+    let (err_type, code) = map_type_and_code(500, anthropic_type, &message);
     (message, err_type, code)
 }
 
@@ -156,17 +159,29 @@ mod tests {
     }
 
     #[test]
-    fn maps_invalid_request_error() {
+    fn context_limit_is_identifiable_in_json_and_stream_errors() {
         let body = br#"{"error":{"type":"invalid_request_error","message":"prompt is too long: 754234 tokens > 200000 maximum"}}"#;
         let out = convert_error_body(StatusCode::BAD_REQUEST, body);
         assert_eq!(out["error"]["type"], "invalid_request_error");
-        assert_eq!(out["error"]["code"], Value::Null);
+        assert_eq!(out["error"]["code"], "context_length_exceeded");
+        let event = serde_json::from_slice(body).unwrap();
+        assert_eq!(
+            extract_stream_error(&event).2,
+            Some("context_length_exceeded")
+        );
         assert!(
             out["error"]["message"]
                 .as_str()
                 .unwrap()
                 .starts_with("prompt is too long")
         );
+    }
+
+    #[test]
+    fn ordinary_invalid_request_has_no_context_code() {
+        let body = br#"{"error":{"type":"invalid_request_error","message":"Invalid input field"}}"#;
+        let out = convert_error_body(StatusCode::BAD_REQUEST, body);
+        assert_eq!(out["error"]["code"], Value::Null);
     }
 
     #[test]

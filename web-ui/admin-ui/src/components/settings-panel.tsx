@@ -465,6 +465,32 @@ export function SettingsPanel({
               }
             />
           </Row>
+          <Row label={t('settings.redactSecrets')} desc={redactSecretsError ? t('common.loadFailed') : t('settings.redactSecretsDesc')}>
+            <Sw
+              label={t('settings.redactSecrets')}
+              on={!!redactSecretsData?.enabled}
+              disabled={redactSecretsError || isLoadingRedactSecrets || isSettingRedactSecrets}
+              onToggle={() =>
+                setRedactSecrets(!redactSecretsData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
+          </Row>
+          <Row label={t('settings.redactPersonal')} desc={redactPersonalError ? t('common.loadFailed') : t('settings.redactPersonalDesc')}>
+            <Sw
+              label={t('settings.redactPersonal')}
+              on={!!redactPersonalData?.enabled}
+              disabled={redactPersonalError || isLoadingRedactPersonal || isSettingRedactPersonal}
+              onToggle={() =>
+                setRedactPersonal(!redactPersonalData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
+          </Row>
           <Row stackMobile label={t('settings.clientTokenScale')} desc={tokenPassthroughError ? t('common.loadFailed') : t('settings.clientTokenScaleDesc')}>
             {scaleDraft === null ? (
               <>
@@ -496,32 +522,6 @@ export function SettingsPanel({
                 </Button>
               </>
             )}
-          </Row>
-          <Row label={t('settings.redactSecrets')} desc={redactSecretsError ? t('common.loadFailed') : t('settings.redactSecretsDesc')}>
-            <Sw
-              label={t('settings.redactSecrets')}
-              on={!!redactSecretsData?.enabled}
-              disabled={redactSecretsError || isLoadingRedactSecrets || isSettingRedactSecrets}
-              onToggle={() =>
-                setRedactSecrets(!redactSecretsData?.enabled, {
-                  onSuccess: (d) => toast.success(d.message),
-                  onError: (e) => toast.error(extractErrorMessage(e)),
-                })
-              }
-            />
-          </Row>
-          <Row label={t('settings.redactPersonal')} desc={redactPersonalError ? t('common.loadFailed') : t('settings.redactPersonalDesc')}>
-            <Sw
-              label={t('settings.redactPersonal')}
-              on={!!redactPersonalData?.enabled}
-              disabled={redactPersonalError || isLoadingRedactPersonal || isSettingRedactPersonal}
-              onToggle={() =>
-                setRedactPersonal(!redactPersonalData?.enabled, {
-                  onSuccess: (d) => toast.success(d.message),
-                  onError: (e) => toast.error(extractErrorMessage(e)),
-                })
-              }
-            />
           </Row>
           <Row label={t('settings.writeChunkingMaxLines')} desc={t('settings.writeChunkingMaxLinesDesc')}>
             {editingRuntime === 'chunkLines' ? (

@@ -24,6 +24,14 @@ impl ClientTokenScale {
         let scaled = u64::from(tokens.max(0) as u32) * u64::from(self.0);
         scaled.div_ceil(u64::from(UNIT)).min(i32::MAX as u64) as i32
     }
+
+    /// 先缩放缓存写入总量，再按原占比分配，避免两个分项分别向上取整。
+    pub(crate) fn scale_creation(self, total: i32, hour: i32) -> (i32, i32, i32) {
+        let scaled = self.apply(total);
+        let ratio = f64::from(hour) / f64::from(total.max(1));
+        let (five, hour) = crate::cache::split_creation_by_ephemeral_ratio(scaled, ratio);
+        (scaled, five, hour)
+    }
 }
 
 impl From<bool> for ClientTokenScale {
@@ -53,6 +61,21 @@ impl TryFrom<f64> for ClientTokenScale {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scaled_creation_keeps_total_and_ttl_split() {
+        for (scale, total, hour, expected) in [
+            (0.5, 12_002, 6_001, (6_001, 3_000, 3_001)),
+            (0.0001, 4_002, 2_001, (1, 0, 1)),
+            (1.0, 12_002, 6_001, (12_002, 6_001, 6_001)),
+            (1.2, 11, 0, (14, 14, 0)),
+            (1.2, 11, 11, (14, 0, 14)),
+            (0.5, 0, 0, (0, 0, 0)),
+        ] {
+            let scale = ClientTokenScale::try_from(scale).unwrap();
+            assert_eq!(scale.scale_creation(total, hour), expected);
+        }
+    }
 
     #[test]
     fn scale_bounds_precision_and_rounding() {

@@ -785,8 +785,6 @@ pub(crate) async fn handle_non_stream_request(
     let report_input = final_usage.input_tokens;
     let report_cache_creation = final_usage.cache_creation_input_tokens;
     let report_cache_read = final_usage.cache_read_input_tokens;
-    let report_creation_5m = final_usage.cache_creation_5m_input_tokens;
-    let report_creation_1h = final_usage.cache_creation_1h_input_tokens;
 
     // 记录用量（内部使用真实值）
     if let (Some(tracker), Some(key_id)) = (&usage_tracker, api_key_id) {
@@ -830,6 +828,10 @@ pub(crate) async fn handle_non_stream_request(
     }
 
     // 构建 Anthropic 响应
+    let (creation, five, hour) = scale.scale_creation(
+        report_cache_creation,
+        final_usage.cache_creation_1h_input_tokens,
+    );
     let response_body = json!({
         "id": format!("msg_{}", Uuid::new_v4().to_string().replace('-', "")),
         "type": "message",
@@ -845,11 +847,11 @@ pub(crate) async fn handle_non_stream_request(
         "usage": {
             "input_tokens": scale.apply(report_input),
             "output_tokens": output_tokens,
-            "cache_creation_input_tokens": scale.apply(report_cache_creation),
+            "cache_creation_input_tokens": creation,
             "cache_read_input_tokens": scale.apply(report_cache_read),
             "cache_creation": {
-                "ephemeral_5m_input_tokens": scale.apply(report_creation_5m),
-                "ephemeral_1h_input_tokens": scale.apply(report_creation_1h)
+                "ephemeral_5m_input_tokens": five,
+                "ephemeral_1h_input_tokens": hour
             }
         }
     });

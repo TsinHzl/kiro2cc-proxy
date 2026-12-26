@@ -402,8 +402,17 @@ impl StreamContext {
             self.metering_cache_read_tokens,
             self.metering_cache_creation_tokens,
         ) {
-            let non_cached = input_tokens.saturating_sub(read).saturating_sub(creation);
-            (non_cached, creation, read)
+            let usage = PromptCacheUsage {
+                cache_read_input_tokens: read,
+                cache_creation_input_tokens: creation,
+                ..Default::default()
+            }
+            .clamp_to_total(input_tokens);
+            (
+                usage.input_tokens,
+                usage.cache_creation_input_tokens,
+                usage.cache_read_input_tokens,
+            )
         } else if let Some(acc) = &self.cache_accounting {
             let u = acc.usage_for(input_tokens);
             (

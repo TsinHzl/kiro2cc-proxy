@@ -385,6 +385,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn metering_respects_window_in_stream_and_usage_record() {
+        use crate::kiro::model::events::{Event, MeteringEvent};
+        use crate::model::usage::UsageTracker;
+        use std::sync::Arc;
+
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let tracker = Arc::new(UsageTracker::load(dir.join("api_key_usage.json")).unwrap());
+        for (id, read, write, expected) in [
+            (1, 127_000, 2_000, (0, 1_000, 127_000)),
+            (2, 129_000, 10, (0, 0, 128_000)),
+            (3, -1, 2_000, (126_000, 2_000, 0)),
+        ] {
+            let mut ctx = StreamContext::new_with_thinking("deepseek-3.2", 131_000, false)
+                .with_usage_tracking(Some(tracker.clone()), Some(id), Some(7), None, None);
+            ctx.generate_initial_events();
+            ctx.process_assistant_response("OK");
+            ctx.process_kiro_event(&Event::Metering(MeteringEvent {
+                usage: 0.5,
+                unit: String::new(),
+                unit_plural: "credits".into(),
+                cache_read_input_tokens: Some(read),
+                cache_creation_input_tokens: Some(write),
+            }));
+            let events = ctx.generate_final_events();
+            let delta = events.iter().find(|e| e.event == "message_delta").unwrap();
+            let usage = &delta.data["usage"];
+            assert_eq!(usage["input_tokens"], expected.0);
+            assert_eq!(usage["cache_creation_input_tokens"], expected.1);
+            assert_eq!(usage["cache_read_input_tokens"], expected.2);
+            let page = tracker.get_records_paged(id, 1, 10, &Default::default());
+            let record = &page.records[0];
+            assert_eq!(record.input_tokens, 128_000);
+            assert_eq!(record.cache_creation_input_tokens, Some(expected.1));
+            assert_eq!(record.cache_read_input_tokens, Some(expected.2));
+            assert_eq!(record.credits_used, Some(0.5));
+        }
+        drop(tracker);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn test_stream_context_refines_cache_read_from_metering_credits() {
         let dir = std::env::temp_dir().join(format!("kiro2cc_ctx_refine_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();

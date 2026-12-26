@@ -523,7 +523,7 @@ impl Config {
                 .and_then(|n| ClientTokenScale::try_from(n).ok())
             {
                 Some(scale) => self.client_token_scale = Some(scale),
-                None => tracing::warn!("忽略无效 CLIENT_TOKEN_SCALE，须为 0.0001–10，最多四位小数"),
+                None => eprintln!("忽略无效 CLIENT_TOKEN_SCALE，须为 0.0001–10，最多四位小数"),
             }
         }
         if let Ok(v) = env::var("PROMPT_CACHE_ACCOUNTING")
@@ -888,7 +888,7 @@ mod tests {
             let mut config: Config = serde_json::from_str(r#"{"clientTokenScale":0.8}"#).unwrap();
             config.apply_env_overrides();
             assert!(config.client_token_passthrough);
-            let expected = if env::var_os("CLIENT_TOKEN_SCALE").is_some() {
+            let expected = if env::var("CLIENT_TOKEN_SCALE").as_deref() == Ok("1.2") {
                 1.2
             } else {
                 1.0
@@ -914,6 +914,15 @@ mod tests {
                 .unwrap()
                 .success()
         );
+        let result = cmd
+            .env("CLIENT_TOKEN_SCALE", "invalid-test-value")
+            .arg("--nocapture")
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains("忽略无效 CLIENT_TOKEN_SCALE"));
+        assert!(!stderr.contains("invalid-test-value"));
     }
 
     #[test]

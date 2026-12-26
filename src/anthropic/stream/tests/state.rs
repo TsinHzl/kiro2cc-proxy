@@ -174,6 +174,27 @@ mod tests {
     }
 
     #[test]
+    fn message_delta_splits_scaled_cache_creation_once() {
+        let mut state = SseStateManager::new();
+        let events = state.generate_final_events(
+            0,
+            1,
+            Some(12_002),
+            Some(0),
+            None,
+            Some(6_001),
+            Some(6_001),
+            None,
+            ClientTokenScale::try_from(0.5).unwrap(),
+        );
+        let delta = events.iter().find(|e| e.event == "message_delta").unwrap();
+        let usage = &delta.data["usage"];
+        assert_eq!(usage["cache_creation_input_tokens"], 6_001);
+        assert_eq!(usage["cache_creation"]["ephemeral_5m_input_tokens"], 3_000);
+        assert_eq!(usage["cache_creation"]["ephemeral_1h_input_tokens"], 3_001);
+    }
+
+    #[test]
     fn legacy_switch_keeps_both_reporting_modes() {
         for (n, direct, reduced) in [
             (-5, 0, 0),

@@ -355,9 +355,6 @@ impl SseStateManager {
             // 客户端展示缩放（output_tokens 不缩放，避免影响 max_tokens 计算）
             usage.insert("input_tokens".into(), json!(scale.apply(input_tokens)));
             usage.insert("output_tokens".into(), json!(output_tokens));
-            if let Some(v) = cache_creation_input_tokens {
-                usage.insert("cache_creation_input_tokens".into(), json!(scale.apply(v)));
-            }
             if let Some(v) = cache_read_input_tokens {
                 usage.insert("cache_read_input_tokens".into(), json!(scale.apply(v)));
             }
@@ -366,16 +363,21 @@ impl SseStateManager {
                 || cache_creation_5m_input_tokens.is_some()
                 || cache_creation_1h_input_tokens.is_some()
             {
-                let mut cc = serde_json::Map::new();
-                cc.insert(
-                    "ephemeral_5m_input_tokens".into(),
-                    json!(scale.apply(cache_creation_5m_input_tokens.unwrap_or(0))),
+                let hour = cache_creation_1h_input_tokens.unwrap_or(0);
+                let total = cache_creation_input_tokens.unwrap_or_else(|| {
+                    cache_creation_5m_input_tokens
+                        .unwrap_or(0)
+                        .saturating_add(hour)
+                });
+                let (creation, five, hour) = scale.scale_creation(total, hour);
+                usage.insert("cache_creation_input_tokens".into(), json!(creation));
+                usage.insert(
+                    "cache_creation".into(),
+                    json!({
+                        "ephemeral_5m_input_tokens": five,
+                        "ephemeral_1h_input_tokens": hour,
+                    }),
                 );
-                cc.insert(
-                    "ephemeral_1h_input_tokens".into(),
-                    json!(scale.apply(cache_creation_1h_input_tokens.unwrap_or(0))),
-                );
-                usage.insert("cache_creation".into(), serde_json::Value::Object(cc));
             }
             if let Some(p) = context_usage_percentage {
                 usage.insert("contextUsagePercentage".into(), json!(p));

@@ -1,0 +1,93 @@
+src/codex/mod.rs
+  369dc35e3a4451ef 15,20
+web-ui/admin-ui/src/components/image-studio/asset-image.tsx
+  369dc35e3a4451ef 1-102
+web-ui/admin-ui/src/components/dashboard/dashboard-nav.ts
+  369dc35e3a4451ef 1-67
+src/admin/router.rs
+  369dc35e3a4451ef 313-355
+web-ui/admin-ui/src/components/image-studio/studio-canvas.tsx
+  369dc35e3a4451ef 1-491
+web-ui/admin-ui/src/components/image-studio/template-editor-dialog.tsx
+  369dc35e3a4451ef 1-282
+web-ui/admin-ui/src/components/image-studio/prompt-library-view.tsx
+  369dc35e3a4451ef 1-351
+README.md
+  369dc35e3a4451ef 1094
+src/image_studio/mod.rs
+  369dc35e3a4451ef 1-9
+web-ui/admin-ui/src/components/image-studio/image-studio-page.tsx
+  369dc35e3a4451ef 1-681
+web-ui/admin-ui/src/i18n/locales/en.json
+  369dc35e3a4451ef 104,1663-1904
+src/image_studio/model.rs
+  369dc35e3a4451ef 1-1041
+src/image_studio/service.rs
+  369dc35e3a4451ef 1-556
+web-ui/admin-ui/src/components/image-studio/save-template-dialog.tsx
+  369dc35e3a4451ef 1-215
+src/codex/service.rs
+  369dc35e3a4451ef 27,91-95,111-115,168
+web-ui/admin-ui/src/components/image-studio/image-studio-models.ts
+  369dc35e3a4451ef 1-257
+web-ui/admin-ui/src/components/dashboard.tsx
+  369dc35e3a4451ef 3,59-60,70,166-178,888,988-989
+web-ui/admin-ui/src/components/docs/docsGuides.ts
+  369dc35e3a4451ef 164-181
+web-ui/admin-ui/src/components/image-studio/history-view.tsx
+  369dc35e3a4451ef 1-215
+web-ui/admin-ui/scripts/image-studio.test.mjs
+  369dc35e3a4451ef 1-299
+web-ui/admin-ui/src/components/image-studio/studio-filmstrip.tsx
+  369dc35e3a4451ef 1-153
+web-ui/admin-ui/src/i18n/locales/zh.json
+  369dc35e3a4451ef 104,1661-1902
+src/admin/middleware.rs
+  369dc35e3a4451ef 73-74,99,148-155
+src/codex/image_gen.rs
+  369dc35e3a4451ef 1-1183
+web-ui/admin-ui/src/components/image-studio/image-studio-templates.ts
+  369dc35e3a4451ef 1-139
+src/main.rs
+  369dc35e3a4451ef 13,500-507
+web-ui/admin-ui/src/components/dashboard/use-balance-fetcher.ts
+  369dc35e3a4451ef 7
+src/openai/sse.rs
+  369dc35e3a4451ef 50-51,54-63,71-76,118,375-402
+src/image_studio/store.rs
+  369dc35e3a4451ef 1-1026
+src/image_studio/handler.rs
+  369dc35e3a4451ef 1-653
+web-ui/admin-ui/src/components/image-studio/studio-composer.tsx
+  369dc35e3a4451ef 1-667
+README.en.md
+  369dc35e3a4451ef 1059
+docs/使用指南.md
+  369dc35e3a4451ef 203-212
+web-ui/admin-ui/src/types/image-studio.ts
+  369dc35e3a4451ef 1-99
+web-ui/admin-ui/src/api/image-studio.ts
+  369dc35e3a4451ef 1-256
+src/codex/account.rs
+  369dc35e3a4451ef 348-358,367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "e25df246653077da6410be4962421263ad79e766",
+  "prompts": {
+    "369dc35e3a4451ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7b80e16-ca4c-48e0-bdf5-ae88cf9addd0",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 10961,
+      "total_deletions": 902,
+      "accepted_lines": 10070,
+      "overriden_lines": 0
+    }
+  }
+}

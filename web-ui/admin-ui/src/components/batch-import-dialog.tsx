@@ -406,7 +406,7 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-7 gap-1.5 border border-brand-line px-2 text-[11.5px] text-ink"
+                  className="h-7 gap-1.5 rounded-[8px] bg-brand-soft px-2.5 text-[11.5px] font-medium text-brand shadow-[inset_0_0_0_0.5px_var(--brand-line)] transition-all hover:bg-[color-mix(in_srgb,var(--brand-soft)_55%,var(--surface-3))] focus-visible:ring-1 focus-visible:ring-brand active:scale-[0.985] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:text-brand"
                   onClick={handleSelectFile}
                   disabled={reading || importing}
                 >

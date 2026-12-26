@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-//! Codex 模型表：开关开启后，请求这些模型名的流量走 Codex 账号池。
+//! Codex 专用 Key 可请求的模型表，不决定 Key 的账号池。
 
 use std::collections::HashMap;
 
@@ -31,6 +31,21 @@ pub const DEFAULT_TEST_MODEL: &str = "gpt-6-luna";
 
 pub fn is_codex_model(model: &str) -> bool {
     MODELS.iter().any(|m| m.eq_ignore_ascii_case(model.trim()))
+}
+
+/// 在 OpenAI 别名转换前拦住 Codex 独有型号，避免被兜底映射成别的 Kiro 模型。
+pub(crate) fn codex_exclusive(model: &str) -> bool {
+    let model = model.trim();
+    is_codex_model(model)
+        && ![
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+            "gpt-5.6-luna",
+            "gpt-6-luna",
+            "gpt-6.2-astra",
+        ]
+        .iter()
+        .any(|id| model.eq_ignore_ascii_case(id))
 }
 
 /// `/v1/models` 里追加的条目

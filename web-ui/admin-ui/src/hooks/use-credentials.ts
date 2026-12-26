@@ -640,6 +640,10 @@ export function useCredentialModels(id: number | null) {
   })
 }
 
+export function hasMixedBindings(key: ApiKeyItem | null) {
+  return !!key?.boundCodexIds?.length && !!key.boundCredentialIds?.length
+}
+
 export function isCodexOnly(key: ApiKeyItem | null) {
   return !!key?.boundCodexIds?.length && !key.boundCredentialIds?.length
 }
@@ -656,7 +660,7 @@ export function usePlaygroundModels(key: ApiKeyItem | null) {
     retry: false,
   })
   const boundIds = key?.boundCredentialIds
-  const ids = key && !codexOnly && !credentials.isError
+  const ids = key && !key.boundCodexIds?.length && !credentials.isError
     ? (credentials.data?.credentials ?? [])
         .filter((c) => !c.disabled && (!boundIds?.length || boundIds.includes(c.id)))
         .map((c) => c.id)
@@ -675,6 +679,9 @@ export function usePlaygroundModels(key: ApiKeyItem | null) {
       isError: codex.isError || (codex.data?.failed ?? 0) > 0,
       refetch: codex.refetch,
     }
+  }
+  if (hasMixedBindings(key)) {
+    return { models: [], isPending: false, isError: true, refetch: credentials.refetch }
   }
   const isPending = key !== null && (credentials.isPending || queries.some((q) => q.isPending))
   const models = new Map<string, ModelItem>()

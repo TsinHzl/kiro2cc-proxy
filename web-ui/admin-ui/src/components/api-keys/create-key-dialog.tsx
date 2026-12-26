@@ -117,6 +117,7 @@ export function CreateKeyDialog({
     newMode !== 'quota' || newUnlimited || parsePositiveQuota(newSpendingLimitInput) !== null
 
   const canSubmit = Boolean(newName.trim()) && !nameConflict && isDurationValid && isQuotaValid && !isCreating
+    && !(newBoundCredentialIds.length && newBoundCodexIds.length)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -268,13 +269,13 @@ export function CreateKeyDialog({
               onOpenChange={setCreateCredDropdownOpen}
               searchQuery={credSearchQuery}
               onSearchChange={setCredSearchQuery}
-              disabled={isCreating}
+              disabled={isCreating || newBoundCodexIds.length > 0}
             />
 
             <CodexKeyAccountSection
               selected={newBoundCodexIds}
               onChange={setNewBoundCodexIds}
-              disabled={isCreating}
+              disabled={isCreating || newBoundCredentialIds.length > 0}
             />
           </div>
 

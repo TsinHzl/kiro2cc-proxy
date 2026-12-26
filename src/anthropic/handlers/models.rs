@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! 模型列表 Handler：/v1/models 端点，静态列表与上游动态拉取相结合，带 TTL 缓存（CachedModels）。
 
-use crate::anthropic::middleware::AppState;
+use crate::anthropic::middleware::{ApiKeyContext, AppState};
 use crate::anthropic::types::{ErrorResponse, Model, ModelsResponse};
 
 use axum::{
@@ -13,20 +13,35 @@ use std::time::Duration;
 
 /// GET /v1/models
 ///
-/// 返回可用的模型列表（动态来源，带 TTL 缓存 + 静态表回退）
-pub async fn get_models(State(state): State<AppState>) -> impl IntoResponse {
+/// 模型目录与推理使用同一个账号池。
+pub async fn get_models(
+    State(state): State<AppState>,
+    identity: Option<axum::Extension<ApiKeyContext>>,
+) -> Response {
     tracing::info!("Received GET /v1/models request");
-
-    let mut data = fetch_models_dynamic(&state).await;
-    if crate::codex::enabled() && state.codex.as_ref().is_some_and(|c| c.has_accounts()) {
-        // Codex 模型名优先于同名的 Kiro 模型（与请求路由一致）
-        data.retain(|m| !crate::codex::models::is_codex_model(&m.id));
-        data.extend(crate::codex::models::model_entries());
-    }
+    let data = models_for_key(&state, identity.as_deref()).await;
     Json(ModelsResponse {
         object: "list".to_string(),
         data,
     })
+    .into_response()
+}
+
+async fn models_for_key(state: &AppState, key: Option<&ApiKeyContext>) -> Vec<Model> {
+    if let Some(ids) = key
+        .and_then(|k| k.bound_codex_ids.as_deref())
+        .filter(|ids| !ids.is_empty())
+    {
+        return match state.codex.as_ref() {
+            Some(svc) if crate::codex::enabled() && svc.has_accounts(ids) => {
+                crate::codex::models::model_entries()
+            }
+            _ => Vec::new(),
+        };
+    }
+    let mut models = fetch_models_dynamic(state).await;
+    models.retain(|m| !crate::codex::models::codex_exclusive(&m.id));
+    models
 }
 
 /// 模型缓存别名，简化签名
@@ -731,11 +746,12 @@ pub(crate) fn available_model_to_model(
 pub async fn get_model(
     State(state): State<AppState>,
     axum::extract::Path(model_id): axum::extract::Path<String>,
+    identity: Option<axum::Extension<ApiKeyContext>>,
 ) -> Response {
     tracing::info!(model_id = %model_id, "Received GET /v1/models/:model_id request");
 
     // 与 /v1/models 相同的动态来源，查找匹配的模型
-    let models = fetch_models_dynamic(&state).await;
+    let models = models_for_key(&state, identity.as_deref()).await;
     if let Some(model) = models.into_iter().find(|m| m.id == model_id) {
         Json(model).into_response()
     } else {

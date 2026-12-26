@@ -127,6 +127,7 @@ mod tests {
         let resp = get_model(
             State(test_state()),
             axum::extract::Path("claude-3-5-sonnet-20241022".to_string()),
+            None,
         )
         .await;
         assert_eq!(resp.status(), StatusCode::OK);
@@ -138,6 +139,36 @@ mod tests {
         let resp = get_model(
             State(test_state()),
             axum::extract::Path("no-such-model-xyz".to_string()),
+            None,
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn codex_shared_ids_match_kiro_catalog() {
+        let kiro = build_model_list();
+        for id in crate::codex::models::MODELS {
+            assert_eq!(
+                crate::codex::models::codex_exclusive(id),
+                !kiro.iter().any(|m| m.id == id),
+                "{id}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn codex_key_without_service_never_sees_kiro_models() {
+        use crate::anthropic::middleware::ApiKeyContext;
+        let key = axum::Extension(ApiKeyContext {
+            id: 1,
+            bound_credential_ids: None,
+            bound_codex_ids: Some(vec![1]),
+        });
+        let resp = get_model(
+            State(test_state()),
+            axum::extract::Path("gpt-5.6-terra".into()),
+            Some(key),
         )
         .await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);

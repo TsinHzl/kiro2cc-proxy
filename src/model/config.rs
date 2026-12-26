@@ -235,8 +235,7 @@ pub struct Config {
     pub show_session_credits: bool,
 
     /// Codex 代理开关：开启后可在账号管理页添加 ChatGPT Codex 账号，
-    /// 并让 Anthropic / OpenAI 三个协议端点把 Codex 模型（gpt-5.5、gpt-5.6-* 等）路由到这些账号。
-    /// 关闭时 Codex 模块不参与任何请求，Admin UI 与现有行为完全不变。默认 false。
+    /// 仅显式绑定 Codex 的 Key 可以使用该池。关闭时拒绝这些 Key 的推理，不回退 Kiro。
     #[serde(default)]
     pub codex_enabled: bool,
 

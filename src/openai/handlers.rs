@@ -78,9 +78,19 @@ pub(crate) async fn post_chat_completions(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Some(svc) = crate::codex::route(&state, &body) {
-        let caller = crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
-        return crate::codex::handlers::chat_completions(caller, &headers, &body).await;
+    match crate::codex::route(
+        &state,
+        identity.as_deref(),
+        &body,
+        crate::anthropic::types::ApiProtocol::OpenAi,
+    ) {
+        Err(resp) => return *resp,
+        Ok(Some(svc)) => {
+            let caller =
+                crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
+            return crate::codex::handlers::chat_completions(caller, &headers, &body).await;
+        }
+        Ok(None) => {}
     }
     let incoming = match parse_json_body(&body) {
         Ok(v) => v,
@@ -133,9 +143,19 @@ pub(crate) async fn post_responses(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Some(svc) = crate::codex::route(&state, &body) {
-        let caller = crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
-        return crate::codex::handlers::responses(caller, &headers, &body).await;
+    match crate::codex::route(
+        &state,
+        identity.as_deref(),
+        &body,
+        crate::anthropic::types::ApiProtocol::OpenAi,
+    ) {
+        Err(resp) => return *resp,
+        Ok(Some(svc)) => {
+            let caller =
+                crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
+            return crate::codex::handlers::responses(caller, &headers, &body).await;
+        }
+        Ok(None) => {}
     }
     let incoming = match parse_json_body(&body) {
         Ok(v) => v,

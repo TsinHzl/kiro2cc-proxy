@@ -2,9 +2,7 @@
 //! Codex 代理：把 ChatGPT Codex 账号（chatgpt.com/backend-api/codex）暴露为 Anthropic Messages、
 //! OpenAI Chat Completions 与 OpenAI Responses 三种协议。
 //!
-//! 由配置项 `codexEnabled`（设置页可热切换）整体开关。关闭时本模块不参与任何请求路由，
-//! 也不改变 Kiro 链路的任何行为。开启后，请求的模型名属于 [`models::MODELS`] 且账号池里
-//! 至少有一个未禁用账号时，三个协议端点直接走 Codex，其余请求照旧走 Kiro。
+//! API Key 决定账号池。Codex 关闭或绑定账号不可用时拒绝请求，不跨池。
 
 mod account;
 pub mod admin;
@@ -24,7 +22,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub use handlers::Caller;
 pub use service::CodexService;
 
-use crate::anthropic::middleware::AppState;
+use crate::anthropic::middleware::{ApiKeyContext, AppState};
+use crate::anthropic::types::{ApiProtocol, ErrorResponse};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
@@ -36,18 +37,74 @@ pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
 }
 
-/// 请求是否应交给 Codex：开关已开、请求模型属于 Codex 模型表、且账号池里有可用账号
-pub fn route(state: &AppState, body: &[u8]) -> Option<Arc<CodexService>> {
-    if !enabled() {
-        return None;
-    }
-    let svc = state.codex.as_ref()?;
+/// 只有 Ok(None) 可以进入 Kiro；确定为 Codex 后任何错误都不能回退。
+pub(crate) fn route(
+    state: &AppState,
+    identity: Option<&ApiKeyContext>,
+    body: &[u8],
+    protocol: ApiProtocol,
+) -> Result<Option<Arc<CodexService>>, Box<Response>> {
+    let reject = |status: StatusCode, message: &'static str| {
+        let kind = if status == StatusCode::SERVICE_UNAVAILABLE {
+            "overloaded_error"
+        } else {
+            "invalid_request_error"
+        };
+        Box::new(match protocol {
+            ApiProtocol::Anthropic => {
+                (status, axum::Json(ErrorResponse::new(kind, message))).into_response()
+            }
+            ApiProtocol::OpenAi => crate::openai::error::error_response(
+                status,
+                if status.is_server_error() {
+                    "server_error"
+                } else {
+                    kind
+                },
+                message,
+                None,
+            ),
+        })
+    };
     #[derive(serde::Deserialize)]
     struct ModelOnly {
-        model: Option<String>,
+        model: String,
     }
-    let model = serde_json::from_slice::<ModelOnly>(body).ok()?.model?;
-    (models::is_codex_model(&model) && svc.has_accounts()).then(|| Arc::clone(svc))
+    let model = serde_json::from_slice::<ModelOnly>(body)
+        .map_err(|_| {
+            reject(
+                StatusCode::BAD_REQUEST,
+                "Expected a JSON request with a model",
+            )
+        })?
+        .model;
+    let Some(key) = identity.filter(|key| key.codex_only()) else {
+        if models::codex_exclusive(&model) {
+            return Err(reject(
+                StatusCode::FORBIDDEN,
+                "This model requires a Codex-bound API key",
+            ));
+        }
+        return Ok(None);
+    };
+    if !models::is_codex_model(&model) {
+        return Err(reject(
+            StatusCode::FORBIDDEN,
+            "Model not supported by this Codex-bound API key",
+        ));
+    }
+    let ids = key.bound_codex_ids.as_deref().unwrap_or_default();
+    let svc = state
+        .codex
+        .as_ref()
+        .filter(|svc| enabled() && svc.has_accounts(ids))
+        .ok_or_else(|| {
+            reject(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Codex is disabled or no bound account is available",
+            )
+        })?;
+    Ok(Some(Arc::clone(svc)))
 }
 
 #[cfg(test)]
@@ -63,7 +120,7 @@ mod tests {
     }
 
     #[test]
-    fn routing_requires_switch_codex_model_and_an_enabled_account() {
+    fn shared_model_follows_key_even_when_pool_availability_changes() {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(&dir).unwrap();
         let svc = CodexService::new(
@@ -73,28 +130,37 @@ mod tests {
         )
         .unwrap();
         let state = AppState::new().with_codex(svc.clone());
-        let codex_body = br#"{"model":"gpt-5.5","messages":[]}"#;
+        let shared = br#"{"model":"gpt-5.6-terra"}"#;
         let kiro_body = br#"{"model":"claude-sonnet-4.5"}"#;
-
-        set_enabled(false);
-        assert!(
-            route(&state, codex_body).is_none(),
-            "开关关闭时不接管任何请求"
-        );
-
+        let key = |kiro, codex| ApiKeyContext {
+            id: 1,
+            bound_credential_ids: kiro,
+            bound_codex_ids: codex,
+        };
+        let unbound = key(None, None);
+        let codex = key(None, Some(vec![1]));
+        let kiro = key(Some(vec![1]), None);
+        let check = |key, body: &[u8]| route(&state, Some(key), body, ApiProtocol::OpenAi);
         set_enabled(true);
-        assert!(route(&state, codex_body).is_none(), "没有账号时回落到 Kiro");
+        assert!(check(&codex, shared).is_err());
         let account = svc.add_by_access_token(&fake_access_token()).unwrap();
-        assert!(route(&state, codex_body).is_some());
-        assert!(route(&state, kiro_body).is_none(), "非 Codex 模型仍走 Kiro");
-        assert!(route(&state, b"not json").is_none());
-        assert!(route(&AppState::new(), codex_body).is_none());
-
-        svc.store.update(account.id, |a| a.disabled = true);
-        assert!(
-            route(&state, codex_body).is_none(),
-            "账号全部禁用时回落到 Kiro"
-        );
+        let codex = key(None, Some(vec![account.id]));
+        for k in [&unbound, &kiro] {
+            assert!(matches!(check(k, shared), Ok(None)));
+            assert!(check(k, br#"{"model":"gpt-5.5"}"#).is_err());
+        }
+        assert!(matches!(check(&codex, shared), Ok(Some(_))));
+        assert!(check(&codex, kiro_body).is_err());
+        assert!(check(&codex, b"not json").is_err());
+        let other = key(None, Some(vec![account.id + 1]));
+        assert!(check(&other, shared).is_err());
         set_enabled(false);
+        assert!(check(&codex, shared).is_err());
+        assert!(matches!(check(&kiro, shared), Ok(None)));
+        set_enabled(true);
+        svc.store.update(account.id, |a| a.disabled = true);
+        assert!(check(&codex, shared).is_err());
+        set_enabled(false);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

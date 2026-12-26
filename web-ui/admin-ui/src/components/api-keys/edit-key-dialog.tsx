@@ -162,8 +162,9 @@ export function EditKeyDialog({
   const isQuotaValid =
     editMode !== 'quota' || editUnlimited || parsePositiveQuota(editSpendingLimitInput) !== null
 
+  const mixed = editBoundCredentialIds.length > 0 && editBoundCodexIds.length > 0
   const canSubmit =
-    Boolean(editName.trim()) && !nameConflict && isDurationValid && isQuotaValid && !isUpdating
+    Boolean(editName.trim()) && !nameConflict && isDurationValid && isQuotaValid && !isUpdating && !mixed
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -441,6 +442,19 @@ export function EditKeyDialog({
               )}
             </section>
 
+            {mixed && (
+              <div role="alert" className="space-y-2 rounded-lg bg-warn-soft p-3 text-[12px] text-warn">
+                <p>{t('apiKeys.mixedBinding')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" disabled={isUpdating} onClick={() => setEditBoundCodexIds([])}>
+                    {t('apiKeys.keepKiro')}
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" disabled={isUpdating} onClick={() => setEditBoundCredentialIds([])}>
+                    {t('apiKeys.keepCodex')}
+                  </Button>
+                </div>
+              </div>
+            )}
             <KeyAccountSection
               credentials={credentials}
               balanceMap={credentialBalanceMap}
@@ -451,13 +465,13 @@ export function EditKeyDialog({
               onOpenChange={setEditCredDropdownOpen}
               searchQuery={credSearchQuery}
               onSearchChange={setCredSearchQuery}
-              disabled={isUpdating}
+              disabled={isUpdating || editBoundCodexIds.length > 0}
             />
 
             <CodexKeyAccountSection
               selected={editBoundCodexIds}
               onChange={setEditBoundCodexIds}
-              disabled={isUpdating}
+              disabled={isUpdating || editBoundCredentialIds.length > 0}
             />
           </div>
 

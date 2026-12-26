@@ -45,9 +45,10 @@ test('仅绑定 Codex 时不查询同编号 Kiro，缓存按 Key 和账号绑定
   assert.deepEqual(query(key, { data: { data: [], failed: 0 } }).models, [])
 })
 
-test('未绑定、仅 Kiro、混合绑定和未选 Key 保持原行为', () => {
+test('未绑定只用 Kiro，混绑不查询任何模型', () => {
   assert.deepEqual(query({ id: 7 }).models, ['kiro-1', 'kiro-2'])
   assert.deepEqual(query({ id: 7, boundCredentialIds: [2] }).models, ['kiro-2'])
-  assert.deepEqual(query({ id: 7, boundCredentialIds: [1], boundCodexIds: [2] }).models, ['kiro-1'])
+  assert.deepEqual(query({ id: 7, boundCredentialIds: [1], boundCodexIds: [2] }), { calls: [], models: [] })
+  assert.deepEqual(query({ id: 7, boundCredentialIds: [1], boundCodexIds: [1] }), { calls: [], models: [] })
   assert.deepEqual(query(null).models, [])
 })

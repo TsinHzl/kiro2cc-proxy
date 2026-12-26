@@ -599,7 +599,7 @@ export function ApiKeysPanel({ onViewDetail }: ApiKeysPanelProps) {
           : null,
       }
     }),
-    ...(codexOn ? (key.boundCodexIds ?? []) : []).map((id) => {
+    ...(key.boundCodexIds ?? []).map((id) => {
       const account = codexMap.get(id)
       return { label: `Codex · ${account ? codexLabel(account) : `#${id}`}`, balance: null }
     }),

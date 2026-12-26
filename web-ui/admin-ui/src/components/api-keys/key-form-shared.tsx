@@ -516,13 +516,13 @@ export function KeyAccountSection({
   disabled?: boolean
 }) {
   const { t } = useTranslation()
-  if (!credentials || credentials.length === 0) return null
+  if (!credentials?.length && selected.length === 0) return null
 
   return (
     <section aria-label={t('apiKeys.sectionAccountBinding')}>
       <Field label={t('apiKeys.boundAccountsLabel')} hint={t('apiKeys.bindAccountsHint')}>
         <CredentialMultiSelect
-          credentials={credentials}
+          credentials={credentials ?? []}
           balanceMap={balanceMap}
           selected={selected}
           onChange={onChange}

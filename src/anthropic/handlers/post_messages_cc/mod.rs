@@ -48,9 +48,14 @@ pub async fn post_messages_cc(
     headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Some(svc) = crate::codex::route(&state, &body) {
-        let caller = crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
-        return crate::codex::handlers::messages(caller, &headers, &body).await;
+    match crate::codex::route(&state, identity.as_deref(), &body, ApiProtocol::Anthropic) {
+        Err(resp) => return *resp,
+        Ok(Some(svc)) => {
+            let caller =
+                crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
+            return crate::codex::handlers::messages(caller, &headers, &body).await;
+        }
+        Ok(None) => {}
     }
     if identity.as_ref().is_some_and(|ext| ext.0.codex_only()) {
         return crate::anthropic::middleware::codex_only_key_rejection();

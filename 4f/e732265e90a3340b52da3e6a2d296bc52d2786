@@ -1,0 +1,80 @@
+src/model/config.rs
+  c5150849963c4a7e 526,891,917-925
+src/anthropic/stream/tests/state.rs
+  c5150849963c4a7e 177-196
+src/anthropic/stream/context/mod.rs
+  c5150849963c4a7e 405-415
+src/model/client_token_scale.rs
+  c5150849963c4a7e 27-34,66-79
+README.md
+  c5150849963c4a7e 739
+docs/使用指南.md
+  c5150849963c4a7e 116
+src/anthropic/stream/state.rs
+  c5150849963c4a7e 366-367,370-373,375-378
+src/anthropic/handlers/nonstream.rs
+  c5150849963c4a7e 831-832,834,850,853-854
+README.en.md
+  c5150849963c4a7e 705
+src/anthropic/stream/tests/context.rs
+  c5150849963c4a7e 388-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4fe732265e90a3340b52da3e6a2d296bc52d2786",
+  "prompts": {
+    "125ebc8153c6d0ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "61ce4929-1ffc-405c-955e-64513bc3c766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 152,
+      "total_deletions": 1,
+      "accepted_lines": 151,
+      "overriden_lines": 0
+    },
+    "82139a793fd157f4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d9e66401-de93-49cc-b901-10ac6baa2112",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 315,
+      "total_deletions": 0,
+      "accepted_lines": 315,
+      "overriden_lines": 0
+    },
+    "82e350a9b37e94be": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e7570c16-eeed-4bbb-aae9-52f7b9f73b58",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 226,
+      "total_deletions": 0,
+      "accepted_lines": 226,
+      "overriden_lines": 0
+    },
+    "c5150849963c4a7e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3357d01c-4ed1-48bb-a241-e94d1561e000",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 118,
+      "total_deletions": 25,
+      "accepted_lines": 127,
+      "overriden_lines": 2
+    }
+  }
+}

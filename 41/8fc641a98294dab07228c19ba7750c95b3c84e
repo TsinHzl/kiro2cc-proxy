@@ -1,0 +1,33 @@
+web-ui/admin-ui/src/components/brand-icons.tsx
+  c5150849963c4a7e 17,21-29,32-35
+web-ui/admin-ui/src/components/codex/codex-accounts-page.tsx
+  c5150849963c4a7e 10,377
+web-ui/user-ui/src/components/dashboard.tsx
+  c5150849963c4a7e 15,262
+web-ui/admin-ui/src/components/codex/codex-account-row.tsx
+  c5150849963c4a7e 5,143
+web-ui/admin-ui/src/components/api-key-row.tsx
+  c5150849963c4a7e 17,349
+web-ui/user-ui/src/components/brand-icons.tsx
+  c5150849963c4a7e 2,16-17,19-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "418fc641a98294dab07228c19ba7750c95b3c84e",
+  "prompts": {
+    "c5150849963c4a7e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3357d01c-4ed1-48bb-a241-e94d1561e000",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 50,
+      "total_deletions": 46,
+      "accepted_lines": 42,
+      "overriden_lines": 0
+    }
+  }
+}

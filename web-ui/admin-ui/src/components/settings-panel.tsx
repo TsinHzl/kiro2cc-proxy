@@ -416,38 +416,6 @@ export function SettingsPanel({
               }}
             />
           </Row>
-          <Row stackMobile label={t('settings.clientTokenScale')} desc={tokenPassthroughError ? t('common.loadFailed') : t('settings.clientTokenScaleDesc')}>
-            {scaleDraft === null ? (
-              <>
-                <div className={FIELD_S}>{isLoadingTokenPassthrough ? t('common.loading') : (tokenPassthroughData?.scale ?? '—')}</div>
-                <Button variant="ghost" size="sm" disabled={tokenPassthroughError || tokenPassthroughData?.scale == null}
-                  onClick={() => setScaleDraft(String(tokenPassthroughData?.scale))}>
-                  <Pencil />
-                  {t('common.edit')}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Input autoFocus inputMode="decimal" className="w-[96px] tabular-nums"
-                  aria-label={t('settings.clientTokenScale')} aria-invalid={!validScale}
-                  value={scaleDraft} disabled={isSettingTokenPassthrough}
-                  onChange={(e) => setScaleDraft(e.target.value)} />
-                <Button size="sm" disabled={!validScale || isSettingTokenPassthrough}
-                  onClick={() => setTokenPassthrough(scale, {
-                    onSuccess: () => {
-                      setScaleDraft(null)
-                      toast.success(t('settings.clientTokenScaleSaved'))
-                    },
-                    onError: (e) => toast.error(extractErrorMessage(e)),
-                  })}>
-                  {t('common.save')}
-                </Button>
-                <Button variant="ghost" size="sm" disabled={isSettingTokenPassthrough} onClick={() => setScaleDraft(null)}>
-                  {t('common.cancel')}
-                </Button>
-              </>
-            )}
-          </Row>
           <Row label={t('settings.thinkingAsText')} desc={thinkingAsTextError ? t('common.loadFailed') : t('settings.thinkingAsTextDesc')}>
             <Sw
               label={t('settings.thinkingAsText')}
@@ -496,6 +464,38 @@ export function SettingsPanel({
                 })
               }
             />
+          </Row>
+          <Row stackMobile label={t('settings.clientTokenScale')} desc={tokenPassthroughError ? t('common.loadFailed') : t('settings.clientTokenScaleDesc')}>
+            {scaleDraft === null ? (
+              <>
+                <div className={FIELD_S}>{isLoadingTokenPassthrough ? t('common.loading') : (tokenPassthroughData?.scale ?? '—')}</div>
+                <Button variant="ghost" size="sm" disabled={tokenPassthroughError || tokenPassthroughData?.scale == null}
+                  onClick={() => setScaleDraft(String(tokenPassthroughData?.scale))}>
+                  <Pencil />
+                  {t('common.edit')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Input autoFocus inputMode="decimal" className="w-[96px] tabular-nums"
+                  aria-label={t('settings.clientTokenScale')} aria-invalid={!validScale}
+                  value={scaleDraft} disabled={isSettingTokenPassthrough}
+                  onChange={(e) => setScaleDraft(e.target.value)} />
+                <Button size="sm" disabled={!validScale || isSettingTokenPassthrough}
+                  onClick={() => setTokenPassthrough(scale, {
+                    onSuccess: () => {
+                      setScaleDraft(null)
+                      toast.success(t('settings.clientTokenScaleSaved'))
+                    },
+                    onError: (e) => toast.error(extractErrorMessage(e)),
+                  })}>
+                  {t('common.save')}
+                </Button>
+                <Button variant="ghost" size="sm" disabled={isSettingTokenPassthrough} onClick={() => setScaleDraft(null)}>
+                  {t('common.cancel')}
+                </Button>
+              </>
+            )}
           </Row>
           <Row label={t('settings.redactSecrets')} desc={redactSecretsError ? t('common.loadFailed') : t('settings.redactSecretsDesc')}>
             <Sw

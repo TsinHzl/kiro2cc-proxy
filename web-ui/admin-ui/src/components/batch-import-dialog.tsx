@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { useTranslation } from 'react-i18next'
 import {
@@ -25,342 +25,123 @@ import { useCredentials, useAddCredential, useSetDisabled } from '@/hooks/use-cr
 import { useDialogReturnFocus } from '@/hooks/use-dialog-return-focus'
 import { getCredentialBalance } from '@/api/credentials'
 import { KAM_RELEASES_URL } from '@/lib/constants'
-import { extractErrorMessage } from '@/lib/utils'
-import { sha256Hex } from '@/lib/hash'
-import { normalizeImportProvider } from '@/lib/account-state'
-import { inferAuthMethod, isExternalIdpAuthHint } from '@/lib/import-auth'
+import {
+  extractAccountItems, importBatch, parseCredentials, splitCorrections, verifyAccount,
+  type CredentialInput, type VerificationResult,
+} from '@/lib/batch-import'
+import { KiroFileHelp, KiroFileSummary } from '@/components/kiro-import-files'
+import { pairKiroFiles, suggestCommaFix, toIdcCredential, type KiroFiles } from '@/lib/kiro-import'
 
 interface BatchImportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-interface CredentialInput {
-  refreshToken: string
-  email?: string
-  nickname?: string
-  clientId?: string
-  clientSecret?: string
-  authMethod?: string
-  region?: string
-  authRegion?: string
-  apiRegion?: string
-  profileArn?: string
-  priority?: number
-  machineId?: string
-  tokenEndpoint?: string
-  scopes?: string
-  /** IdP issuer（KAM 导出字段；用于后端校验/推导 tokenEndpoint） */
-  issuerUrl?: string
-  /** 登录来源（social：Google / GitHub；external_idp：AzureAD 等） */
-  provider?: string
-}
-
-interface VerificationResult {
-  index: number
-  status:
-    | 'pending'
-    | 'checking'
-    | 'verifying'
-    | 'verified'
-    | 'added_unverified'
-    | 'activation_unknown'
-    | 'duplicate'
-    | 'failed'
-  error?: string
-  usage?: string
-  email?: string
-  credentialId?: number
-}
-
 const MAX_FILE_SIZE = 2 * 1024 * 1024
-
-/** KAM 导出的单个账号项 → 导入用凭据 */
-function kamAccountToCredential(a: Record<string, any>): CredentialInput {
-  const rawProvider: string | undefined = a.credentials?.provider || a.idp
-  const authHint: string | undefined = a.credentials?.authMethod
-  const looksExternalIdp =
-    Boolean(a.credentials?.tokenEndpoint) || isExternalIdpAuthHint(authHint)
-
-  return {
-    refreshToken: a.credentials?.refreshToken,
-    email: a.email || a.nickname,
-    nickname: a.nickname || undefined,
-    machineId: a.machineId,
-    authRegion: a.credentials?.region,
-    apiRegion: a.credentials?.apiRegion,
-    authMethod: authHint,
-    clientId: a.credentials?.clientId || undefined,
-    clientSecret: a.credentials?.clientSecret || undefined,
-    tokenEndpoint: a.credentials?.tokenEndpoint || undefined,
-    scopes: a.credentials?.scopes || undefined,
-    issuerUrl: a.credentials?.issuerUrl || undefined,
-    profileArn: a.credentials?.profileArn || a.profileArn || undefined,
-    // 登录来源：KAM 在 credentials.provider 与顶层 idp 两处都可能带。
-    // - social：仅保留 Google / GitHub（BuilderId 由 authMethod 推断，不写入）；
-    // - external_idp：provider 存的是 IdP 名称（AzureAD 等），不能走 social 归一化。
-    provider: looksExternalIdp
-      ? rawProvider?.trim() || 'AzureAD'
-      : (normalizeImportProvider(rawProvider) ?? normalizeImportProvider(a.idp)),
-  } as CredentialInput
-}
-
-/** 把单个文件解析出的 JSON 展开为账号项列表（KAM accounts / 数组 / 单个对象） */
-function extractAccountItems(parsed: unknown): unknown[] {
-  if (Array.isArray(parsed)) return parsed
-  const accounts = (parsed as { accounts?: unknown })?.accounts
-  if (Array.isArray(accounts)) return accounts
-  return [parsed]
-}
 
 export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps) {
   const { t } = useTranslation()
   const focusProps = useDialogReturnFocus()
   const [jsonInput, setJsonInput] = useState('')
+  const [kiro, setKiro] = useState<KiroFiles>()
+  const [inputError, setInputError] = useState('')
+  const [commaFix, setCommaFix] = useState<ReturnType<typeof suggestCommaFix>>()
+  const [reading, setReading] = useState(false)
+  const readId = useRef(0)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const native = kiro && toIdcCredential(kiro)
+  const pending = !!kiro && !native
   const [importing, setImporting] = useState(false)
   const [progress, setProgress] = useState({ current: 0, total: 0 })
-  const [currentProcessing, setCurrentProcessing] = useState<string>('')
   const [results, setResults] = useState<VerificationResult[]>([])
+  const [correctionIndices, setCorrectionIndices] = useState<number[]>([])
+  const correctionHint = t('credentials.correctionCount', { count: correctionIndices.length })
+  const showEditor = !results.length || correctionIndices.length > 0
   const [dragActive, setDragActive] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const codeBoxRef = useRef<HTMLDivElement>(null)
 
-  const { data: existingCredentials } = useCredentials()
+  const { data: existingCredentials, refetch: refetchCredentials } = useCredentials()
   const { mutateAsync: addCredential } = useAddCredential()
   const { mutateAsync: setDisabled } = useSetDisabled()
 
-  const resetForm = () => {
+  const actions = { t, addCredential, getBalance: getCredentialBalance, setDisabled }
+
+  const clearInput = () => {
+    readId.current++
+    setReading(false)
+    setKiro(undefined)
+    setCommaFix(undefined)
+    setInputError('')
     setJsonInput('')
-    setProgress({ current: 0, total: 0 })
-    setCurrentProcessing('')
-    setResults([])
     setDragActive(false)
   }
 
-  const handleBatchImport = async () => {
-    try {
-      // 1. 解析 JSON
-      const parsed = JSON.parse(jsonInput)
-      let credentials: CredentialInput[]
-      if (Array.isArray(parsed)) {
-        // 数组元素既可能是扁平凭据，也可能是多文件合并进来的 KAM 账号项（带 credentials 字段）
-        credentials = parsed
-          .map((a: Record<string, any>): CredentialInput => (a?.credentials ? kamAccountToCredential(a) : (a as CredentialInput)))
-          .filter((c: CredentialInput) => c?.refreshToken)
-      } else if (parsed.accounts && Array.isArray(parsed.accounts)) {
-        // KAM 导出格式：{ version, accounts: [...] }
-        credentials = parsed.accounts
-          .map(kamAccountToCredential)
-          .filter((c: CredentialInput) => c.refreshToken)
-      } else {
-        credentials = [parsed]
-      }
+  const resetForm = () => {
+    clearInput()
+    setProgress({ current: 0, total: 0 })
+    setCorrectionIndices([])
+    setResults([])
+  }
 
-      if (credentials.length === 0) {
-        toast.error(t('credentials.toastNoImportable'))
+  const reportInvalidJson = () => {
+    const fix = suggestCommaFix(jsonInput)
+    setCommaFix(fix)
+    setInputError(fix ? t('credentials.extraComma', { line: fix.line }) : t('credentials.invalidImportJson'))
+  }
+
+  const handleBatchImport = async () => {
+    if (importing || reading || pending || inputError || !showEditor) return
+    let credentials: CredentialInput[]
+    try {
+      credentials = native ? [native] : parseCredentials(JSON.parse(jsonInput))
+    } catch {
+      // JSON.parse 的异常可能含令牌片段，不回显原文。
+      reportInvalidJson()
+      return
+    }
+    try {
+      if (!credentials.length) {
+        setInputError(t('credentials.toastNoImportable'))
         return
       }
 
+      // 粘贴单份原生登录信息时也要补齐客户端文件，不能按 Social 账号发送。
+      if (!native && correctionIndices.length <= 1 && credentials.length === 1 && 'clientIdHash' in credentials[0]) {
+        const pair = pairKiroFiles([{ name: '', data: credentials[0] }])
+        if (pair) {
+          if (pair.files.token) {
+            setKiro(pair.files)
+            setJsonInput('')
+          }
+          if (pair.issue) setInputError(t(`credentials.kiroIssue.${pair.issue}`))
+          return
+        }
+      }
+
       setImporting(true)
-      setProgress({ current: 0, total: credentials.length })
-
-      // 2. 初始化结果
-      const initialResults: VerificationResult[] = credentials.map((_, i) => ({
-        index: i + 1,
-        status: 'pending'
-      }))
-      setResults(initialResults)
-
-      // 3. 检测重复
-      const existingTokenHashes = new Set(
-        existingCredentials?.credentials
-          .map(c => c.refreshTokenHash)
-          .filter((hash): hash is string => Boolean(hash)) || []
+      const total = credentials.length
+      const completed = await importBatch(
+        { inputs: credentials, indices: correctionIndices, retained: results },
+        existingCredentials?.credentials ?? [],
+        actions,
+        (rows, current) => {
+          if (current === 0) setCorrectionIndices([])
+          setResults(rows)
+          setProgress({ current, total })
+        },
       )
-
-      let successCount = 0
-      let unverifiedCount = 0
-      let activationUnknownCount = 0
-      let duplicateCount = 0
-      let failCount = 0
-
-      // 4. 导入并验活
-      for (let i = 0; i < credentials.length; i++) {
-        const cred = credentials[i]
-        const token = cred.refreshToken.trim()
-        const tokenHash = await sha256Hex(token)
-
-        // 更新状态为检查中
-        setCurrentProcessing(t('credentials.processingAccountProgress', { current: i + 1, total: credentials.length }))
-        setResults(prev => {
-          const newResults = [...prev]
-          newResults[i] = { ...newResults[i], status: 'checking' }
-          return newResults
-        })
-
-        // 检查重复
-        if (existingTokenHashes.has(tokenHash)) {
-          duplicateCount++
-          const existingCred = existingCredentials?.credentials.find(c => c.refreshTokenHash === tokenHash)
-          setResults(prev => {
-            const newResults = [...prev]
-            newResults[i] = {
-              ...newResults[i],
-              status: 'duplicate',
-              error: t('credentials.accountAlreadyExists'),
-              email: existingCred?.email || undefined
-            }
-            return newResults
-          })
-          setProgress({ current: i + 1, total: credentials.length })
-          continue
-        }
-
-        // 更新状态为验活中
-        setResults(prev => {
-          const newResults = [...prev]
-          newResults[i] = { ...newResults[i], status: 'verifying' }
-          return newResults
-        })
-
-        try {
-          // 添加凭据
-          const clientId = cred.clientId?.trim() || undefined
-          const clientSecret = cred.clientSecret?.trim() || undefined
-          const tokenEndpoint = cred.tokenEndpoint?.trim() || undefined
-          const issuerUrl = cred.issuerUrl?.trim() || undefined
-          const scopes = cred.scopes?.trim() || undefined
-          const profileArn = cred.profileArn?.trim() || undefined
-          const authMethod = inferAuthMethod(cred)
-
-          if (authMethod === 'idc') {
-            // idc 模式必须同时提供 clientId 和 clientSecret
-            if (!clientId || !clientSecret) {
-              throw new Error(t('credentials.idcRequiresBoth'))
-            }
-          } else if (authMethod === 'external_idp') {
-            // Enterprise External IdP（Entra）公共客户端：没有 clientSecret，
-            // 但 clientId / tokenEndpoint（或 issuerUrl）/ scopes / profileArn 缺一不可。
-            if (!clientId) throw new Error(t('credentials.externalIdpRequiresClientId'))
-            if (!tokenEndpoint && !issuerUrl) {
-              throw new Error(t('credentials.externalIdpRequiresTokenEndpoint'))
-            }
-            if (!scopes) throw new Error(t('credentials.externalIdpRequiresScopes'))
-            if (!profileArn) throw new Error(t('credentials.externalIdpRequiresProfileArn'))
-          } else if (clientId || clientSecret) {
-            throw new Error(t('credentials.idcRequiresBoth'))
-          }
-
-          const addedCred = await addCredential({
-            refreshToken: token,
-            authMethod,
-            email: cred.email?.trim() || undefined,
-            nickname: cred.nickname?.trim() || undefined,
-            tokenEndpoint,
-            scopes,
-            issuerUrl,
-            authRegion: cred.authRegion?.trim() || cred.region?.trim() || undefined,
-            apiRegion: cred.apiRegion?.trim() || undefined,
-            clientId,
-            clientSecret: authMethod === 'external_idp' ? undefined : clientSecret,
-            profileArn,
-            priority: cred.priority || 0,
-            machineId: cred.machineId?.trim() || undefined,
-            provider: cred.provider,
-            disabled: true,
-          })
-          existingTokenHashes.add(tokenHash)
-
-          try {
-            const balance = await getCredentialBalance(addedCred.credentialId)
-
-            try {
-              await setDisabled({ id: addedCred.credentialId, disabled: false })
-              successCount++
-              setCurrentProcessing(t('credentials.verifySuccessPrefix', {
-                name: addedCred.email || t('credentials.plainAccountIndex', { index: i + 1 }),
-              }))
-              setResults(prev => {
-                const newResults = [...prev]
-                newResults[i] = {
-                  ...newResults[i],
-                  status: 'verified',
-                  usage: `${balance.currentUsage}/${balance.usageLimit}`,
-                  email: addedCred.email || undefined,
-                  credentialId: addedCred.credentialId,
-                }
-                return newResults
-              })
-            } catch (error) {
-              activationUnknownCount++
-              setResults(prev => {
-                const newResults = [...prev]
-                newResults[i] = {
-                  ...newResults[i],
-                  status: 'activation_unknown',
-                  error: t('credentials.accountActivationUnknown', {
-                    message: extractErrorMessage(error),
-                  }),
-                  usage: `${balance.currentUsage}/${balance.usageLimit}`,
-                  email: addedCred.email || undefined,
-                  credentialId: addedCred.credentialId,
-                }
-                return newResults
-              })
-            }
-          } catch (error) {
-            unverifiedCount++
-            setResults(prev => {
-              const newResults = [...prev]
-              newResults[i] = {
-                ...newResults[i],
-                status: 'added_unverified',
-                error: t('credentials.accountAddedVerificationFailed', {
-                  message: extractErrorMessage(error),
-                }),
-                email: cred.email?.trim() || undefined,
-                credentialId: addedCred.credentialId,
-              }
-              return newResults
-            })
-          }
-        } catch (error) {
-          failCount++
-          setResults(prev => {
-            const newResults = [...prev]
-            newResults[i] = {
-              ...newResults[i],
-              status: 'failed',
-              error: extractErrorMessage(error),
-              email: undefined,
-            }
-            return newResults
-          })
-        }
-
-        setProgress({ current: i + 1, total: credentials.length })
+      if (!completed) {
+        setInputError(correctionHint)
+        return
       }
-
-      // 显示结果
-      if (
-        failCount === 0
-        && unverifiedCount === 0
-        && activationUnknownCount === 0
-        && duplicateCount === 0
-      ) {
-        toast.success(t('credentials.toastImportVerifySuccess', { count: successCount }))
-      } else {
-        toast.info(t('credentials.toastVerifyCompleteSummary', {
-          success: successCount,
-          unverified: unverifiedCount,
-          activationUnknown: activationUnknownCount,
-          duplicate: duplicateCount,
-          failed: failCount,
-        }))
+      if (completed.some(row => row.status === 'creation_unknown')) {
+        void refetchCredentials()
       }
-    } catch (error) {
-      toast.error(t('credentials.toastJsonError', { message: extractErrorMessage(error) }))
+      if (completed.every(row => row.status === 'verified')) {
+        toast.success(t('credentials.toastImportVerifySuccess', { count: completed.length }))
+      }
     } finally {
       setImporting(false)
     }
@@ -370,13 +151,13 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
     switch (status) {
       case 'pending':
         return <div className="w-5 h-5 rounded-full border-2 border-hairline-2" />
-      case 'checking':
       case 'verifying':
         return <Loader2 className="w-5 h-5 animate-spin text-brand" />
       case 'verified':
         return <CheckCircle2 className="w-5 h-5 text-ok" />
       case 'added_unverified':
         return <AlertCircle className="w-5 h-5 text-warn" />
+      case 'creation_unknown':
       case 'activation_unknown':
         return <AlertCircle className="w-5 h-5 text-danger" />
       case 'duplicate':
@@ -390,14 +171,14 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
     switch (result.status) {
       case 'pending':
         return t('credentials.statusPending')
-      case 'checking':
-        return t('credentials.statusChecking')
       case 'verifying':
         return t('credentials.statusVerifying')
       case 'verified':
         return t('credentials.statusVerified')
       case 'added_unverified':
         return t('credentials.statusAddedUnverified')
+      case 'creation_unknown':
+        return t('credentials.statusCreationUnknown')
       case 'activation_unknown':
         return t('credentials.statusActivationUnknown')
       case 'duplicate':
@@ -410,60 +191,105 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
   const handleFormat = () => {
     try {
       setJsonInput(JSON.stringify(JSON.parse(jsonInput), null, 2))
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      toast.error(t('credentials.toastJsonError', { message }))
+      setInputError('')
+    } catch {
+      reportInvalidJson()
     }
   }
 
-  const handleClear = () => {
-    setJsonInput('')
-  }
-
-  /** 读取一个或多个文件：单文件原样填入；多文件合并为一个账号数组 */
   const readUploadedFiles = async (fileList: File[]) => {
-    if (fileList.length === 0) return
-    const skipped: string[] = []
-    const texts: { name: string; text: string }[] = []
-
+    if (!fileList.length || importing || reading || !showEditor) return
+    const id = ++readId.current
+    setReading(true)
+    setCommaFix(undefined)
+    const files = []
+    const skipped = []
     for (const file of fileList) {
-      const isJson = file.name.endsWith('.json') || file.type === 'application/json'
-      if (!isJson || file.size > MAX_FILE_SIZE) {
+      if ((!/\.json$/i.test(file.name) && file.type !== 'application/json') || file.size > MAX_FILE_SIZE) {
         skipped.push(file.name)
         continue
       }
       try {
-        texts.push({ name: file.name, text: await file.text() })
+        const text = await file.text()
+        files.push({ name: file.name, text, data: JSON.parse(text) as unknown })
       } catch {
         skipped.push(file.name)
       }
     }
-
-    if (texts.length === 1 && fileList.length === 1) {
-      setJsonInput(texts[0].text)
+    if (id !== readId.current) return
+    setReading(false)
+    if (skipped.length) {
+      setInputError(t('credentials.importFilesSkipped', {
+        count: skipped.length, names: skipped.join(', '),
+      }))
       return
     }
 
-    const items: unknown[] = []
-    let validFiles = 0
-    for (const { name, text } of texts) {
-      try {
-        items.push(...extractAccountItems(JSON.parse(text)))
-        validFiles++
-      } catch {
-        skipped.push(name)
-      }
+    // 单次补选保留已有文件。重新选择整对文件时不混用之前的选择。
+    const pair = pairKiroFiles(files, pending && files.length === 1 ? kiro : undefined)
+    const items = pair ? [] : files.flatMap(file => extractAccountItems(file.data))
+    if (correctionIndices.length && (pair ? 1 : items.length) !== correctionIndices.length) {
+      setInputError(correctionHint)
+      return
+    }
+    setInputError(pair?.issue ? t(`credentials.kiroIssue.${pair.issue}`) : '')
+    if (pair) {
+      setKiro(pair.files.token || pair.files.client ? pair.files : undefined)
+      setJsonInput('')
+      return
     }
 
-    if (validFiles > 0) {
+    setKiro(undefined)
+    if (files.length === 1) {
+      setJsonInput(files[0].text)
+    } else {
       setJsonInput(JSON.stringify(items, null, 2))
-      toast.info(t('credentials.importFilesMerged', { files: validFiles, count: items.length }))
+      toast.info(t('credentials.importFilesMerged', { files: files.length, count: items.length }))
     }
-    if (skipped.length > 0) {
-      toast.error(t('credentials.importFilesSkipped', {
-        count: skipped.length,
-        names: skipped.join(', '),
-      }))
+  }
+
+  const failed = results.filter(r => r.status === 'failed')
+  const problem = showEditor ? undefined : results.find(r => r.status === 'failed')
+    ?? results.find(r => r.status === 'creation_unknown')
+    ?? results.find(r => r.status === 'added_unverified' || r.status === 'activation_unknown')
+    ?? results.find(r => r.status === 'duplicate')
+  const message = inputError || (pending
+    ? t(kiro?.token ? 'credentials.needClient' : 'credentials.needToken')
+    : problem?.error)
+  const noticeTitle = inputError ? t('credentials.inputInvalid')
+    : pending ? t('credentials.incompletePair')
+    : problem ? t('credentials.resultProblem', { index: problem.index, status: getStatusText(problem) }) : ''
+  const warning = !inputError && (pending || problem?.status === 'duplicate')
+  useEffect(() => {
+    if (message && bodyRef.current) bodyRef.current.scrollTop = 0
+  }, [message, importing])
+
+  // 已入库账号（包括未验活、启用状态未知）不能再次提交。
+  const editFailed = () => {
+    const { inputs: retry, retained, indices } = splitCorrections(results)
+    if (!kiro) {
+      const pair = retry.length === 1 && pairKiroFiles([{ name: '', data: retry[0] }])
+      if (pair && pair.files.token) {
+        setKiro(pair.files)
+        setJsonInput('')
+      } else {
+        setJsonInput(JSON.stringify(retry, null, 2))
+      }
+    }
+    setResults(retained)
+    setCorrectionIndices(indices)
+    setProgress({ current: 0, total: 0 })
+    setInputError('')
+  }
+
+  const retryVerification = async (item: VerificationResult) => {
+    if (importing || reading || !item.credentialId || item.status !== 'added_unverified') return
+    setImporting(true)
+    try {
+      const verification = await verifyAccount(item, actions)
+      setResults(prev => prev.map(r => r === item ? verification : r))
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -509,7 +335,8 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
       open={open}
       onOpenChange={(newOpen) => {
         // 关闭时清空表单（但不在导入过程中清空）
-        if (!newOpen && !importing) {
+        if (!newOpen && importing) return
+        if (!newOpen) {
           resetForm()
         }
         onOpenChange(newOpen)
@@ -526,21 +353,59 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
           </DialogTitle>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto space-y-4 pb-4">
-          <div className="space-y-2">
+        {message && !importing && (
+          <div
+            role={warning ? 'status' : 'alert'}
+            className={`flex max-h-[28vh] shrink-0 items-start gap-2.5 overflow-y-auto rounded-lg border-l-4 p-3 text-[13px] ${warning
+              ? 'border-warn bg-warn-soft text-warn' : 'border-danger bg-danger-soft text-danger'}`}
+          >
+            <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden />
+            <div className="min-w-0 space-y-1.5 [overflow-wrap:anywhere]">
+              <p className="font-semibold">{noticeTitle}</p>
+              <p>{message}</p>
+              {commaFix ? (
+                <Button size="sm" variant="outline" onClick={() => {
+                  setJsonInput(commaFix.corrected)
+                  setCommaFix(undefined)
+                  setInputError('')
+                }}>
+                  {t('credentials.removeComma')}
+                </Button>
+              ) : pending || inputError ? (
+                <Button size="sm" variant="outline" onClick={handleSelectFile} disabled={reading || importing}>
+                  {t(pending ? 'credentials.selectMissingFile' : 'credentials.reselectFiles')}
+                </Button>
+              ) : failed.length ? (
+                <Button size="sm" variant="outline" onClick={editFailed}>
+                  {t('credentials.editFailed', { count: failed.length })}
+                </Button>
+              ) : problem?.status === 'added_unverified' && (
+                <Button size="sm" variant="outline" onClick={() => retryVerification(problem)}>
+                  {t('credentials.retryQuota')}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto space-y-4 pb-4">
+          <div className="space-y-2" hidden={!showEditor}>
+            {correctionIndices.length > 1 && !inputError && (
+              <p className="text-xs text-ink-2">{correctionHint}</p>
+            )}
             {/* 快捷工具栏 */}
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-y-1">
               <label className="text-[11.5px] font-medium text-ink-2">
-                {t('credentials.jsonFormatAccountsLabel')}
+                {t(kiro ? 'credentials.kiroFiles' : 'credentials.jsonFormatAccountsLabel')}
               </label>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-7 gap-1.5 px-2 text-[11.5px] text-ink-2"
+                  className="h-7 gap-1.5 border border-brand-line px-2 text-[11.5px] text-ink"
                   onClick={handleSelectFile}
-                  disabled={importing}
+                  disabled={reading || importing}
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
                   {t('credentials.importSelectFile')}
@@ -551,7 +416,7 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
                   size="sm"
                   className="h-7 gap-1.5 px-2 text-[11.5px] text-ink-2"
                   onClick={handleFormat}
-                  disabled={importing || !jsonInput.trim()}
+                  disabled={reading || importing || !jsonInput.trim()}
                 >
                   <Braces className="h-3.5 w-3.5" />
                   {t('credentials.importToolbarFormat')}
@@ -561,8 +426,8 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
                   variant="ghost"
                   size="sm"
                   className="h-7 gap-1.5 px-2 text-[11.5px] text-ink-2"
-                  onClick={handleClear}
-                  disabled={importing || !jsonInput.trim()}
+                  onClick={clearInput}
+                  disabled={importing || (!reading && !kiro && !jsonInput && !inputError)}
                 >
                   <Eraser className="h-3.5 w-3.5" />
                   {t('credentials.importToolbarClear')}
@@ -581,14 +446,22 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
                 dragActive ? 'border-brand' : 'border-hairline-2'
               }`}
             >
-              <textarea
-                placeholder={t('credentials.batchImportPlaceholder')}
-                value={jsonInput}
-                onChange={(e) => setJsonInput(e.target.value)}
-                disabled={importing}
-                spellCheck={false}
-                className="h-[250px] w-full resize-none rounded-[8px] bg-transparent px-3 py-2.5 font-mono text-[12px] leading-[1.6] text-ink outline-none placeholder:text-ink-3 disabled:cursor-not-allowed disabled:opacity-50"
-              />
+              {kiro ? <KiroFileSummary files={kiro} /> : (
+                <textarea
+                  placeholder={t('credentials.batchImportPlaceholder')}
+                  value={jsonInput}
+                  onChange={(e) => {
+                    setJsonInput(e.target.value)
+                    setCommaFix(undefined)
+                    setInputError('')
+                  }}
+                  aria-label={t('credentials.jsonFormatAccountsLabel')}
+                  aria-invalid={!!inputError}
+                  disabled={reading || importing}
+                  spellCheck={false}
+                  className="h-[250px] w-full resize-none rounded-[8px] bg-transparent px-3 py-2.5 font-mono text-[12px] leading-[1.6] text-ink outline-none placeholder:text-ink-3 disabled:cursor-not-allowed disabled:opacity-50"
+                />
+              )}
 
               {/* 拖拽悬停覆盖层 */}
               {dragActive && (
@@ -609,25 +482,27 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
                 accept=".json,application/json"
                 className="hidden"
                 onChange={handleFileChange}
-                disabled={importing}
+                disabled={reading || importing}
               />
             </div>
 
-            {/* 琥珀色验活规则提示卡片 */}
-            <div className="flex items-center gap-2 rounded-md border border-transparent bg-warn-soft px-3 py-2">
-              <Lightbulb className="h-3.5 w-3.5 shrink-0 text-warn" />
-              <p className="text-[11px] font-medium leading-[1.55] text-warn">
-                {t('credentials.batchImportHint')}
-              </p>
-            </div>
+            <KiroFileHelp />
+            {!message && (
+              <div className="flex items-center gap-2 rounded-md border border-transparent bg-warn-soft px-3 py-2">
+                <Lightbulb className="h-3.5 w-3.5 shrink-0 text-warn" />
+                <p className="text-[11px] font-medium leading-[1.55] text-warn">
+                  {t('credentials.batchImportHint')}
+                </p>
+              </div>
+            )}
           </div>
 
-          {(importing || results.length > 0) && (
+          {results.length > 0 && (
             <>
               {/* 进度条 */}
-              <div className="space-y-2">
+              {importing && progress.total > 0 && progress.current < progress.total && <div className="space-y-2">
                 <div className="flex justify-between text-sm">
-                  <span>{importing ? t('credentials.verifyingProgressLabel') : t('credentials.verifyCompleteLabel')}</span>
+                  <span>{t('credentials.verifyingProgressLabel')}</span>
                   <span>{progress.current} / {progress.total}</span>
                 </div>
                 <div className="h-1 w-full overflow-hidden rounded-[3px] bg-track">
@@ -636,34 +511,29 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
                     style={{ width: `${(progress.current / progress.total) * 100}%` }}
                   />
                 </div>
-                {importing && currentProcessing && (
-                  <div className="text-[11px] text-ink-3">
-                    {currentProcessing}
-                  </div>
-                )}
-              </div>
+                <div className="text-[11px] text-ink-3">
+                  {t('credentials.processingAccountProgress', { current: progress.current + 1, total: progress.total })}
+                </div>
+              </div>}
 
-              {/* 统计 */}
-              <div className="flex gap-4 text-sm">
-                <span className="text-ok">
-                  ✓ {t('credentials.statSuccessLabel')}: {results.filter(r => r.status === 'verified').length}
-                </span>
-                <span className="text-warn">
-                  ⚠ {t('credentials.statUnverifiedLabel')}: {results.filter(r => r.status === 'added_unverified').length}
-                </span>
-                <span className="text-danger">
-                  ! {t('credentials.statActivationUnknownLabel')}: {results.filter(r => r.status === 'activation_unknown').length}
-                </span>
-                <span className="text-warn">
-                  ⚠ {t('credentials.statDuplicateLabel')}: {results.filter(r => r.status === 'duplicate').length}
-                </span>
-                <span className="text-danger">
-                  ✗ {t('credentials.statFailedLabel')}: {results.filter(r => r.status === 'failed').length}
-                </span>
-              </div>
+              {results.length > 1 && (
+                <div className="flex flex-wrap gap-3 text-sm">
+                  {([
+                    ['verified', 'statSuccessLabel', 'text-ok'],
+                    ['added_unverified', 'statUnverifiedLabel', 'text-warn'],
+                    ['creation_unknown', 'statusCreationUnknown', 'text-danger'],
+                    ['activation_unknown', 'statActivationUnknownLabel', 'text-danger'],
+                    ['duplicate', 'statDuplicateLabel', 'text-warn'],
+                    ['failed', 'statFailedLabel', 'text-danger'],
+                  ] as const).map(([status, key, color]) => {
+                    const count = results.filter(r => r.status === status).length
+                    return count > 0 && <span key={status} className={color}>{t(`credentials.${key}`)} · {count}</span>
+                  })}
+                </div>
+              )}
 
               {/* 结果列表 */}
-              <div className="max-h-[300px] divide-y-[0.5px] divide-hairline overflow-y-auto rounded-[8px] border border-transparent">
+              <div className="divide-y-[0.5px] divide-hairline rounded-[8px] border border-transparent">
                 {results.map((result) => (
                   <div key={result.index} className="p-3">
                     <div className="flex items-start gap-3">
@@ -682,10 +552,15 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
                             {t('credentials.usageLabel', { usage: result.usage })}
                           </div>
                         )}
-                        {result.error && (
-                          <div className="mt-1 text-[11px] text-danger">
+                        {result.error && result !== problem && (
+                          <div className="mt-1 text-xs text-danger [overflow-wrap:anywhere]">
                             {result.error}
                           </div>
+                        )}
+                        {result.status === 'added_unverified' && result !== problem && (
+                          <Button size="sm" variant="outline" disabled={importing || reading} onClick={() => retryVerification(result)}>
+                            {t('credentials.retryQuota')}
+                          </Button>
                         )}
                       </div>
                     </div>
@@ -697,14 +572,16 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
         </div>
 
         <DialogFooter className="sm:justify-between">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => window.open(KAM_RELEASES_URL, '_blank', 'noopener,noreferrer')}
-          >
-            {t('credentials.downloadKamButton')}
-          </Button>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+          {showEditor && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => window.open(KAM_RELEASES_URL, '_blank', 'noopener,noreferrer')}
+            >
+              {t('credentials.downloadKamButton')}
+            </Button>
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row">
             <Button
               type="button"
               variant="outline"
@@ -714,13 +591,13 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
               }}
               disabled={importing}
             >
-              {importing ? t('credentials.verifyingButton') : results.length > 0 ? t('common.close') : t('common.cancel')}
+              {importing ? t('credentials.verifyingButton') : !showEditor ? t('common.close') : t('common.cancel')}
             </Button>
-            {results.length === 0 && (
+            {showEditor && (
               <Button
                 type="button"
                 onClick={handleBatchImport}
-                disabled={importing || !jsonInput.trim()}
+                disabled={importing || reading || !!inputError || (kiro ? !!pending : !jsonInput.trim())}
               >
                 {importing && <Loader2 className="h-4 w-4 animate-spin" />}
                 {t('credentials.startImportVerifyButton')}

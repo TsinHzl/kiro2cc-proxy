@@ -1,0 +1,35 @@
+web-ui/admin-ui/src/components/dashboard.tsx
+  85c158c3ef645323 194
+web-ui/admin-ui/src/components/daily-shared.tsx
+  85c158c3ef645323 40
+web-ui/admin-ui/scripts/daily-stats.test.mjs
+  85c158c3ef645323 23
+web-ui/admin-ui/src/components/daily-stats-page.tsx
+  85c158c3ef645323 47,83,85,89-91,95,173,224-225,233,263,292,296,298-299,304,307,309,316,334-335,344
+web-ui/admin-ui/src/components/daily-summary-page.tsx
+  85c158c3ef645323 25
+web-ui/admin-ui/src/i18n/locales/en.json
+  85c158c3ef645323 738
+web-ui/admin-ui/src/i18n/locales/zh.json
+  85c158c3ef645323 738
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "14e681c70886d72feee0f46071a7ff95ccf92af9",
+  "prompts": {
+    "85c158c3ef645323": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "628e69e4-4cf1-4a7c-8a79-1e555deb3e80",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 32,
+      "total_deletions": 28,
+      "accepted_lines": 29,
+      "overriden_lines": 0
+    }
+  }
+}

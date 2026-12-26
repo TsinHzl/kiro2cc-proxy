@@ -1,10 +1,9 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 //! Handler 错误处理：构造 prompt_too_long 提示、将 Kiro/provider 错误映射为带上下文的 Anthropic 错误响应、解析请求体为 MessagesRequest。
 
-use crate::anthropic::stream::{CLIENT_ASSUMED_CONTEXT_WINDOW, scale_for_client};
 use crate::anthropic::types::{ErrorResponse, MessagesRequest};
 
-use crate::kiro::provider::UpstreamThrottled;
+use crate::kiro::provider::{InputTooLong, UpstreamThrottled};
 use crate::kiro::token_manager::QUOTA_EXHAUSTED_ALL_MARKER;
 use anyhow::Error;
 use axum::{
@@ -31,20 +30,6 @@ fn client_retry_after_secs(err: &Error) -> u64 {
     }
 }
 
-/// 超窗错误文案（对齐 Anthropic 官方 `prompt is too long: N tokens > M maximum`）。
-///
-/// N 取客户端展示口径（`scale_for_client`）、M 取 `CLIENT_ASSUMED_CONTEXT_WINDOW`，
-/// 与同一会话中 usage 字段口径一致。N 兜底为 M+1：上游报超窗但本地估算异常偏小
-/// （远程 count_tokens 返回 0 等）时，照实填会产出 `0 tokens > 200000 maximum`
-/// 这种 N ≤ M 的自相矛盾文案 —— 正是本函数要消除的形态。
-pub(crate) fn format_prompt_too_long(estimated_input_tokens: i32, model: &str) -> String {
-    let n = scale_for_client(estimated_input_tokens, model).max(CLIENT_ASSUMED_CONTEXT_WINDOW + 1);
-    format!(
-        "prompt is too long: {} tokens > {} maximum",
-        n, CLIENT_ASSUMED_CONTEXT_WINDOW
-    )
-}
-
 pub(crate) fn map_provider_error_with_context(
     err: Error,
     model: &str,
@@ -52,38 +37,26 @@ pub(crate) fn map_provider_error_with_context(
 ) -> Response {
     let err_str = err.to_string();
 
-    // 上下文窗口满了（对话历史累积超出模型上下文窗口限制）
-    if err_str.contains("CONTENT_LENGTH_EXCEEDS_THRESHOLD") {
+    // #25 保留客户端识别前缀；#86 本地估算只进日志，不作为上游实测数字。
+    let limit = err
+        .downcast_ref::<InputTooLong>()
+        .map(ToString::to_string)
+        .or_else(|| {
+            ["CONTENT_LENGTH_EXCEEDS_THRESHOLD", "Input is too long"]
+                .into_iter()
+                .find(|marker| err_str.contains(marker))
+                .and_then(InputTooLong::from_bad_request)
+                .map(|e| e.to_string())
+        });
+    if let Some(message) = limit {
         tracing::warn!(
-            error = %err,
             model = %model,
             estimated_input_tokens = estimated_input_tokens,
-            "上游拒绝请求：上下文窗口已满（不应重试）— 请检查是否真正达到 1M 上下文限制"
+            "输入超限，估算值不代表上游实际计数"
         );
-        // 文案对齐 Anthropic 官方超窗格式 `prompt is too long: N tokens > M maximum`。
-        // 原自造文案不匹配任何客户端识别模式，Claude Code 收到后只会硬报错中断（#25）；
-        // 官方格式才有机会被识别为「压缩后重试」。两个数字统一用客户端展示口径
-        // （N 经 scale_for_client 缩放、M 取客户端假设的 200K 窗口），与同一会话中
-        // usage 字段的口径一致，客户端自算 Ctx% 不会与这段文案矛盾。
         return (
             StatusCode::BAD_REQUEST,
-            Json(ErrorResponse::new(
-                "invalid_request_error",
-                format_prompt_too_long(estimated_input_tokens, model),
-            )),
-        )
-            .into_response();
-    }
-
-    // 单次输入太长（请求体本身超出上游限制）
-    if err_str.contains("Input is too long") {
-        tracing::warn!(error = %err, "上游拒绝请求：输入过长（不应重试）");
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(ErrorResponse::new(
-                "invalid_request_error",
-                "Input is too long. Reduce the size of your messages.",
-            )),
+            Json(ErrorResponse::new("invalid_request_error", message)),
         )
             .into_response();
     }

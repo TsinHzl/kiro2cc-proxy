@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests {
 
-    use super::super::super::error::{format_prompt_too_long, map_provider_error_with_context};
+    use super::super::super::error::map_provider_error_with_context;
     use super::super::super::helpers::resolve_thinking_enabled;
 
     use super::super::super::nonstream::build_non_stream_content;
@@ -11,9 +11,8 @@ mod tests {
         stream_interrupted_error_event, stream_interrupted_error_event_after, wait_deadline,
     };
 
-    use crate::anthropic::stream::{CLIENT_ASSUMED_CONTEXT_WINDOW, scale_for_client};
-
     use crate::anthropic::types::Thinking;
+    use crate::kiro::provider::InputTooLong;
 
     use axum::http::StatusCode;
     use axum::response::Response;
@@ -347,49 +346,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_map_provider_error_context_length_uses_official_too_long_format() {
-        // #25 回归：自造文案不被客户端识别为超窗，只会硬报错中断。必须对齐
-        // Anthropic 官方 `prompt is too long: N tokens > M maximum`，且 N > M 才成立。
-        let err = anyhow::anyhow!(
-            r#"流式 API 请求失败: 400 Bad Request {{"message":"Input content length exceeds threshold.","reason":"CONTENT_LENGTH_EXCEEDS_THRESHOLD"}}"#
-        );
-        let resp = map_provider_error_with_context(err, "claude-opus-5", 754_234);
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-
-        // 期望值动态取自缩放函数：系数是校准量，改它不应弄红这条错误映射测试
-        let n = scale_for_client(754_234, "claude-opus-5");
-        assert!(
-            n > CLIENT_ASSUMED_CONTEXT_WINDOW,
-            "N({}) 必须大于 M({}) 才构成超窗语义",
-            n,
-            CLIENT_ASSUMED_CONTEXT_WINDOW
-        );
-        let text = response_body_text(resp).await;
-        assert!(
-            text.contains(&format_prompt_too_long(754_234, "claude-opus-5")),
-            "超窗文案未对齐官方格式: {}",
-            text
-        );
+    async fn context_length_never_fabricates_counts() {
+        for estimate in [0, 671_653] {
+            let err = anyhow::anyhow!("CONTENT_LENGTH_EXCEEDS_THRESHOLD");
+            let resp = map_provider_error_with_context(err, "claude-opus-5.5", estimate);
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+            let text = response_body_text(resp).await;
+            let body: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(body["error"]["type"], "invalid_request_error");
+            let message = body["error"]["message"].as_str().unwrap();
+            assert!(message.starts_with("prompt is too long:"));
+            assert!(!message.contains(|c: char| c.is_ascii_digit()));
+            assert!(message.contains("Compact"));
+            let out =
+                crate::openai::error::convert_error_body(StatusCode::BAD_REQUEST, text.as_bytes());
+            assert_eq!(out["error"]["code"], "context_length_exceeded");
+        }
     }
 
     #[tokio::test]
-    async fn test_map_provider_error_context_length_never_emits_n_le_m() {
-        // 上游报超窗但本地估算异常偏小（远程 count_tokens 返回 0）时，照实填会产出
-        // `0 tokens > 200000 maximum` —— N ≤ M 自相矛盾，正是本次修复要消除的形态。
-        let err = anyhow::anyhow!("CONTENT_LENGTH_EXCEEDS_THRESHOLD");
-        let resp = map_provider_error_with_context(err, "claude-opus-5", 0);
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-        let text = response_body_text(resp).await;
-        // 期望值不复用被测函数，避免同义反复
-        assert!(
-            text.contains(&format!(
-                "prompt is too long: {} tokens > {} maximum",
-                CLIENT_ASSUMED_CONTEXT_WINDOW + 1,
-                CLIENT_ASSUMED_CONTEXT_WINDOW
-            )),
-            "N 未兜底到 M+1: {}",
-            text
-        );
+    async fn context_length_preserves_only_valid_upstream_counts() {
+        for (raw, counted) in [
+            (
+                r#"{"error":{"message":"prompt is too long: 1050000 tokens > 1000000 maximum","detail":"private"}}"#,
+                true,
+            ),
+            (
+                r#"{"reason":"CONTENT_LENGTH_EXCEEDS_THRESHOLD","message":"private"}"#,
+                false,
+            ),
+            ("Input is too long. private", false),
+            ("prompt is too long: 12 tokens > 1000000 maximum", false),
+            ("prompt is too long: 12 tokens > 0 maximum", false),
+        ] {
+            let err = InputTooLong::from_bad_request(raw).unwrap();
+            let resp = map_provider_error_with_context(err.into(), "claude-opus-5.5", 671_653);
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+            let text = response_body_text(resp).await;
+            assert!(!text.contains("private") && !text.contains("671653"));
+            assert_eq!(text.contains("1050000 tokens > 1000000 maximum"), counted);
+            assert_eq!(text.contains("maximum"), counted);
+        }
+        assert!(InputTooLong::from_bad_request("ContentLengthExceededException").is_none());
+        assert!(InputTooLong::from_bad_request(r#"{"message":"Invalid field"}"#).is_none());
     }
 
     // deadline 为 None 时 wait_deadline 必须永不就绪 —— 这是 /v1 行为零变化的前提：

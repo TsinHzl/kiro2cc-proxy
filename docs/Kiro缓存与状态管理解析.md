@@ -31,7 +31,7 @@
 - 保持 `agentContinuationId`、稳定系统配对及历史对话，并保持当前消息中的工具定义稳定，是代理促进前缀复用的手段；当前实现没有固定的工具定义 `history[2]`。
 - 降低 credits 消耗的手段：① 稳定前缀以提高缓存命中率（冻结 system prompt、tools 定义）；② 缩短非缓存部分（新增对话消息）。
 
-**上下文窗口映射**：`context_window_for_model()`（`src/anthropic/stream.rs:548`）已统一对所有模型返回 **1,000,000**，不再按模型分档。
+**上下文窗口口径**：`src/anthropic/stream/calib.rs` 中的 **1,000,000** 用于本地计量和空响应判断，不是所有模型的输入上限。[Kiro 官方模型表](https://kiro.dev/docs/models/) 标注 Opus 5.5 的上下文窗口为 1M，但这不等于单次可提交 1M 输入。旧版错误中的 `200000 maximum` 可能由代理生成。上游未提供有效计数时，代理只提示压缩，不推算上限。收到 `400` 和 `prompt is too long`（OpenAI 错误码 `context_length_exceeded`）时，先压缩历史或缩短输入再提交。
 
 **参考费率（k_ref = credits per $1 USD，`src/model/usage.rs::get_k_ref`）**：
 | 模型 | k_ref | input_price ($/M) | cache_read 折扣 |

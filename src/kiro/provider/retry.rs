@@ -13,6 +13,49 @@ use super::core::{KiroProvider, MAX_RETRIES_PER_CREDENTIAL, MAX_TOTAL_RETRIES};
 use super::diagnostics;
 use super::errors::{ThrottleAction, UpstreamThrottled};
 
+/// 仅保留上游明确给出的输入计数和限制，不携带可能回显提示词的原文。
+#[derive(Debug)]
+pub(crate) struct InputTooLong(Option<(u64, u64)>);
+
+impl InputTooLong {
+    pub(crate) fn from_bad_request(body: &str) -> Option<Self> {
+        let value = serde_json::from_str::<serde_json::Value>(body).ok();
+        let detail = value
+            .as_ref()
+            .map(|v| v.get("error").filter(|e| e.is_object()).unwrap_or(v));
+        let message = detail
+            .and_then(|d| d["message"].as_str())
+            .unwrap_or(body)
+            .trim();
+        if let Some(rest) = message.strip_prefix("prompt is too long: ") {
+            let counts = rest
+                .strip_suffix(" maximum")
+                .and_then(|s| s.split_once(" tokens > "))
+                .and_then(|(n, max)| Some((n.parse::<u64>().ok()?, max.parse::<u64>().ok()?)))
+                .filter(|(n, max)| *max > 0 && n > max);
+            return Some(Self(counts));
+        }
+        let exceeded = detail.is_some_and(|d| d["reason"] == "CONTENT_LENGTH_EXCEEDS_THRESHOLD")
+            || message == "CONTENT_LENGTH_EXCEEDS_THRESHOLD"
+            || message == "prompt is too long"
+            || message.starts_with("Input is too long");
+        exceeded.then_some(Self(None))
+    }
+}
+
+impl std::fmt::Display for InputTooLong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some((n, max)) => write!(f, "prompt is too long: {n} tokens > {max} maximum"),
+            None => f.write_str(
+                "prompt is too long: upstream input limit exceeded. Compact the conversation or shorten the input before retrying.",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for InputTooLong {}
+
 /// 返回该账号本次请求内的尝试序号（从 0 开始）并加一
 pub(super) fn next_cred_attempt(attempts: &mut HashMap<u64, usize>, credential_id: u64) -> usize {
     let n = attempts.entry(credential_id).or_insert(0);
@@ -364,6 +407,13 @@ impl KiroProvider {
                         body
                     ));
                     continue;
+                }
+                if let Some(limit) = InputTooLong::from_bad_request(&raw_error) {
+                    tracing::warn!(
+                        credential = ctx.id, ?model, endpoint = ?endpoint.name,
+                        error = %limit, "上游拒绝过长输入，不重试"
+                    );
+                    return Err(limit.into());
                 }
                 anyhow::bail!("{} API 请求失败: {} {}", api_type, status, body);
             }

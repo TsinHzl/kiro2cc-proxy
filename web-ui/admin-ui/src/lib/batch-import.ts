@@ -104,6 +104,10 @@ export function parseCredentials(parsed: unknown): CredentialInput[] {
 }
 
 function buildRequest(cred: CredentialInput, token: string, t: TFunction): AddCredentialRequest {
+  const { priority = 0 } = cred
+  if (!Number.isInteger(priority) || priority < 0 || priority > 0xffff_ffff) {
+    throw new Error(t('credentials.invalidPriority'))
+  }
   const clientId = cred.clientId?.trim() || undefined
   const clientSecret = cred.clientSecret?.trim() || undefined
   const tokenEndpoint = cred.tokenEndpoint?.trim() || undefined
@@ -146,7 +150,7 @@ function buildRequest(cred: CredentialInput, token: string, t: TFunction): AddCr
     clientId,
     clientSecret: authMethod === 'external_idp' ? undefined : clientSecret,
     profileArn,
-    priority: cred.priority || 0,
+    priority,
     machineId: cred.machineId?.trim() || undefined,
     provider: cred.provider,
     disabled: true,
@@ -163,7 +167,8 @@ export async function verifyAccount(
   let usage: string
   try {
     const balance = await getBalance(credentialId)
-    if (!Number.isFinite(balance?.currentUsage) || !Number.isFinite(balance?.usageLimit)) {
+    if (balance?.id !== credentialId ||
+        !Number.isFinite(balance.currentUsage) || !Number.isFinite(balance.usageLimit)) {
       throw new Error(t('credentials.invalidBalance'))
     }
     usage = `${balance.currentUsage}/${balance.usageLimit}`
@@ -246,6 +251,9 @@ export function splitCorrections(results: VerificationResult[]) {
   return { inputs, indices, retained }
 }
 
+const PROGRESS_INTERVAL_MS = 100
+const YIELD_EVERY = 512
+
 // 修正只替换可确认未创建的行，其他账号的 ID 和原始序号在整个弹窗会话内保留。
 export async function importBatch(
   { inputs, indices, retained }: ReturnType<typeof splitCorrections>,
@@ -265,10 +273,18 @@ export async function importBatch(
     index: indices[i] ?? i + 1, status: 'pending',
   }))
   rows.push(...retained)
+  let lastProgress = 0
   for (const [i, input] of inputs.entries()) {
+    if (i > 0 && i % YIELD_EVERY === 0) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0))
+    }
     const { index } = rows[i]
     rows[i] = { index, status: 'verifying' }
-    onProgress([...rows], i)
+    const now = performance.now()
+    if (i === 0 || now - lastProgress >= PROGRESS_INTERVAL_MS) {
+      lastProgress = now
+      onProgress([...rows], i)
+    }
     rows[i] = await importAccount(index, input, known, actions)
   }
   rows.sort((a, b) => a.index - b.index)

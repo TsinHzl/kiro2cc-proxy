@@ -256,9 +256,12 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
   const message = inputError || (pending
     ? t(kiro?.token ? 'credentials.needClient' : 'credentials.needToken')
     : problem?.error)
+  const entryLabel = (row: VerificationResult) => row.credentialId
+    ? t('credentials.importEntryWithId', { index: row.index, id: row.credentialId })
+    : t('credentials.importEntry', { index: row.index })
   const noticeTitle = inputError ? t('credentials.inputInvalid')
     : pending ? t('credentials.incompletePair')
-    : problem ? t('credentials.resultProblem', { index: problem.index, status: getStatusText(problem) }) : ''
+    : problem ? t('credentials.resultProblem', { entry: entryLabel(problem), status: getStatusText(problem) }) : ''
   const warning = !inputError && (pending || problem?.status === 'duplicate')
   useEffect(() => {
     if (message && bodyRef.current) bodyRef.current.scrollTop = 0
@@ -541,7 +544,8 @@ export function BatchImportDialog({ open, onOpenChange }: BatchImportDialogProps
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium">
-                            {result.email || t('credentials.accountFallbackName', { id: result.index })}
+                            {entryLabel(result)}
+                            {result.email && <span className="ml-2 break-all">{result.email}</span>}
                           </span>
                           <span className="text-[11px] text-ink-3">
                             {getStatusText(result)}

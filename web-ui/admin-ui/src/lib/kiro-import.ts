@@ -59,7 +59,7 @@ function identify({ name, data }: ImportFile) {
       profileArn: text(o.profileArn) || undefined,
     } }
   }
-  if (!refreshToken && (clientId || clientSecret || hashPattern.test(name.replace(/\.json$/i, '')))) {
+  if (!('refreshToken' in o) && (clientId || clientSecret || hashPattern.test(name.replace(/\.json$/i, '')))) {
     if (!/\.json$/i.test(name) || !hashPattern.test(name.slice(0, -5)) || !clientId || !clientSecret) {
       return 'invalidClient'
     }

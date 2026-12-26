@@ -99,6 +99,14 @@ test('KAM、已合并的 IdC、Social 和外部 IdP 不进入配对流程', () =
   ]) assert.equal(pairKiroFiles([{ name: login.name, data }]), null)
 })
 
+test('带空白令牌的扁平账号不会把普通多文件导入误判为混合配对', () => {
+  const files = [
+    { name: 'a.json', data: { ...client.data, authMethod: 'idc', refreshToken: ' ' } },
+    { name: 'b.json', data: { refreshToken: 'example' } },
+  ]
+  assert.equal(pairKiroFiles(files), null)
+})
+
 test('未写 authMethod 时仍能识别 Social 和 External IdP，不按缓存文件名误判', () => {
   for (const fields of [
     { provider: 'Google' }, { provider: 'GitHub' },

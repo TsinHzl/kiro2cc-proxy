@@ -29,7 +29,7 @@ function api() {
     },
     async getBalance(id) {
       calls.checked.push(id)
-      return { currentUsage: 5, usageLimit: 100 }
+      return { id, currentUsage: 5, usageLimit: 100 }
     },
     async setDisabled({ id, disabled }) {
       calls.enabled.push([id, disabled])
@@ -177,12 +177,15 @@ test('异常的 200 响应不会误启用或误报成功，重验继续复用原
   actions.getBalance = async () => ({})
   const [row] = await run(kam('invalid'))
   assert.equal(row.status, 'added_unverified')
-  for (const value of ['<html>', null, { currentUsage: 1 }, { currentUsage: '0', usageLimit: 10 }]) {
+  for (const value of [
+    '<html>', null, { id: 41, currentUsage: 1 }, { id: 41, currentUsage: '0', usageLimit: 10 },
+    { currentUsage: 0, usageLimit: 10 }, { id: 42, currentUsage: 0, usageLimit: 10 },
+  ]) {
     actions.getBalance = async () => value
     assert.equal((await verifyAccount(row, actions)).status, 'added_unverified')
   }
   assert.deepEqual(calls.enabled, [])
-  actions.getBalance = async () => ({ currentUsage: 0, usageLimit: 0 })
+  actions.getBalance = async id => ({ id, currentUsage: 0, usageLimit: 0 })
   for (const value of [{ success: false }, {}, '<html>']) {
     actions.setDisabled = async () => value
     const result = await verifyAccount(row, actions)
@@ -191,4 +194,31 @@ test('异常的 200 响应不会误启用或误报成功，重验继续复用原
     assert.equal(result.error, 'credentials.invalidActivation')
   }
   assert.equal(calls.created.length, 1)
+})
+
+test('无效优先级允许原位修正，只有合法边界值能发起创建', async () => {
+  const { calls, run } = api()
+  const inputs = parseCredentials([-1, 1.5, '1', null, 2 ** 32, 0, 0xffff_ffff].map(
+    (priority, i) => ({ refreshToken: `entry-${i}`, priority }),
+  ))
+  const rows = await run({ inputs, indices: [], retained: [] })
+  assert.deepEqual(splitCorrections(rows).indices, [1, 2, 3, 4, 5])
+  assert.deepEqual(calls.created, [['entry-5', true], ['entry-6', true]])
+})
+
+test('批量本地失败保留序号，合并进度并让出事件循环', async () => {
+  const { actions } = api()
+  const inputs = parseCredentials(Array(4096).fill(null))
+  const progress = []
+  let yielded = false
+  const timer = setTimeout(() => { yielded = true }, 0)
+  const rows = await importBatch({ inputs, indices: [], retained: [] }, [], actions,
+    (_, completed) => progress.push(completed))
+  clearTimeout(timer)
+  assert.equal(progress[0], 0)
+  assert.equal(progress.at(-1), inputs.length)
+  assert.ok(progress.length < inputs.length / 2)
+  assert.ok(yielded)
+  assert.equal(rows.length, inputs.length)
+  assert.ok(rows.every((row, i) => row.index === i + 1 && row.status === 'failed'))
 })

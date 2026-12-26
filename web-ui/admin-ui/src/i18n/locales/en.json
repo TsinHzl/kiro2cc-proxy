@@ -1662,7 +1662,7 @@
     "resetCreditsDetailUnavailable": "Expiry details unavailable (reset still works)"
   },
   "imageGen": {
-    "title": "Image Studio",
+    "title": "Image Generation",
     "studioBadge": "STUDIO",
     "subtitle": "Turn the picture in your mind into a work before your eyes.",
     "tabs": {
@@ -1740,11 +1740,6 @@
       "emptyBadge": "Waiting for your idea",
       "emptyTitle": "Let imagination take shape here.",
       "emptyNote": "Enter a prompt to create, or start from one of the inspiration cards below.",
-      "backdropChecker": "Checkerboard backdrop",
-      "backdropDark": "Dark backdrop",
-      "backdropLight": "Light backdrop",
-      "fitActual": "Switch to 100% original size",
-      "fitContain": "Fit to canvas",
       "status": {
         "queued": "Queued",
         "running": "Running",

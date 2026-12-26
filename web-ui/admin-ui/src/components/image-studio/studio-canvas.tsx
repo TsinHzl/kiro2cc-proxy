@@ -6,19 +6,14 @@ import {
   Download,
   Expand,
   ImagePlus,
-  Maximize2,
-  Minimize2,
-  Moon,
   Pencil,
   RefreshCcw,
   RefreshCw,
   Save,
   Sparkles,
-  Sun,
   Timer,
   Trash2,
   TriangleAlert,
-  Grid2x2,
   Wand2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -33,8 +28,12 @@ import { IMAGE_STYLE_PRESETS } from './image-studio-models'
 import { INSPIRATION_STARTER_IDS } from './image-studio-templates'
 import { useAssetImageUrl, useAssetImageUrls } from './asset-image'
 
-type BackdropMode = 'checker' | 'dark' | 'light'
-type FitMode = 'contain' | 'actual'
+const CANVAS_CHECKERBOARD_CLASS = [
+  'bg-[#f4f5f7]',
+  '[background-image:linear-gradient(45deg,#e6e8eb_25%,transparent_25%),linear-gradient(-45deg,#e6e8eb_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#e6e8eb_75%),linear-gradient(-45deg,transparent_75%,#e6e8eb_75%)]',
+  '[background-size:20px_20px]',
+  '[background-position:0_0,0_10px,10px_-10px,-10px_0px]',
+].join(' ')
 
 interface StudioCanvasProps {
   currentJob: ImageJob | null
@@ -56,17 +55,6 @@ function statusBadgeVariant(status: ImageJobStatus): 'success' | 'warning' | 'de
   return 'secondary'
 }
 
-function checkerboardClass(backdrop: BackdropMode): string {
-  if (backdrop === 'dark') return 'bg-[#16181c]'
-  if (backdrop === 'light') return 'bg-white'
-  return [
-    'bg-[#f4f5f7]',
-    '[background-image:linear-gradient(45deg,#e6e8eb_25%,transparent_25%),linear-gradient(-45deg,#e6e8eb_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#e6e8eb_75%),linear-gradient(-45deg,transparent_75%,#e6e8eb_75%)]',
-    '[background-size:20px_20px]',
-    '[background-position:0_0,0_10px,10px_-10px,-10px_0px]',
-  ].join(' ')
-}
-
 export function StudioCanvas({
   currentJob,
   onInspirationSelect,
@@ -80,8 +68,6 @@ export function StudioCanvas({
   onDeleteAsset,
 }: StudioCanvasProps) {
   const { t } = useTranslation()
-  const [backdrop, setBackdrop] = useState<BackdropMode>('checker')
-  const [fitMode, setFitMode] = useState<FitMode>('contain')
   const [activeAssetIdx, setActiveAssetIdx] = useState(0)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const [elapsedSec, setElapsedSec] = useState(0)
@@ -95,7 +81,6 @@ export function StudioCanvas({
 
   useEffect(() => {
     setActiveAssetIdx(0)
-    setFitMode('contain')
   }, [jobId])
 
   useEffect(() => {
@@ -155,60 +140,10 @@ export function StudioCanvas({
             <Badge variant="secondary">{t('imageGen.canvas.emptyBadge')}</Badge>
           )}
         </div>
-        {hasResult && (
-          <div className="flex items-center gap-1.5">
-            <div className="flex items-center gap-0.5 rounded-[8px] bg-surface-3 p-0.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={cn('size-7 rounded-[6px]', backdrop === 'checker' && 'bg-surface text-ink shadow-hair')}
-                aria-label={t('imageGen.canvas.backdropChecker')}
-                title={t('imageGen.canvas.backdropChecker')}
-                onClick={() => setBackdrop('checker')}
-              >
-                <Grid2x2 className="size-3.5" aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={cn('size-7 rounded-[6px]', backdrop === 'dark' && 'bg-surface text-ink shadow-hair')}
-                aria-label={t('imageGen.canvas.backdropDark')}
-                title={t('imageGen.canvas.backdropDark')}
-                onClick={() => setBackdrop('dark')}
-              >
-                <Moon className="size-3.5" aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={cn('size-7 rounded-[6px]', backdrop === 'light' && 'bg-surface text-ink shadow-hair')}
-                aria-label={t('imageGen.canvas.backdropLight')}
-                title={t('imageGen.canvas.backdropLight')}
-                onClick={() => setBackdrop('light')}
-              >
-                <Sun className="size-3.5" aria-hidden="true" />
-              </Button>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="size-[31px]"
-              aria-label={fitMode === 'contain' ? t('imageGen.canvas.fitActual') : t('imageGen.canvas.fitContain')}
-              title={fitMode === 'contain' ? t('imageGen.canvas.fitActual') : t('imageGen.canvas.fitContain')}
-              onClick={() => setFitMode((m) => (m === 'contain' ? 'actual' : 'contain'))}
-            >
-              {fitMode === 'contain' ? <Maximize2 className="size-3.5" aria-hidden="true" /> : <Minimize2 className="size-3.5" aria-hidden="true" />}
-            </Button>
-          </div>
-        )}
       </div>
 
       {/* 画布主体 */}
-      <div className={cn('relative flex min-h-[460px] flex-1 flex-col items-center justify-center overflow-auto p-4 transition-colors', checkerboardClass(backdrop))}>
+      <div className={cn('relative flex min-h-[460px] flex-1 flex-col items-center justify-center overflow-auto p-4 transition-colors', CANVAS_CHECKERBOARD_CLASS)}>
         {!currentJob && (
           <div className="flex max-w-lg flex-col items-center text-center">
             <div className="mb-5 flex items-end justify-center gap-3">
@@ -314,11 +249,7 @@ export function StudioCanvas({
                   src={activeSrc}
                   alt={currentJob.prompt}
                   onClick={() => setLightboxIndex(activeAssetIdx)}
-                  style={
-                    fitMode === 'contain'
-                      ? { maxHeight: 'min(52vh, 560px)', maxWidth: '100%' }
-                      : { width: activeAsset.width > 0 ? `${activeAsset.width}px` : undefined, maxWidth: 'none' }
-                  }
+                  style={{ maxHeight: 'min(52vh, 560px)', maxWidth: '100%' }}
                   className="cursor-zoom-in rounded-[4px] object-contain shadow-panel"
                 />
               ) : (

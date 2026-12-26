@@ -101,7 +101,7 @@
     "navDailyStats": "使用日志",
     "navModels": "模型列表",
     "navChat": "对话",
-    "navImageGen": "生图",
+    "navImageGen": "图片生成",
     "navLogs": "查看日志",
     "navSettings": "设置",
     "toggleLightMode": "切换到白天模式",
@@ -1660,7 +1660,7 @@
     "resetCreditsDetailUnavailable": "有效期明细暂不可用（不影响重置操作）"
   },
   "imageGen": {
-    "title": "生图工作台",
+    "title": "图片生成",
     "studioBadge": "STUDIO",
     "subtitle": "把脑海中的画面，变成眼前的作品。",
     "tabs": {
@@ -1738,11 +1738,6 @@
       "emptyBadge": "等待你的灵感",
       "emptyTitle": "让想象，在这里成像。",
       "emptyNote": "输入提示词开始创作，或从下面的灵感卡开始。",
-      "backdropChecker": "棋盘格底纹",
-      "backdropDark": "暗色底纹",
-      "backdropLight": "亮色底纹",
-      "fitActual": "切换到 100% 原图比例",
-      "fitContain": "切换到适应画布",
       "status": {
         "queued": "排队中",
         "running": "生成中",

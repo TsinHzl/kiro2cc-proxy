@@ -198,7 +198,7 @@ test('侧边栏「生图」菜单组装与 codexEnabled 关闭回退纯函数', 
     daily: mkItem('daily', '使用日志'),
     models: mkItem('models', '模型列表'),
     chat: mkItem('chat', '对话'),
-    imageGenLabel: '生图',
+    imageGenLabel: zh.dashboard.navImageGen,
     imageGenIcon: 'image-icon',
     activeTab: 'credentials',
     onSelectImageGen: () => {},
@@ -210,7 +210,7 @@ test('侧边栏「生图」菜单组装与 codexEnabled 关闭回退纯函数', 
 
   const onItems = nav.buildMainNavItems({ ...baseArgs, codexEnabled: true, activeTab: 'imagegen' })
   assert.deepEqual(onItems.map((i) => i.key), ['credentials', 'apikeys', 'daily', 'models', 'chat', 'imagegen'])
-  assert.equal(onItems[5].label, '生图')
+  assert.equal(onItems[5].label, '图片生成')
   assert.equal(onItems[5].active, true)
 
   assert.equal(nav.resolveDashboardTabAfterCodexToggle('imagegen', false), 'credentials')
@@ -227,7 +227,9 @@ test('zh.json 与 en.json 新增键严格对称且包含生图导航键', () => 
   assert.deepEqual(flattenKeys(zh.imageGen), flattenKeys(en.imageGen))
   assert.deepEqual(flattenKeys(zh.dashboard), flattenKeys(en.dashboard))
   assert.ok(zhKeys.includes('dashboard.navImageGen'))
-  assert.equal(zh.dashboard.navImageGen, '生图')
+  assert.equal(zh.dashboard.navImageGen, '图片生成')
+  assert.equal(zh.imageGen.title, '图片生成')
+  assert.equal(en.imageGen.title, 'Image Generation')
   assert.equal(en.dashboard.navImageGen, 'Image Generation')
   for (const meta of templatesLib.STARTER_METAS) {
     assert.ok(zh.imageGen.starters[meta.id]?.prompt)
@@ -294,6 +296,6 @@ test('Sidebar 真实 SSR 渲染随 codexEnabled 缓存显隐「生图」项', { 
     return renderToStaticMarkup(h(QueryClientProvider, { client }, h(Probe, { activeTab: enabled ? 'imagegen' : 'credentials' })))
   }
 
-  assert.ok(!renderWith(false).includes('>生图<'))
-  assert.ok(renderWith(true).includes('>生图<'))
+  assert.ok(!renderWith(false).includes('>图片生成<'))
+  assert.ok(renderWith(true).includes('>图片生成<'))
 })

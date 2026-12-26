@@ -604,27 +604,29 @@ export function ImageStudioPage() {
               onSubmit={handleComposerSubmit}
               submitting={submitting}
             />
-            <StudioCanvas
-              currentJob={currentJob}
-              onInspirationSelect={applyInspirationByIndex}
-              onDownload={downloadAssetAction}
-              onContinueEdit={(asset) => void continueEditFromAsset(asset)}
-              onCopyPrompt={copyPromptAction}
-              onCopyImage={copyImageAction}
-              onFillForm={fillFormFromJob}
-              onRerun={rerunFromJob}
-              onSaveTemplate={openSaveDialogForJob}
-              onDeleteAsset={(asset) => void deleteAssetFromCanvas(asset)}
-            />
+            <div className="flex min-w-0 flex-col gap-4">
+              <StudioCanvas
+                currentJob={currentJob}
+                onInspirationSelect={applyInspirationByIndex}
+                onDownload={downloadAssetAction}
+                onContinueEdit={(asset) => void continueEditFromAsset(asset)}
+                onCopyPrompt={copyPromptAction}
+                onCopyImage={copyImageAction}
+                onFillForm={fillFormFromJob}
+                onRerun={rerunFromJob}
+                onSaveTemplate={openSaveDialogForJob}
+                onDeleteAsset={(asset) => void deleteAssetFromCanvas(asset)}
+              />
+              <StudioFilmstrip
+                jobs={timelineJobs}
+                currentJobId={currentJob?.id ?? null}
+                onSelect={(job) => setCurrentJob(job)}
+                onViewAll={() => setPageTab('history')}
+                onRefresh={() => void loadRecentJobs(true)}
+                refreshing={recentRefreshing}
+              />
+            </div>
           </div>
-          <StudioFilmstrip
-            jobs={timelineJobs}
-            currentJobId={currentJob?.id ?? null}
-            onSelect={(job) => setCurrentJob(job)}
-            onViewAll={() => setPageTab('history')}
-            onRefresh={() => void loadRecentJobs(true)}
-            refreshing={recentRefreshing}
-          />
         </div>
       )}
 

@@ -118,6 +118,11 @@ fn upstream_message(body: &str) -> String {
 
 fn send_error(dialect: Dialect, err: SendError) -> Response {
     let (status, kind, message) = match err {
+        SendError::Blocked => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "api_error",
+            "Request blocked by local policy".to_string(),
+        ),
         SendError::NoAccount => (
             StatusCode::SERVICE_UNAVAILABLE,
             "overloaded_error",

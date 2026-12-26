@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 pub(crate) const PROMPT_MAX_CHARS: usize = 8000;
 pub(crate) const MAX_INPUT_IMAGES: usize = 10;
 pub(crate) const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+const MAX_STYLE_CHARS: usize = 2000;
 pub(crate) const MAX_TEMPLATE_TAGS: usize = 12;
 pub(crate) const MAX_TAG_CHARS: usize = 40;
 pub(crate) const MAX_NAME_CHARS: usize = 100;
@@ -429,6 +430,9 @@ pub(crate) fn validate_input_image(data_url: &str) -> Result<(), String> {
         return Err(format!("不支持的参考图类型: {mime}"));
     }
     let b64 = rest[sep + ";base64,".len()..].trim();
+    if b64.len() > MAX_IMAGE_BYTES.div_ceil(3) * 4 {
+        return Err("单张参考图大小不能超过 20MB".to_string());
+    }
     let bytes = STANDARD
         .decode(b64)
         .map_err(|_| "参考图 base64 解码失败".to_string())?;
@@ -456,6 +460,14 @@ fn validate_prompt(prompt: &str) -> Result<String, String> {
     Ok(trimmed)
 }
 
+fn normalize_style(value: Option<&str>) -> Result<String, String> {
+    let style = value.unwrap_or_default().trim();
+    if style.chars().count() > MAX_STYLE_CHARS {
+        return Err(format!("风格词不能超过 {MAX_STYLE_CHARS} 个字符"));
+    }
+    Ok(style.to_owned())
+}
+
 pub(crate) fn validate_and_normalize_job(req: &CreateJobRequest) -> Result<NormalizedJob, String> {
     let prompt = validate_prompt(&req.prompt)?;
     let model = normalize_studio_model(req.model.as_deref());
@@ -463,7 +475,7 @@ pub(crate) fn validate_and_normalize_job(req: &CreateJobRequest) -> Result<Norma
     let quality = normalize_quality(&model, req.quality.as_deref())?;
     let output_format = normalize_output_format(req.output_format.as_deref())?;
     let background = normalize_background(req.background.as_deref())?;
-    let style = req.style.as_deref().unwrap_or("").trim().to_string();
+    let style = normalize_style(req.style.as_deref())?;
 
     let input_images = req.input_images.as_deref().unwrap_or(&[]);
     if input_images.len() > MAX_INPUT_IMAGES {
@@ -511,7 +523,7 @@ pub(crate) fn normalize_template_input(
     let quality = normalize_quality(&model, input.quality.as_deref())?;
     let output_format = normalize_output_format(input.output_format.as_deref())?;
     let background = normalize_background(input.background.as_deref())?;
-    let style = input.style.as_deref().unwrap_or("").trim().to_string();
+    let style = normalize_style(input.style.as_deref())?;
     let tags = normalize_tags(input.tags.clone());
 
     Ok(NormalizedTemplateInput {
@@ -819,6 +831,25 @@ mod tests {
         payload.resize(MAX_IMAGE_BYTES + 1, 0);
         let huge_url = format!("data:image/png;base64,{}", STANDARD.encode(payload));
         assert!(validate_input_image(&huge_url).is_err());
+    }
+
+    #[test]
+    fn style_limit_applies_to_jobs_and_templates() {
+        for (count, valid) in [(2000, true), (2001, false)] {
+            let style = Some("𠮷".repeat(count));
+            let job = CreateJobRequest {
+                prompt: "测试".into(),
+                style: style.clone(),
+                ..Default::default()
+            };
+            let template = TemplateUpsert {
+                prompt: "测试".into(),
+                style,
+                ..Default::default()
+            };
+            assert_eq!(validate_and_normalize_job(&job).is_ok(), valid);
+            assert_eq!(normalize_template_input(&template).is_ok(), valid);
+        }
     }
 
     #[test]

@@ -30,6 +30,20 @@ test('isUnauthorizedError 仅识别 HTTP 401 错误', () => {
   assert.equal(isUnauthorizedError(null), false)
 })
 
+test('生图队列满不退出登录，管理密码锁定仍通知登录页', () => {
+  const controller = createUnauthorizedController(createMemoryStorage('test'))
+  const notices = []
+  controller.registerRateLimited(seconds => notices.push(seconds))
+  const error = type => ({
+    config: { headers: { 'x-api-key': 'test' } },
+    response: { status: 429, data: { error: { type } }, headers: { 'retry-after': '60' } },
+  })
+  assert.equal(controller.handleRateLimited(error('image_queue_full')), false)
+  assert.deepEqual(notices, [])
+  assert.equal(controller.handleRateLimited(error('rate_limit_error')), true)
+  assert.deepEqual(notices, [60])
+})
+
 test('isRateLimitedError 与 retryAfterSeconds 识别 429 锁定响应', () => {
   assert.equal(isRateLimitedError({ response: { status: 429 } }), true)
   assert.equal(isRateLimitedError({ status: 429 }), true)

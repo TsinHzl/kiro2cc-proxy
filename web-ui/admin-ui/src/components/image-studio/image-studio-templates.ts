@@ -88,7 +88,7 @@ export function parseTemplateTags(raw: string): string[] {
   const out: string[] = []
   const seen = new Set<string>()
   for (const piece of raw.split(/[,，;；\s]+/)) {
-    const tag = piece.trim().slice(0, 40)
+    const tag = Array.from(piece.trim()).slice(0, 40).join('')
     if (!tag) continue
     const key = tag.toLowerCase()
     if (seen.has(key)) continue
@@ -118,6 +118,10 @@ export const STARTER_METAS: readonly StarterMeta[] = [
 
 /** 工作台「给我灵感」只使用前三套 starter（山野来信、日常之美、光的形状）。 */
 export const INSPIRATION_STARTER_IDS: readonly string[] = ['landscape', 'product', 'architecture']
+
+export function inspirationStyleId(id: string) {
+  return STARTER_METAS.find(starter => starter.id === id)?.styleId
+}
 
 export function starterToTemplateUpsert(
   starter: StarterMeta,

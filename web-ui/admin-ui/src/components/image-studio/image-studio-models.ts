@@ -14,6 +14,27 @@ export const IMAGE_BASE_MODELS = [
 ] as const
 
 export const DEFAULT_IMAGE_MODEL = 'gpt-image-2'
+export const MAX_REF_IMAGES = 10
+export const MAX_REF_BYTES = 20 * 1024 * 1024
+export const MAX_STYLE_CHARS = 2000
+const MAX_REQUEST_BYTES = 48 * 1024 * 1024
+
+export function imageRequestError(request: CreateJobRequest) {
+  if (Array.from(request.style?.trim() ?? '').length > MAX_STYLE_CHARS) return 'styleTooLong'
+  if (request.inputImages?.length && new Blob([JSON.stringify(request)]).size > MAX_REQUEST_BYTES) {
+    return 'requestTooLarge'
+  }
+  return null
+}
+
+export function appendReferences(current: string[], incoming: string[]) {
+  const accepted = incoming.slice(0, Math.max(0, MAX_REF_IMAGES - current.length))
+  return {
+    images: [...current, ...accepted],
+    added: accepted.length,
+    overflow: accepted.length < incoming.length,
+  }
+}
 
 export type ImageSizeTier = '1k' | '2k' | '4k'
 export type AspectRatioId = 'auto' | '1:1' | '16:9' | '9:16'

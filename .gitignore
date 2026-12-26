@@ -53,5 +53,7 @@ codex_account_id_counter.json
 
 /.history/
 /app/config/kiro-body-dump/
+/image_studio/
+/app/config/image_studio/
 # 隐私脱敏占位符 HMAC 密钥
 redact.key

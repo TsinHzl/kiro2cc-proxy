@@ -57,7 +57,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { DashboardHeadMetrics } from '@/components/dashboard/head-metrics'
 import { useBalanceFetcher } from '@/components/dashboard/use-balance-fetcher'
 import { ImageStudioPage } from '@/components/image-studio/image-studio-page'
-import { type DashboardTab, resolveDashboardTabAfterCodexToggle } from '@/components/dashboard/dashboard-nav'
+import { type DashboardTab, buildMainNavItems, resolveDashboardTabAfterCodexToggle } from '@/components/dashboard/dashboard-nav'
 import { ACCOUNT_SORT_STORAGE_KEY, ACCOUNT_SORT_STORAGE_KEY_DIR, CREDITS_DELTA_MIN_BASE, SIDEBAR_MOTION_BASE, readStoredSidebarCollapsed, writeStoredSidebarCollapsed } from '@/components/dashboard/panel-constants'
 
 interface DashboardProps {
@@ -879,14 +879,26 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const navGroups = [
     {
       title: t('dashboard.navMain'),
-      items: [
-        { key: 'credentials', label: t('dashboard.navCredentials'), icon: Server, count: data && allCredentials.length + codexAccountCount > 0 ? allCredentials.length + codexAccountCount : undefined, active: activeTab === 'credentials' && dailyView === null, onClick: () => { setActiveTab('credentials'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
-        { key: 'apikeys', label: 'API Keys', icon: Key, count: apiKeys && apiKeys.length > 0 ? apiKeys.length : undefined, active: activeTab === 'apikeys', onClick: () => { setActiveTab('apikeys'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
-        { key: 'daily', label: t('dashboard.navDailyStats'), icon: BarChart2, count: undefined, active: dailyView !== null, onClick: () => { resetDailyStatsView(); setDailyFromSidebar(true) } },
-        { key: 'models', label: t('dashboard.navModels'), icon: Boxes, count: undefined, active: activeTab === 'models', onClick: () => { setActiveTab('models'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
-        { key: 'chat', label: t('dashboard.navChat'), icon: MessageSquare, count: undefined, active: activeTab === 'chat', onClick: () => { setActiveTab('chat'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
-        ...(codexOn ? [{ key: 'imagegen', label: t('dashboard.navImageGen'), icon: ImageIcon, count: undefined, active: activeTab === 'imagegen', onClick: () => { setActiveTab('imagegen'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null); setFailureLogCredentialId(null); setThrottleLogCredentialId(null); setMobileNavOpen(false) } }] : []),
-      ],
+      items: buildMainNavItems({
+        credentials: { key: 'credentials', label: t('dashboard.navCredentials'), icon: Server, count: data && allCredentials.length + codexAccountCount > 0 ? allCredentials.length + codexAccountCount : undefined, active: activeTab === 'credentials' && dailyView === null, onClick: () => { setActiveTab('credentials'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
+        apiKeys: { key: 'apikeys', label: 'API Keys', icon: Key, count: apiKeys && apiKeys.length > 0 ? apiKeys.length : undefined, active: activeTab === 'apikeys', onClick: () => { setActiveTab('apikeys'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
+        daily: { key: 'daily', label: t('dashboard.navDailyStats'), icon: BarChart2, count: undefined, active: dailyView !== null, onClick: () => { resetDailyStatsView(); setDailyFromSidebar(true) } },
+        models: { key: 'models', label: t('dashboard.navModels'), icon: Boxes, count: undefined, active: activeTab === 'models', onClick: () => { setActiveTab('models'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
+        chat: { key: 'chat', label: t('dashboard.navChat'), icon: MessageSquare, count: undefined, active: activeTab === 'chat', onClick: () => { setActiveTab('chat'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
+        imageGenLabel: t('dashboard.navImageGen'),
+        imageGenIcon: ImageIcon,
+        codexEnabled: codexOn,
+        activeTab,
+        onSelectImageGen: () => {
+          setActiveTab('imagegen')
+          setDetailKeyId(null)
+          setDetailCredentialId(null)
+          setDailyView(null)
+          setFailureLogCredentialId(null)
+          setThrottleLogCredentialId(null)
+          setMobileNavOpen(false)
+        },
+      }),
     },
     {
       title: t('dashboard.navSystem'),

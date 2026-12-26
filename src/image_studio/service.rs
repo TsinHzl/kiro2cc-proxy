@@ -10,6 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use tokio::sync::Semaphore;
 
 use crate::codex::CodexService;
+use crate::common::fs::run_blocking_io;
 
 use super::model::{
     CONCURRENCY_LIMIT, CreateJobRequest, DEFAULT_JOB_TIMEOUT_SECS, ImageAsset, ImageJob, JobParams,
@@ -36,10 +37,13 @@ impl From<StoreError> for StudioServiceError {
     }
 }
 
+const REFERENCE_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+
 pub(crate) struct ImageStudioService {
     pub store: ImageStudioStore,
     codex: Arc<CodexService>,
     semaphore: Arc<Semaphore>,
+    reference_budget: Arc<Semaphore>,
     job_timeout: Duration,
 }
 
@@ -62,21 +66,30 @@ impl ImageStudioService {
         job_timeout: Duration,
         concurrency: usize,
     ) -> Result<Arc<Self>, StoreError> {
-        let store = ImageStudioStore::load(dir)?;
+        let store = run_blocking_io(|| ImageStudioStore::load(dir))?;
         Ok(Arc::new(Self {
             store,
             codex,
             semaphore: Arc::new(Semaphore::new(concurrency.max(1))),
+            reference_budget: Arc::new(Semaphore::new(REFERENCE_BUDGET_BYTES)),
             job_timeout,
         }))
     }
 
     pub(crate) fn submit(
         self: &Arc<Self>,
-        req: &CreateJobRequest,
+        req: CreateJobRequest,
     ) -> Result<ImageJob, StudioServiceError> {
-        let normalized = validate_and_normalize_job(req).map_err(StudioServiceError::Invalid)?;
-        let input_images = req.input_images.clone().unwrap_or_default();
+        let normalized = validate_and_normalize_job(&req).map_err(StudioServiceError::Invalid)?;
+        let input_images = req.input_images.unwrap_or_default();
+        let bytes = input_images.iter().map(String::len).sum::<usize>();
+        let bytes = u32::try_from(bytes)
+            .map_err(|_| StudioServiceError::Invalid("参考图总大小超限".into()))?;
+        let budget = self
+            .reference_budget
+            .clone()
+            .try_acquire_many_owned(bytes)
+            .map_err(|_| StudioServiceError::QueueFull("在途参考图总量已达上限，请稍后再试"))?;
         let image_count = input_images.len();
         let job = ImageJob::new_queued(
             normalized.params.clone(),
@@ -96,19 +109,39 @@ impl ImageStudioService {
         let this = Arc::clone(self);
         let params = normalized.params.clone();
         tokio::spawn(async move {
+            let _budget = budget;
             this.run_job(saved.id, params, input_images).await;
         });
 
         Ok(saved)
     }
 
+    fn fail_job(&self, id: u64, message: String, duration_ms: u64) {
+        match run_blocking_io(|| self.store.mark_failed(id, message, duration_ms)) {
+            Ok(Some(_)) => {}
+            Ok(None) => tracing::warn!("[image-studio] job={id} 任务已不存在"),
+            Err(e) => tracing::error!("[image-studio] job={id} 失败状态暂存内存，待补写: {e}"),
+        }
+    }
+
     async fn run_job(&self, job_id: u64, params: JobParams, input_images: Vec<String>) {
         let Ok(_permit) = Arc::clone(&self.semaphore).acquire_owned().await else {
             return;
         };
+        if !(self.codex.image_allowed)() {
+            let reason = "当前设置不允许 Codex 生图，排队任务已取消";
+            self.fail_job(job_id, reason.into(), 0);
+            return;
+        }
         let started = Instant::now();
-        if let Err(e) = self.store.mark_running(job_id) {
-            tracing::error!("[image-studio] job={job_id} 标记 running 失败: {}", e);
+        match run_blocking_io(|| self.store.mark_running(job_id)) {
+            Ok(Some(_)) => {}
+            Ok(None) => return,
+            Err(e) => {
+                tracing::error!("[image-studio] job={job_id} 标记 running 失败: {e}");
+                self.fail_job(job_id, "无法保存运行状态，已取消生成".into(), 0);
+                return;
+            }
         }
         tracing::info!(
             "[image-studio] job={job_id} 开始生成 model={} size={} quality={} format={} mode={} refs={} style={}",
@@ -149,17 +182,16 @@ impl ImageStudioService {
                 let secs = self.job_timeout.as_secs().max(1);
                 let msg = format!("生成超时（超过 {secs} 秒未完成）");
                 tracing::warn!("[image-studio] job={job_id} {msg}");
-                let _ = self.store.mark_failed(job_id, msg, duration_ms);
+                self.fail_job(job_id, msg, duration_ms);
             }
             Ok(Err(e)) => {
                 let msg = e.user_message();
                 tracing::warn!("[image-studio] job={job_id} 生成失败: {msg}");
-                let _ = self.store.mark_failed(job_id, msg, duration_ms);
+                self.fail_job(job_id, msg, duration_ms);
             }
             Ok(Ok(outcome)) => {
                 let mut saved_assets: Vec<ImageAsset> = Vec::new();
                 let mut warnings: Vec<String> = Vec::new();
-                let mut written_files: Vec<PathBuf> = Vec::new();
 
                 for (idx, item) in outcome.images.iter().enumerate() {
                     let raw_b64 = item
@@ -181,7 +213,6 @@ impl ImageStudioService {
                     let write_path = self.store.asset_write_path(&asset_id, ext);
                     match tokio::fs::write(&write_path, &bytes).await {
                         Ok(()) => {
-                            written_files.push(write_path);
                             let (w, h) = image_dimensions(&bytes);
                             let actual_size = if w > 0 && h > 0 {
                                 format!("{w}x{h}")
@@ -221,17 +252,15 @@ impl ImageStudioService {
                     } else {
                         warnings.join("; ")
                     };
-                    let _ = self.store.mark_failed(job_id, msg, duration_ms);
+                    self.fail_job(job_id, msg, duration_ms);
                     return;
                 }
 
                 let warning = warnings.join("; ");
-                match self.store.complete_job_with_images(
-                    job_id,
-                    saved_assets,
-                    duration_ms,
-                    warning,
-                ) {
+                match run_blocking_io(|| {
+                    self.store
+                        .complete_job_with_images(job_id, saved_assets, duration_ms, warning)
+                }) {
                     Ok(_) => {
                         tracing::info!(
                             "[image-studio] job={job_id} 生成成功 model={base} 耗时={}ms",
@@ -239,14 +268,8 @@ impl ImageStudioService {
                         );
                     }
                     Err(e) => {
-                        for path in written_files {
-                            let _ = tokio::fs::remove_file(&path).await;
-                        }
-                        let _ = self.store.mark_failed(
-                            job_id,
-                            format!("保存任务结果失败: {e}"),
-                            duration_ms,
-                        );
+                        tracing::error!("[image-studio] job={job_id} 保存结果失败: {e}");
+                        self.fail_job(job_id, "保存任务结果失败".into(), duration_ms);
                     }
                 }
             }
@@ -373,6 +396,101 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reference_budget_rejects_without_creating_job_and_recovers() {
+        let tmp = TempDir(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        std::fs::create_dir_all(&tmp.0).unwrap();
+        let url = start_mock_upstream(0).await;
+        let codex = build_mock_service(&tmp.0, &url, vec![("t".into(), None, "plus")]);
+        let svc = ImageStudioService::load(tmp.0.join("data"), codex).unwrap();
+        let request = || CreateJobRequest {
+            prompt: "预算".into(),
+            input_images: Some(vec![format!(
+                "data:image/png;base64,{}",
+                STANDARD.encode(png_bytes())
+            )]),
+            ..Default::default()
+        };
+        let held = svc
+            .reference_budget
+            .acquire_many(REFERENCE_BUDGET_BYTES as u32)
+            .await
+            .unwrap();
+        assert!(matches!(
+            svc.submit(request()),
+            Err(StudioServiceError::QueueFull(_))
+        ));
+        assert_eq!(svc.store.list_jobs(None, None, None, 1, 20).1, 0);
+        drop(held);
+        let job = svc.submit(request()).unwrap();
+        let done = wait_for_terminal(&svc, job.id, 2000).await;
+        assert_eq!(done.status, super::super::model::ImageJobStatus::Succeeded);
+        assert_eq!(
+            svc.reference_budget.available_permits(),
+            REFERENCE_BUDGET_BYTES
+        );
+    }
+
+    #[tokio::test]
+    async fn running_write_failure_stops_before_network() {
+        let tmp = TempDir(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        std::fs::create_dir_all(&tmp.0).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/responses", listener.local_addr().unwrap());
+        let codex = build_mock_service(&tmp.0, &url, vec![("t".into(), None, "plus")]);
+        let dir = tmp.0.join("data");
+        let svc = ImageStudioService::load(&dir, codex).unwrap();
+        let permits = svc.semaphore.acquire_many(2).await.unwrap();
+        let job = svc
+            .submit(CreateJobRequest {
+                prompt: "写盘失败".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let index = dir.join("jobs.json");
+        std::fs::rename(&index, dir.join("saved.json")).unwrap();
+        std::fs::create_dir(index).unwrap();
+        drop(permits);
+        let done = wait_for_terminal(&svc, job.id, 2000).await;
+        assert_eq!(done.status, super::super::model::ImageJobStatus::Failed);
+        assert!(done.started_at.is_none());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn blocked_queued_job_never_reaches_upstream() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static ALLOWED: AtomicBool = AtomicBool::new(true);
+        let tmp = TempDir(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        std::fs::create_dir_all(&tmp.0).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/responses", listener.local_addr().unwrap());
+        let mut codex = build_mock_service(&tmp.0, &url, vec![("t".into(), None, "plus")]);
+        Arc::get_mut(&mut codex).unwrap().image_allowed = || ALLOWED.load(Ordering::SeqCst);
+        let svc = ImageStudioService::load(tmp.0.join("data"), codex).unwrap();
+        let permits = svc.semaphore.acquire_many(2).await.unwrap();
+        let job = svc
+            .submit(CreateJobRequest {
+                prompt: "排队测试".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        ALLOWED.store(false, Ordering::SeqCst);
+        drop(permits);
+        let done = wait_for_terminal(&svc, job.id, 2000).await;
+        assert_eq!(done.status, super::super::model::ImageJobStatus::Failed);
+        assert!(done.started_at.is_none());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
     async fn job_lifecycle_persists_image_but_never_reference_base64() {
         let tmp =
             TempDir(std::env::temp_dir().join(format!("studio-svc-{}", uuid::Uuid::new_v4())));
@@ -398,7 +516,7 @@ mod tests {
         let marker_prefix = STANDARD.encode(&big_png[1024..2048]);
 
         let job = svc
-            .submit(&CreateJobRequest {
+            .submit(CreateJobRequest {
                 prompt: "把猫画得更可爱".into(),
                 model: Some("gpt-image-2".into()),
                 size: Some("1024x1024".into()),
@@ -457,7 +575,7 @@ mod tests {
         .unwrap();
 
         let job = svc
-            .submit(&CreateJobRequest {
+            .submit(CreateJobRequest {
                 prompt: "慢图".into(),
                 ..Default::default()
             })
@@ -511,19 +629,19 @@ mod tests {
                 .unwrap();
 
         let j1 = svc
-            .submit(&CreateJobRequest {
+            .submit(CreateJobRequest {
                 prompt: "1".into(),
                 ..Default::default()
             })
             .unwrap();
         let j2 = svc
-            .submit(&CreateJobRequest {
+            .submit(CreateJobRequest {
                 prompt: "2".into(),
                 ..Default::default()
             })
             .unwrap();
         let j3 = svc
-            .submit(&CreateJobRequest {
+            .submit(CreateJobRequest {
                 prompt: "3".into(),
                 ..Default::default()
             })

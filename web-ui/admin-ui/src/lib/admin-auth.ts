@@ -41,7 +41,9 @@ export function isUnauthorizedError(error: unknown): boolean {
  * 判断错误是否为管理密码连续输错触发的锁定（HTTP 429）
  */
 export function isRateLimitedError(error: unknown): boolean {
-  return errorStatus(error) === 429
+  if (errorStatus(error) !== 429) return false
+  const response = (error as { response?: { data?: { error?: { type?: string } } } }).response
+  return response?.data?.error?.type !== 'image_queue_full'
 }
 
 /**

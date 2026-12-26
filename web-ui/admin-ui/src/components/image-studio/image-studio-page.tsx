@@ -34,12 +34,16 @@ import type {
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_STYLE_PRESETS,
+  MAX_REF_BYTES,
+  MAX_REF_IMAGES,
+  appendReferences,
+  imageRequestError,
   type BackgroundMode,
   type OutputFormat,
   buildJobsQuery,
   planRerunFromJob,
 } from './image-studio-models'
-import { INSPIRATION_STARTER_IDS, STARTER_METAS } from './image-studio-templates'
+import { INSPIRATION_STARTER_IDS, inspirationStyleId } from './image-studio-templates'
 import { StudioComposer, type ComposerDraft } from './studio-composer'
 import { StudioCanvas } from './studio-canvas'
 import { StudioFilmstrip } from './studio-filmstrip'
@@ -86,6 +90,7 @@ export function ImageStudioPage() {
   const [submitting, setSubmitting] = useState(false)
   const [saveDialogOpen, setSaveDialogOpen] = useState(false)
   const [saveSourcePrompt, setSaveSourcePrompt] = useState('')
+  const [saveFromDraft, setSaveFromDraft] = useState(false)
   const [saveSourceParams, setSaveSourceParams] = useState<TemplateUpsert | null>(null)
   const [savingTemplate, setSavingTemplate] = useState(false)
 
@@ -106,9 +111,19 @@ export function ImageStudioPage() {
   const pageTabRef = useRef(pageTab)
   pageTabRef.current = pageTab
 
+  const references = useRef<string[]>([])
   const updateDraft = useCallback((patch: Partial<ComposerDraft>) => {
+    if (patch.inputImages) references.current = patch.inputImages
     setDraft((prev) => ({ ...prev, ...patch }))
   }, [])
+
+  const addReferences = useCallback((incoming: string[]) => {
+    const result = appendReferences(references.current, incoming)
+    if (result.overflow) toast.warning(t('imageGen.composer.refOverflow', { max: MAX_REF_IMAGES }))
+    if (!result.added) return false
+    updateDraft({ mode: 'edit', inputImages: result.images })
+    return true
+  }, [t, updateDraft])
 
   const loadTemplates = useCallback(async () => {
     try {
@@ -119,26 +134,34 @@ export function ImageStudioPage() {
     }
   }, [])
 
-  const loadRecentJobs = useCallback(async (showSpinner = false) => {
-    if (showSpinner) setRecentRefreshing(true)
+  const recentSeq = useRef(0)
+  const historySeq = useRef(0)
+  const detailSeq = useRef(0)
+
+  const loadRecentJobs = useCallback(async (showSpinner = false, notify = showSpinner) => {
+    const seq = ++recentSeq.current
+    setRecentRefreshing(showSpinner)
     try {
       const data = await listImageJobs({ page: '1', pageSize: '12' })
+      if (seq !== recentSeq.current) return null
       setRecentJobs(data.jobs)
       // 同步当前展示任务（若它在最近 12 条中）
       const cur = currentJobRef.current
       if (cur) {
         const hit = data.jobs.find((j) => j.id === cur.id)
-        if (hit) setCurrentJob(hit)
+        if (hit) setCurrentJob(prev => prev?.id === hit.id ? hit : prev)
       }
       return data.jobs
-    } catch {
+    } catch (error) {
+      if (notify && seq === recentSeq.current) toast.error(extractErrorMessage(error))
       return null
     } finally {
-      if (showSpinner) setRecentRefreshing(false)
+      if (seq === recentSeq.current) setRecentRefreshing(false)
     }
   }, [])
 
   const loadHistoryJobs = useCallback(async () => {
+    const seq = ++historySeq.current
     setHistoryLoading(true)
     try {
       const q = historyQueryRef.current
@@ -151,18 +174,24 @@ export function ImageStudioPage() {
           model: q.model,
         })
       )
+      if (seq !== historySeq.current) return
       setHistoryJobs(data.jobs)
       setHistoryTotal(data.total)
     } catch (e) {
-      toast.error(extractErrorMessage(e))
+      if (seq === historySeq.current) toast.error(extractErrorMessage(e))
     } finally {
-      setHistoryLoading(false)
+      if (seq === historySeq.current) setHistoryLoading(false)
     }
   }, [])
 
   useEffect(() => {
     void loadTemplates()
-    void loadRecentJobs()
+    void loadRecentJobs(false, true)
+    return () => {
+      recentSeq.current++
+      historySeq.current++
+      detailSeq.current++
+    }
   }, [loadTemplates, loadRecentJobs])
 
   // 仅在切换到「历史任务」子标签时拉对应分页数据
@@ -178,6 +207,19 @@ export function ImageStudioPage() {
     )
   }, [currentJob, recentJobs, historyJobs, pageTab])
 
+  const refreshDetail = useCallback(async (id: number) => {
+    const seq = ++detailSeq.current
+    try {
+      const fresh = await getImageJob(id)
+      if (seq === detailSeq.current) setCurrentJob(prev => prev?.id === id ? fresh : prev)
+    } catch (error) {
+      if (seq !== detailSeq.current || currentJobRef.current?.id !== id) return
+      const status = (error as { response?: { status?: number } })?.response?.status
+      if (status === 404) setCurrentJob(prev => prev?.id === id ? null : prev)
+      else toast.error(extractErrorMessage(error))
+    }
+  }, [])
+
   const pollInflightRef = useRef(false)
 
   // 存在进行中任务时每 4 秒轮询（页面隐藏不轮询，上一轮未完成不重入）
@@ -192,13 +234,7 @@ export function ImageStudioPage() {
         const cur = currentJobRef.current
         if (cur && isJobActive(cur)) {
           if (list && !list.some((j) => j.id === cur.id)) {
-            try {
-              const fresh = await getImageJob(cur.id)
-              setCurrentJob(fresh)
-            } catch {
-              // 任务可能已被删除
-              setCurrentJob(null)
-            }
+            await refreshDetail(cur.id)
           }
         }
         if (pageTabRef.current === 'history') {
@@ -212,12 +248,17 @@ export function ImageStudioPage() {
     }
     const timer = window.setInterval(() => void tick(), 4000)
     return () => window.clearInterval(timer)
-  }, [hasActiveJobs, loadRecentJobs, loadHistoryJobs, loadTemplates])
+  }, [hasActiveJobs, loadRecentJobs, loadHistoryJobs, loadTemplates, refreshDetail])
 
   // ===== 跨子组件动作编排 =====
 
   const runCreateJob = useCallback(
     async (request: CreateJobRequest): Promise<ImageJob | null> => {
+      const problem = imageRequestError(request)
+      if (problem) {
+        toast.warning(t(`imageGen.composer.${problem}`))
+        return null
+      }
       setSubmitting(true)
       try {
         const job = await createImageJob(request)
@@ -234,7 +275,7 @@ export function ImageStudioPage() {
         setSubmitting(false)
       }
     },
-    [loadRecentJobs, loadTemplates]
+    [loadRecentJobs, loadTemplates, t]
   )
 
   const handleComposerSubmit = useCallback(() => {
@@ -308,8 +349,8 @@ export function ImageStudioPage() {
   const applyInspirationByIndex = useCallback(
     (index: number) => {
       const sid = INSPIRATION_STARTER_IDS[index % INSPIRATION_STARTER_IDS.length]
-      const meta = STARTER_METAS.find((m) => m.id === sid)
-      const preset = IMAGE_STYLE_PRESETS.find((p) => p.id === (meta?.styleId ?? 'cinematic'))
+      const styleId = inspirationStyleId(sid)
+      const preset = IMAGE_STYLE_PRESETS.find((p) => p.id === styleId)
       setDraft((prev) => ({
         ...prev,
         prompt: String(t(`imageGen.starters.${sid}.prompt`)),
@@ -368,19 +409,19 @@ export function ImageStudioPage() {
     async (asset: ImageAsset) => {
       try {
         const blob = await fetchAssetBlob(asset.id)
+        if (blob.size > MAX_REF_BYTES) {
+          toast.warning(t('imageGen.composer.imageTooLarge'))
+          return
+        }
         const dataUrl = await blobToDataUrl(blob)
-        setDraft((prev) => {
-          const merged = [...prev.inputImages, dataUrl]
-          if (merged.length > 10) toast.warning(t('imageGen.composer.refOverflow', { max: 10 }))
-          return { ...prev, mode: 'edit', inputImages: merged.slice(0, 10) }
-        })
+        if (!addReferences([dataUrl])) return
         setPageTab('studio')
         toast.success(t('imageGen.canvas.continueEditAdded'))
       } catch {
         toast.error(t('imageGen.canvas.continueEditFailed'))
       }
     },
-    [t]
+    [addReferences, t]
   )
 
   const copyPromptAction = useCallback(
@@ -426,14 +467,12 @@ export function ImageStudioPage() {
       try {
         await deleteImageAsset(asset.id)
         toast.success(t('imageGen.canvas.imageDeleted'))
-        if (currentJobRef.current && currentJobRef.current.id === asset.jobId) {
-          try {
-            const fresh = await getImageJob(asset.jobId)
-            setCurrentJob(fresh)
-          } catch {
-            setCurrentJob(null)
-          }
-        }
+        if (currentJobRef.current?.id === asset.jobId) detailSeq.current++
+        setCurrentJob(prev => {
+          if (prev?.id !== asset.jobId) return prev
+          const assets = prev.assets.filter(item => item.id !== asset.id)
+          return assets.length ? { ...prev, assets } : null
+        })
         void loadRecentJobs(false)
         if (pageTabRef.current === 'history') void loadHistoryJobs()
       } catch (e) {
@@ -446,11 +485,8 @@ export function ImageStudioPage() {
   const openJobOnCanvas = useCallback((job: ImageJob) => {
     setCurrentJob(job)
     setPageTab('studio')
-    // 拉一次最新详情（可能刚完成）
-    getImageJob(job.id)
-      .then((fresh) => setCurrentJob((prev) => (prev && prev.id === job.id ? fresh : prev)))
-      .catch(() => {})
-  }, [])
+    void refreshDetail(job.id)
+  }, [refreshDetail])
 
   const deleteJobFromHistory = useCallback(
     async (job: ImageJob) => {
@@ -472,15 +508,17 @@ export function ImageStudioPage() {
   // ===== 模板 CRUD =====
 
   const handleCreateTemplate = useCallback(
-    async (payload: TemplateUpsert) => {
+    async (payload: TemplateUpsert, batch = false) => {
       try {
         const created = await createImageTemplate(payload)
-        await loadTemplates()
-        toast.success(t('imageGen.composer.templateSaved'))
+        if (!batch) {
+          await loadTemplates()
+          toast.success(t('imageGen.composer.templateSaved'))
+        }
         return created
       } catch (e) {
-        toast.error(extractErrorMessage(e))
-        throw e
+        if (!batch) toast.error(extractErrorMessage(e))
+        return null
       }
     },
     [loadTemplates, t]
@@ -495,7 +533,7 @@ export function ImageStudioPage() {
         return updated
       } catch (e) {
         toast.error(extractErrorMessage(e))
-        throw e
+        return null
       }
     },
     [loadTemplates, t]
@@ -518,6 +556,7 @@ export function ImageStudioPage() {
   const openSaveDialogForDraft = () => {
     const prompt = draft.prompt.trim()
     if (!prompt) return
+    setSaveFromDraft(true)
     setSaveSourcePrompt(prompt)
     setSaveSourceParams({
       prompt,
@@ -532,6 +571,7 @@ export function ImageStudioPage() {
   }
 
   const openSaveDialogForJob = (job: ImageJob) => {
+    setSaveFromDraft(false)
     setSaveSourcePrompt(job.prompt)
     setSaveSourceParams({
       prompt: job.params.prompt,
@@ -554,7 +594,7 @@ export function ImageStudioPage() {
         name: payload.name,
         tags: payload.tags,
       })
-      setSelectedTemplateId(created.id)
+      if (saveFromDraft) setSelectedTemplateId(created.id)
       await loadTemplates()
       setSaveDialogOpen(false)
       toast.success(t('imageGen.composer.templateSaved'))
@@ -596,6 +636,7 @@ export function ImageStudioPage() {
             <StudioComposer
               draft={draft}
               onChange={updateDraft}
+              onAddReferences={addReferences}
               templates={templates}
               selectedTemplateId={selectedTemplateId}
               onSelectTemplate={applyTemplate}
@@ -636,6 +677,7 @@ export function ImageStudioPage() {
           onApply={applyTemplate}
           onApplyPayload={applyPayload}
           onCreate={handleCreateTemplate}
+          onReload={loadTemplates}
           onUpdate={handleUpdateTemplate}
           onDelete={handleDeleteTemplate}
           onCopyPrompt={copyPromptAction}

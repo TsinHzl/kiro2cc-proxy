@@ -142,18 +142,19 @@ export function TemplateEditorDialog({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.templateNameLabel')}</label>
-            <Input value={draft.name} maxLength={100} onChange={(e) => patch({ name: e.target.value })} placeholder={t('imageGen.composer.templateNamePlaceholder')} />
+            <label htmlFor="tpl-editor-name" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.templateNameLabel')}</label>
+            <Input id="tpl-editor-name" value={draft.name} maxLength={100} onChange={(e) => patch({ name: e.target.value })} placeholder={t('imageGen.composer.templateNamePlaceholder')} />
           </div>
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.tagsLabel')}</label>
-            <Input value={draft.tagsText} onChange={(e) => patch({ tagsText: e.target.value })} placeholder={t('imageGen.composer.tagsPlaceholder')} />
+            <label htmlFor="tpl-editor-tags" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.tagsLabel')}</label>
+            <Input id="tpl-editor-tags" value={draft.tagsText} onChange={(e) => patch({ tagsText: e.target.value })} placeholder={t('imageGen.composer.tagsPlaceholder')} />
           </div>
         </div>
 
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.library.promptField')}</label>
+          <label htmlFor="tpl-editor-prompt" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.library.promptField')}</label>
           <textarea
+            id="tpl-editor-prompt"
             value={draft.prompt}
             onChange={(e) => patch({ prompt: e.target.value })}
             rows={5}
@@ -166,8 +167,9 @@ export function TemplateEditorDialog({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.modelLabel')}</label>
+            <label htmlFor="tpl-editor-model" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.modelLabel')}</label>
             <Select
+              id="tpl-editor-model"
               value={base}
               onChange={(e) => {
                 const model = composeImageModel(e.target.value, tier)
@@ -180,7 +182,7 @@ export function TemplateEditorDialog({
             </Select>
           </div>
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.tierLabel')}</label>
+            <span className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.tierLabel')}</span>
             <Segmented<ImageSizeTier>
               value={tier}
               onChange={(nextTier) => {
@@ -194,8 +196,8 @@ export function TemplateEditorDialog({
         </div>
 
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.aspectLabel')}</label>
-          <div className="flex flex-wrap gap-1.5">
+          <span id="tpl-editor-aspect" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.aspectLabel')}</span>
+          <div role="group" aria-labelledby="tpl-editor-aspect" className="flex flex-wrap gap-1.5">
             {ASPECT_RATIO_IDS.map((ratio) => {
               const on = aspect === ratio
               return (
@@ -218,8 +220,8 @@ export function TemplateEditorDialog({
 
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.qualityLabel')}</label>
-            <Select value={draft.quality} onChange={(e) => patch({ quality: e.target.value })}>
+            <label htmlFor="tpl-editor-quality" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.qualityLabel')}</label>
+            <Select id="tpl-editor-quality" value={draft.quality} onChange={(e) => patch({ quality: e.target.value })}>
               {qualityOptionsForModel(draft.model).map((q) => {
                 const key = q === 'auto' ? 'qualityAuto' : `quality${q.charAt(0).toUpperCase()}${q.slice(1)}`
                 return <option key={q} value={q}>{t(`imageGen.composer.${key}`)}</option>
@@ -227,16 +229,16 @@ export function TemplateEditorDialog({
             </Select>
           </div>
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.formatLabel')}</label>
-            <Select value={draft.outputFormat} onChange={(e) => patch({ outputFormat: e.target.value as OutputFormat })}>
+            <label htmlFor="tpl-editor-format" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.formatLabel')}</label>
+            <Select id="tpl-editor-format" value={draft.outputFormat} onChange={(e) => patch({ outputFormat: e.target.value as OutputFormat })}>
               <option value="png">PNG</option>
               <option value="webp">WebP</option>
               <option value="jpeg">JPEG</option>
             </Select>
           </div>
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.backgroundLabel')}</label>
-            <Select value={draft.background} onChange={(e) => patch({ background: e.target.value as BackgroundMode })}>
+            <label htmlFor="tpl-editor-background" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.backgroundLabel')}</label>
+            <Select id="tpl-editor-background" value={draft.background} onChange={(e) => patch({ background: e.target.value as BackgroundMode })}>
               <option value="auto">{t('imageGen.composer.bgAuto')}</option>
               <option value="opaque">{t('imageGen.composer.bgOpaque')}</option>
               <option value="transparent">{t('imageGen.composer.bgTransparent')}</option>
@@ -245,8 +247,8 @@ export function TemplateEditorDialog({
         </div>
 
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.customStyleLabel')}</label>
-          <Input value={draft.style} onChange={(e) => patch({ style: e.target.value })} placeholder={t('imageGen.composer.customStylePlaceholder')} />
+          <label htmlFor="tpl-editor-style" className="mb-1 block text-[12px] font-medium text-ink-2">{t('imageGen.composer.customStyleLabel')}</label>
+          <Input id="tpl-editor-style" value={draft.style} onChange={(e) => patch({ style: e.target.value })} placeholder={t('imageGen.composer.customStylePlaceholder')} />
           <div className="mt-2 flex flex-wrap gap-1.5">
             {IMAGE_STYLE_PRESETS.map((preset) => {
               const on = draft.style === preset.value

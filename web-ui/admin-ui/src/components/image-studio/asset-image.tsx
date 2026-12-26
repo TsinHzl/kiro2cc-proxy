@@ -7,61 +7,40 @@ import { cn } from '@/lib/utils'
 
 /** 通过共享 Blob URL 缓存加载鉴权图片（同图多个缩略图/画布共用一次请求，引用计数回收） */
 export function useAssetImageUrl(assetId: string | undefined): { url: string | null; loading: boolean; error: boolean } {
-  const token = useId()
-  const [state, setState] = useState<{ url: string | null; loading: boolean; error: boolean }>({
-    url: null,
-    loading: Boolean(assetId),
-    error: false,
-  })
-
-  useEffect(() => {
-    if (!assetId) {
-      setState({ url: null, loading: false, error: false })
-      return
-    }
-    let cancelled = false
-    setState({ url: null, loading: true, error: false })
-    acquireAssetObjectUrl(assetId, token)
-      .then((url) => {
-        if (!cancelled) setState({ url, loading: false, error: false })
-      })
-      .catch(() => {
-        if (!cancelled) setState({ url: null, loading: false, error: true })
-      })
-    return () => {
-      cancelled = true
-      releaseAssetObjectUrl(token)
-    }
-  }, [assetId, token])
-
-  return state
+  const [url] = useAssetImageUrls(assetId ? [assetId] : [])
+  return { url: url ?? null, loading: Boolean(assetId) && url === undefined, error: url === null }
 }
 
-/** 批量获取图片 URL（按入参顺序对齐，未加载完成的槽位为 undefined），供 Lightbox 多图切换使用 */
-export function useAssetImageUrls(assetIds: string[]): (string | undefined)[] {
+/** undefined 为加载中，null 为加载失败。保留原始图片顺序。 */
+export function useAssetImageUrls(assetIds: string[], retry = 0) {
   const prefix = useId()
   const idsKey = assetIds.join(',')
-  const [urls, setUrls] = useState<Record<string, string>>({})
-
   const stableIds = useMemo(() => (idsKey ? idsKey.split(',') : []), [idsKey])
+  const [state, setState] = useState<{
+    ids: string[]
+    retry: number
+    urls: Record<string, string | null>
+  }>({ ids: [], retry: 0, urls: {} })
 
   useEffect(() => {
     let cancelled = false
+    setState({ ids: stableIds, retry, urls: {} })
     const tokens = stableIds.map((_, i) => `${prefix}:${i}`)
     for (let i = 0; i < stableIds.length; i++) {
       const id = stableIds[i]
       if (!id) continue
-      acquireAssetObjectUrl(id, tokens[i]).then((url) => {
-        if (!cancelled) setUrls((prev) => (prev[id] === url ? prev : { ...prev, [id]: url }))
-      }).catch(() => {})
+      const settle = (url: string | null) => {
+        if (!cancelled) setState(prev => ({ ...prev, urls: { ...prev.urls, [id]: url } }))
+      }
+      void acquireAssetObjectUrl(id, tokens[i]).then(settle, () => settle(null))
     }
     return () => {
       cancelled = true
       tokens.forEach((tk) => releaseAssetObjectUrl(tk))
     }
-  }, [idsKey, prefix, stableIds])
+  }, [prefix, stableIds, retry])
 
-  return stableIds.map((id) => urls[id])
+  return stableIds.map(id => state.ids === stableIds && state.retry === retry ? state.urls[id] : undefined)
 }
 
 interface AssetImageProps {

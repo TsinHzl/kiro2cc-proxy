@@ -72,6 +72,26 @@ function makeJob(overrides) {
   }
 }
 
+test('图片生成按完整请求的 UTF-8 字节数和风格词码点数校验', () => {
+  const request = { prompt: '猫', inputImages: [''] }
+  const remaining = 48 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(request))
+  request.inputImages = ['A'.repeat(remaining)]
+  assert.equal(models.imageRequestError(request), null)
+  assert.equal(models.imageRequestError({ ...request, prompt: '猫a' }), 'requestTooLarge')
+  assert.equal(models.imageRequestError({ prompt: '猫', style: '𠮷'.repeat(2000) }), null)
+  assert.equal(models.imageRequestError({ prompt: '猫', style: '𠮷'.repeat(2001) }), 'styleTooLong')
+})
+
+test('追加参考图不恢复旧图，满额时不误报成功', () => {
+  const first = models.appendReferences([], ['B'])
+  const second = models.appendReferences(first.images, ['C'])
+  assert.deepEqual(second.images, ['B', 'C'])
+  const full = models.appendReferences(Array(9).fill('A'), ['B', 'C'])
+  assert.equal(full.added, 1)
+  assert.equal(full.overflow, true)
+  assert.equal(models.appendReferences(full.images, ['D']).added, 0)
+})
+
 test('模型档位与比例到像素尺寸 12 组映射及反查', () => {
   assert.deepEqual(models.ASPECT_RATIO_IDS, ['auto', '1:1', '16:9', '9:16'])
   assert.equal(models.sizeForAspect('1k', 'auto'), 'auto')
@@ -163,6 +183,18 @@ test('模板搜索、标签、收藏筛选与三种排序', () => {
   )
   assert.equal(quick.length, 12)
   assert.equal(quick[0].id, 2, '收藏的模板排在第一位')
+})
+
+test('标签按 Unicode 码点截断，不拆开第 40 个字符', () => {
+  const label = 'a'.repeat(39) + '𠮷'
+  assert.deepEqual(templatesLib.parseTemplateTags(label + '尾'), [label])
+})
+
+test('三套灵感分别对应写实、商品、壁纸风格', () => {
+  assert.deepEqual(
+    templatesLib.INSPIRATION_STARTER_IDS.map(id => templatesLib.inspirationStyleId(id)),
+    ['cinematic', 'commerce', 'wallpaper']
+  )
 })
 
 test('标签解析最多 12 个、去重截断与精选模板 payload', () => {

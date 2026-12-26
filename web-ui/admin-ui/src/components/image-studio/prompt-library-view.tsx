@@ -20,6 +20,7 @@ import { Card } from '@/components/ui/card'
 import { Select } from '@/components/ui/select'
 import { SearchBox, Toggle } from '@/components/toolbar'
 import { cn } from '@/lib/utils'
+import { toast } from '@/lib/toast'
 import type { PromptTemplate, TemplateUpsert } from '@/types/image-studio'
 import { IMAGE_STYLE_PRESETS } from './image-studio-models'
 import {
@@ -41,8 +42,9 @@ interface PromptLibraryViewProps {
   templates: PromptTemplate[]
   onApply: (tpl: PromptTemplate) => void
   onApplyPayload: (payload: TemplateUpsert) => void
-  onCreate: (payload: TemplateUpsert) => Promise<unknown>
-  onUpdate: (id: number, payload: TemplateUpsert) => Promise<unknown>
+  onCreate: (payload: TemplateUpsert, batch?: boolean) => Promise<PromptTemplate | null>
+  onReload: () => Promise<void>
+  onUpdate: (id: number, payload: TemplateUpsert) => Promise<PromptTemplate | null>
   onDelete: (id: number) => Promise<unknown>
   onCopyPrompt: (text: string) => void
 }
@@ -52,6 +54,7 @@ export function PromptLibraryView({
   onApply,
   onApplyPayload,
   onCreate,
+  onReload,
   onUpdate,
   onDelete,
   onCopyPrompt,
@@ -93,12 +96,10 @@ export function PromptLibraryView({
   const handleSaveEditor = async (payload: TemplateUpsert) => {
     setSaving(true)
     try {
-      if (editorMode === 'edit' && editingId !== null) {
-        await onUpdate(editingId, payload)
-      } else {
-        await onCreate(payload)
-      }
-      setEditorOpen(false)
+      const saved = editorMode === 'edit' && editingId !== null
+        ? await onUpdate(editingId, payload)
+        : await onCreate(payload)
+      if (saved) setEditorOpen(false)
     } finally {
       setSaving(false)
     }
@@ -134,9 +135,9 @@ export function PromptLibraryView({
     )
   }
 
-  const importStarter = async (starterId: string) => {
+  const importStarter = async (starterId: string, batch = false) => {
     const meta = STARTER_METAS.find((m) => m.id === starterId)
-    if (!meta) return
+    if (!meta) return null
     const style = IMAGE_STYLE_PRESETS.find((s) => s.id === meta.styleId)
     const payload = starterToTemplateUpsert(
       meta,
@@ -144,16 +145,22 @@ export function PromptLibraryView({
       style?.value ?? '',
       [t('imageGen.library.starterTag'), t(style?.labelKey ?? 'imageGen.library.starterTag')]
     )
-    await onCreate(payload)
+    return onCreate(payload, batch)
   }
 
   const importAllStarters = async () => {
     if (importingAll) return
     setImportingAll(true)
     try {
+      let count = 0
       for (const meta of STARTER_METAS) {
-        await importStarter(meta.id)
+        if (await importStarter(meta.id, true)) count++
       }
+      await onReload()
+      const failed = STARTER_METAS.length - count
+      const message = t('imageGen.library.importAllDone', { count, failed })
+      if (failed) toast.warning(message)
+      else toast.success(message)
     } finally {
       setImportingAll(false)
     }

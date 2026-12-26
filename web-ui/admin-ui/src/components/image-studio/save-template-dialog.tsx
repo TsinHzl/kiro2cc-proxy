@@ -66,6 +66,7 @@ export function QuickTemplatePicker({
         size="sm"
         className={cn('text-brand hover:text-brand', open && 'bg-brand-soft')}
         disabled={disabled}
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         <LayoutTemplate className="size-3.5" aria-hidden="true" />
@@ -93,6 +94,7 @@ export function QuickTemplatePicker({
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" aria-hidden="true" />
             <input
               value={query}
+              aria-label={t('imageGen.composer.templateSearchPlaceholder')}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('imageGen.composer.templateSearchPlaceholder')}
               autoFocus

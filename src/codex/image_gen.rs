@@ -157,7 +157,6 @@ impl CodexService {
     ) -> Result<ImageUpstreamOutcome, ImageUpstreamError> {
         let session_id = uuid::Uuid::new_v4().to_string();
         let mut tried_accounts: HashSet<u64> = HashSet::new();
-        let mut rejected_drivers: HashSet<&'static str> = HashSet::new();
         let mut last_err: Option<ImageUpstreamError> = None;
 
         for _ in 0..MAX_ACCOUNT_ATTEMPTS {
@@ -178,11 +177,16 @@ impl CodexService {
             }
 
             for driver in DRIVER_MODELS {
-                if rejected_drivers.contains(driver) {
-                    continue;
-                }
                 let body = build_upstream_body(driver, job, input_images);
-                match self.send_via(&account, &body, &session_id).await {
+                match self
+                    .send_via(&account, &body, &session_id, self.image_allowed)
+                    .await
+                {
+                    Err(SendError::Blocked) => {
+                        return Err(ImageUpstreamError::Upstream(
+                            "当前设置不允许 Codex 生图，已停止发送".into(),
+                        ));
+                    }
                     Ok(response) => match read_image_sse(response).await {
                         Ok(mut outcome) => {
                             self.store.record_success(
@@ -209,7 +213,6 @@ impl CodexService {
                                 codex_unsupported_model_from_body(&err_body)
                                 && rejected_model.eq_ignore_ascii_case(driver)
                             {
-                                rejected_drivers.insert(driver);
                                 last_err = Some(ImageUpstreamError::Upstream(format!(
                                     "驱动模型 {driver} 不被当前账号支持"
                                 )));
@@ -494,6 +497,7 @@ pub(crate) mod test_support {
         let mut svc =
             CodexService::build(dir.join("codex_accounts.json"), None, TlsBackend::Rustls).unwrap();
         svc.set_responses_url_for_test(responses_url.to_string());
+        svc.image_allowed = || true;
         for (i, (access, refresh, plan)) in accounts.into_iter().enumerate() {
             let acct = CodexAccount {
                 id: 0,
@@ -838,6 +842,84 @@ mod tests {
         assert!(cooled.cooldown_until.is_some(), "429 账号应被写入冷却");
         assert!(cooled.stats.rate_limit_hits >= 1);
         assert_eq!(outcome.input_tokens, 20, "成功记账应归属到第二个成功账号");
+    }
+
+    #[tokio::test]
+    async fn next_account_retries_preferred_driver_after_all_rejected() {
+        let tmp = TempDir(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        std::fs::create_dir_all(&tmp.0).unwrap();
+        let app = axum::Router::new().route(
+            "/responses",
+            post(|headers: HeaderMap, Json(body): Json<Value>| async move {
+                let model = body["model"].as_str().unwrap();
+                if headers["authorization"] == "Bearer first" {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        format!("The '{model}' model is not supported"),
+                    )
+                        .into_response();
+                }
+                assert_eq!(model, "gpt-5.6-luna");
+                format!(
+                    "{}{}",
+                    done_sse("img", 0, &tiny_png_b64()),
+                    completed_sse_empty_output()
+                )
+                .into_response()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/responses", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let svc = build_mock_service(
+            &tmp.0,
+            &url,
+            vec![
+                ("first".into(), None, "plus"),
+                ("second".into(), None, "free"),
+            ],
+        );
+        let result = svc
+            .generate_image_upstream(&sample_job("换号"), &[])
+            .await
+            .unwrap();
+        assert_eq!(result.images.len(), 1);
+        let accounts = svc.store.list();
+        assert_eq!(accounts[0].stats.error_requests, 5);
+        assert_eq!(accounts[1].stats.success_requests, 1);
+    }
+
+    #[tokio::test]
+    async fn disabled_after_driver_rejection_blocks_retry() {
+        use std::sync::atomic::AtomicBool;
+        static ALLOWED: AtomicBool = AtomicBool::new(true);
+        let tmp = TempDir(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        std::fs::create_dir_all(&tmp.0).unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let requests = hits.clone();
+        let app = axum::Router::new().route(
+            "/responses",
+            post(move || {
+                let requests = requests.clone();
+                async move {
+                    requests.fetch_add(1, Ordering::SeqCst);
+                    ALLOWED.store(false, Ordering::SeqCst);
+                    (
+                        StatusCode::BAD_REQUEST,
+                        "The 'gpt-5.6-luna' model is not supported",
+                    )
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/responses", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut svc = build_mock_service(&tmp.0, &url, vec![("t".into(), None, "plus")]);
+        Arc::get_mut(&mut svc).unwrap().image_allowed = || ALLOWED.load(Ordering::SeqCst);
+        let result = svc.generate_image_upstream(&sample_job("测试"), &[]).await;
+        assert!(result.is_err());
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert_eq!(svc.store.list()[0].stats.error_requests, 1);
     }
 
     #[tokio::test]

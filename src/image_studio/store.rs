@@ -2,7 +2,7 @@
 //! 生图工作台存储：模板与任务 JSON 原子落盘、独立计数器文件防 ID 复用、图片文件管理与启动自愈。
 //!
 //! 一致性模型：所有变更先在锁内构造新快照并 `atomic_write` 落盘 JSON，成功后才替换内存索引；
-//! 写盘失败时内存与旧磁盘文件均保持不变（`.counter` 计数器只会单调前进，允许跳号但不允许复用）。
+//! 失败终态写盘失败时暂存于内存，恢复新任务准入前先补写；计数器允许跳号但不复用。
 
 use std::collections::HashMap;
 use std::fs;
@@ -56,6 +56,7 @@ struct InnerState {
     next_template_id: u64,
     jobs: HashMap<u64, ImageJob>,
     next_job_id: u64,
+    pending_failure: bool,
     /// asset_id -> 所属 job_id
     assets_index: HashMap<String, u64>,
 }
@@ -112,6 +113,32 @@ fn load_json_file<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     }
 }
 
+// 任务索引是判定孤儿图片的唯一依据，不能把读取或解析失败当作空库。
+fn load_jobs(path: &Path, assets: &Path) -> Result<Option<JobsFile>, StoreError> {
+    let io = |e: std::io::Error| StoreError::Io(e.to_string());
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if fs::read_dir(assets)
+                .map_err(io)?
+                .next()
+                .transpose()
+                .map_err(io)?
+                .is_some()
+            {
+                return Err(StoreError::Io(
+                    "图片目录非空，缺少 jobs.json，已停止清理".into(),
+                ));
+            }
+            return Ok(None);
+        }
+        Err(e) => return Err(StoreError::Io(format!("读取 jobs.json 失败: {e}"))),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| StoreError::Io(format!("任务索引 jobs.json 无效，已保留原文件和图片: {e}")))
+}
+
 impl ImageStudioStore {
     pub(crate) fn load(dir: impl AsRef<Path>) -> Result<Self, StoreError> {
         let dir = dir.as_ref().to_path_buf();
@@ -123,8 +150,8 @@ impl ImageStudioStore {
         let jobs_path = dir.join("jobs.json");
         let jobs_counter_path = dir.join("jobs.counter");
 
+        let jobs_file = load_jobs(&jobs_path, &assets_dir)?;
         let tpl_file = load_json_file::<TemplatesFile>(&templates_path);
-        let jobs_file = load_json_file::<JobsFile>(&jobs_path);
 
         let mut templates: HashMap<u64, PromptTemplate> = HashMap::new();
         let mut next_template_id = 1u64;
@@ -141,6 +168,7 @@ impl ImageStudioStore {
 
         let mut jobs: HashMap<u64, ImageJob> = HashMap::new();
         let mut next_job_id = 1u64;
+        let jobs_path_present = jobs_file.is_some();
         if let Some(f) = jobs_file {
             next_job_id = next_job_id.max(f.next_job_id);
             for j in f.jobs {
@@ -161,6 +189,7 @@ impl ImageStudioStore {
                 next_template_id,
                 jobs,
                 next_job_id,
+                pending_failure: false,
                 assets_index: HashMap::new(),
             }),
         };
@@ -202,7 +231,9 @@ impl ImageStudioStore {
             }
         }
 
-        store.cleanup_orphan_asset_files(&store.inner.lock());
+        if jobs_path_present {
+            store.cleanup_orphan_asset_files(&store.inner.lock());
+        }
         Ok(store)
     }
 
@@ -211,10 +242,21 @@ impl ImageStudioStore {
     }
 
     fn cleanup_orphan_asset_files(&self, inner: &InnerState) {
-        let Ok(entries) = fs::read_dir(&self.assets_dir) else {
-            return;
+        let entries = match fs::read_dir(&self.assets_dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                tracing::warn!("读取图片目录失败，跳过孤儿清理: {e}");
+                return;
+            }
         };
-        for entry in entries.flatten() {
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    tracing::warn!("读取图片目录条目失败，已跳过: {e}");
+                    continue;
+                }
+            };
             let path = entry.path();
             if !path.is_file() {
                 continue;
@@ -445,16 +487,22 @@ impl ImageStudioStore {
         mut job: ImageJob,
     ) -> Result<ImageJob, StoreError> {
         let mut inner = self.inner.lock();
-        if Self::count_inflight_locked(&inner) >= limit {
+        if inner.pending_failure {
+            let jobs: Vec<_> = inner.jobs.values().cloned().collect();
+            self.persist_jobs(inner.next_job_id, &jobs)?;
+            inner.pending_failure = false;
+        }
+        let inflight = Self::count_inflight_locked(&inner);
+        if inflight >= limit {
             return Err(StoreError::QueueFull("生成任务队列已满，请稍后再试"));
         }
         job.id = self.alloc_job_id_locked(&mut inner)?;
 
         let mut snapshot: Vec<ImageJob> = inner.jobs.values().cloned().collect();
-        // 保留最近 MAX_JOBS_RETAINED 条非进行中任务槽位
+        // 总数包含现有在途任务及即将插入的新任务。
         snapshot.sort_by_key(|item| std::cmp::Reverse(item.id));
         let mut evicted: Vec<ImageJob> = Vec::new();
-        let keep_non_inflight = MAX_JOBS_RETAINED.saturating_sub(1);
+        let keep_non_inflight = MAX_JOBS_RETAINED.saturating_sub(inflight + 1);
         let mut non_inflight_seen = 0usize;
         snapshot.retain(|j| {
             if matches!(j.status, ImageJobStatus::Queued | ImageJobStatus::Running) {
@@ -497,7 +545,14 @@ impl ImageStudioStore {
                 *item = updated.clone();
             }
         }
-        self.persist_jobs(inner.next_job_id, &snapshot)?;
+        if let Err(error) = self.persist_jobs(inner.next_job_id, &snapshot) {
+            if updated.status == ImageJobStatus::Failed {
+                inner.jobs.insert(id, updated);
+                inner.pending_failure = true;
+            }
+            return Err(error);
+        }
+        inner.pending_failure = false;
         inner.jobs = snapshot.into_iter().map(|j| (j.id, j)).collect();
         self.rebuild_asset_index_locked(&mut inner);
         Ok(Some(updated))
@@ -934,6 +989,88 @@ mod tests {
             .flatten()
             .any(|e| e.file_name().to_string_lossy().contains(".corrupt-"));
         assert!(has_backup, "损坏 templates.json 应被备份");
+    }
+
+    #[test]
+    fn failure_survives_write_error_and_is_flushed_before_next_job() {
+        let tmp = TempDir::new();
+        let store = ImageStudioStore::load(&tmp.0).unwrap();
+        let job = store
+            .create_job_if_below_limit(1, make_job("旧", "gpt-image-2"))
+            .unwrap();
+        store.mark_running(job.id).unwrap();
+        let index = tmp.0.join("jobs.json");
+        let saved = tmp.0.join("saved.json");
+        fs::rename(&index, &saved).unwrap();
+        fs::create_dir(&index).unwrap();
+        assert!(store.mark_failed(job.id, "上游失败".into(), 42).is_err());
+        assert_eq!(
+            store.get_job(job.id).unwrap().status,
+            ImageJobStatus::Failed
+        );
+        assert!(matches!(
+            store.create_job_if_below_limit(1, make_job("拒绝", "gpt-image-2")),
+            Err(StoreError::Io(_))
+        ));
+        fs::remove_dir(&index).unwrap();
+        fs::rename(saved, index).unwrap();
+        store
+            .create_job_if_below_limit(1, make_job("新", "gpt-image-2"))
+            .unwrap();
+        drop(store);
+        let reopened = ImageStudioStore::load(&tmp.0).unwrap();
+        assert_eq!(reopened.get_job(job.id).unwrap().error_message, "上游失败");
+    }
+
+    #[test]
+    fn retention_counts_active_jobs_without_evicting_them() {
+        let tmp = TempDir::new();
+        let store = ImageStudioStore::load(&tmp.0).unwrap();
+        {
+            let mut inner = store.inner.lock();
+            for id in 1..=1000 {
+                let mut job = make_job("历史", "gpt-image-2");
+                job.id = id;
+                if id != 1 {
+                    job.status = ImageJobStatus::Succeeded;
+                }
+                inner.jobs.insert(id, job);
+            }
+        }
+        store
+            .create_job_if_below_limit(20, make_job("新", "gpt-image-2"))
+            .unwrap();
+        assert_eq!(store.list_jobs(None, None, None, 1, 20).1, 1000);
+        assert_eq!(store.get_job(1).unwrap().status, ImageJobStatus::Queued);
+        assert!(store.get_job(2).is_none());
+    }
+
+    #[test]
+    fn unavailable_job_index_preserves_existing_assets() {
+        for case in ["missing", "empty", "blank", "invalid", "unreadable"] {
+            let tmp = TempDir::new();
+            let assets = tmp.0.join("assets");
+            fs::create_dir_all(&assets).unwrap();
+            let image = assets.join(format!("{}.png", uuid::Uuid::new_v4()));
+            fs::write(&image, b"original image").unwrap();
+            let index = tmp.0.join("jobs.json");
+            match case {
+                "missing" => {}
+                "empty" => fs::write(&index, b"").unwrap(),
+                "blank" => fs::write(&index, b" \n").unwrap(),
+                "invalid" => fs::write(&index, b"{broken").unwrap(),
+                "unreadable" => fs::create_dir(&index).unwrap(),
+                _ => unreachable!(),
+            }
+            let original = fs::read(&index).ok();
+            for _ in 0..2 {
+                let result = ImageStudioStore::load(&tmp.0);
+                assert!(image.exists(), "{case}: 不能删除存量图片");
+                assert_eq!(fs::read(&image).unwrap(), b"original image");
+                assert_eq!(fs::read(&index).ok(), original, "{case}");
+                assert!(result.is_err(), "{case}: 不应启用空索引");
+            }
+        }
     }
 
     #[test]

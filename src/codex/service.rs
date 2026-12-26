@@ -36,6 +36,8 @@ const OAUTH_SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 /// 一次上游调用失败
 #[derive(Debug)]
 pub enum SendError {
+    /// 本地策略阻止发送，不计作上游账号失败。
+    Blocked,
     /// 没有可调度的账号
     NoAccount,
     /// 上游拒绝了请求（原样转给客户端）
@@ -66,6 +68,7 @@ pub struct TestOutcome {
 
 pub struct CodexService {
     pub store: AccountStore,
+    pub(crate) image_allowed: fn() -> bool,
     http: reqwest::Client,
     responses_url: String,
     usage_url: String,
@@ -95,6 +98,7 @@ impl CodexService {
     ) -> anyhow::Result<Self> {
         Ok(Self {
             store: AccountStore::load(path)?,
+            image_allowed: || super::enabled() && !crate::redact::Scope::current().any(),
             http: build_client(proxy, UPSTREAM_TIMEOUT_SECS, tls)?,
             responses_url: upstream::RESPONSES_URL.to_string(),
             usage_url: upstream::USAGE_URL.to_string(),
@@ -141,7 +145,7 @@ impl CodexService {
             {
                 account = fresh;
             }
-            match self.send_via(&account, body, session_id).await {
+            match self.send_via(&account, body, session_id, || true).await {
                 Ok(response) => {
                     return Ok(Upstream {
                         usage: crate::model::usage::CodexRequest {
@@ -170,18 +174,22 @@ impl CodexService {
         account: &CodexAccount,
         body: &Value,
         session_id: &str,
+        can_send: fn() -> bool,
     ) -> Result<reqwest::Response, SendError> {
         let mut account = account.clone();
         let mut refreshed = false;
         loop {
-            let response = self
-                .post_responses(&account, body, session_id)
-                .await
-                .map_err(|e| {
-                    let message = format!("请求上游失败: {e}");
-                    self.store.record_error(account.id, &message);
-                    SendError::Transport(message)
-                })?;
+            let request =
+                upstream::with_codex_headers(self.http.post(&self.responses_url), &account);
+            let request = upstream::with_session_headers(request, session_id).json(body);
+            if !can_send() {
+                return Err(SendError::Blocked);
+            }
+            let response = request.send().await.map_err(|e| {
+                let message = format!("请求上游失败: {e}");
+                self.store.record_error(account.id, &message);
+                SendError::Transport(message)
+            })?;
             let status = response.status();
             if status.is_success() {
                 let headers = response.headers().clone();
@@ -237,19 +245,6 @@ impl CodexService {
             }
             return Err(SendError::Rejected { status, body: text });
         }
-    }
-
-    async fn post_responses(
-        &self,
-        account: &CodexAccount,
-        body: &Value,
-        session_id: &str,
-    ) -> reqwest::Result<reqwest::Response> {
-        let request = upstream::with_codex_headers(self.http.post(&self.responses_url), account);
-        upstream::with_session_headers(request, session_id)
-            .json(body)
-            .send()
-            .await
     }
 
     // ===== 令牌 =====
@@ -545,7 +540,7 @@ impl CodexService {
         let session_id = uuid::Uuid::new_v4().to_string();
         upstream::prepare_body(&mut body, &session_id);
         let started = Instant::now();
-        let outcome = match self.send_via(&account, &body, &session_id).await {
+        let outcome = match self.send_via(&account, &body, &session_id, || true).await {
             Ok(response) => match super::sse::collect_final(response).await {
                 Ok(done) => {
                     let usage = upstream::TokenUsage::from_response_usage(&done.response["usage"]);
@@ -572,7 +567,9 @@ impl CodexService {
                 message,
                 latency_ms: started.elapsed().as_millis() as u64,
             },
-            Err(SendError::NoAccount) => unreachable!("send_via 不会返回 NoAccount"),
+            Err(SendError::NoAccount | SendError::Blocked) => {
+                unreachable!("固定账号连接测试不执行选号与生图门控")
+            }
         };
         Ok(outcome)
     }

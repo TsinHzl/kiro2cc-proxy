@@ -121,7 +121,7 @@ impl SseParser {
             if is_power_of_ten(self.overflow_count) {
                 tracing::error!(
                     buffered = tail.len(),
-                    limit = MAX_BUFFERED_BYTES,
+                    limit = self.max_buffered_bytes,
                     overflow_count = self.overflow_count,
                     "SSE 缓冲区超限，跳过该帧直到下一个边界"
                 );

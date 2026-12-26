@@ -13,12 +13,13 @@ use serde_json::json;
 
 use crate::admin::AdminState;
 use crate::admin::types::{AdminErrorResponse, SuccessResponse};
+use crate::common::fs::run_blocking_io;
 
 use super::model::{CreateJobRequest, PromptTemplate, TemplateUpsert};
 use super::service::{ImageStudioService, StudioServiceError};
 use super::store::StoreError;
 
-/// 请求体上限 48MB：容纳最多 10 张参考图的 base64 JSON。
+/// 整个 JSON 请求（含 Base64 参考图）的上限为 48 MiB。
 pub(crate) const IMAGE_STUDIO_BODY_LIMIT: usize = 48 * 1024 * 1024;
 
 /// 门控判定纯函数：`!codex_enabled → 403` 永远最先判断，再存储未就绪 503，再生成时脱敏 503。
@@ -48,7 +49,9 @@ pub(crate) fn guard_decision(
 
 fn error_response(status: StatusCode, message: impl Into<String>) -> Response {
     let message = message.into();
-    let body = if status == StatusCode::NOT_FOUND {
+    let body = if status == StatusCode::TOO_MANY_REQUESTS {
+        AdminErrorResponse::new("image_queue_full", message)
+    } else if status == StatusCode::NOT_FOUND {
         AdminErrorResponse::not_found(message)
     } else if status == StatusCode::BAD_REQUEST {
         AdminErrorResponse::invalid_request(message)
@@ -144,8 +147,7 @@ pub(crate) async fn list_templates(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_lowercase);
-    let templates: Vec<PromptTemplate> = store
-        .list_templates()
+    let templates: Vec<PromptTemplate> = run_blocking_io(|| store.list_templates())
         .into_iter()
         .filter(|t| {
             let Some(needle) = &q else { return true };
@@ -170,7 +172,7 @@ pub(crate) async fn create_template(
         Ok(s) => s,
         Err(r) => return *r,
     };
-    match service.create_template(&req) {
+    match run_blocking_io(|| service.create_template(&req)) {
         Ok(template) => Json(json!({ "template": template })).into_response(),
         Err(e) => map_service_err(e),
     }
@@ -188,7 +190,7 @@ pub(crate) async fn update_template(
         Ok(s) => s,
         Err(r) => return *r,
     };
-    match service.update_template(id, &req) {
+    match run_blocking_io(|| service.update_template(id, &req)) {
         Ok(Some(template)) => Json(json!({ "template": template })).into_response(),
         Ok(None) => error_response(StatusCode::NOT_FOUND, "模板不存在"),
         Err(e) => map_service_err(e),
@@ -206,7 +208,7 @@ pub(crate) async fn delete_template(
         Ok(s) => &s.store,
         Err(r) => return *r,
     };
-    match store.delete_template(id) {
+    match run_blocking_io(|| store.delete_template(id)) {
         Ok(true) => Json(SuccessResponse::new("已删除")).into_response(),
         Ok(false) => error_response(StatusCode::NOT_FOUND, "模板不存在"),
         Err(e) => map_store_err(e),
@@ -226,7 +228,7 @@ pub(crate) async fn create_job(
         Ok(s) => s,
         Err(r) => return *r,
     };
-    match service.submit(&req) {
+    match run_blocking_io(|| service.submit(req)) {
         Ok(job) => Json(json!({ "job": job })).into_response(),
         Err(e) => map_service_err(e),
     }
@@ -245,13 +247,15 @@ pub(crate) async fn list_jobs(
     };
     let page = query.page.unwrap_or(1).max(1);
     let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
-    let (jobs, total) = store.list_jobs(
-        query.status.as_deref(),
-        query.q.as_deref(),
-        query.model.as_deref(),
-        page,
-        page_size,
-    );
+    let (jobs, total) = run_blocking_io(|| {
+        store.list_jobs(
+            query.status.as_deref(),
+            query.q.as_deref(),
+            query.model.as_deref(),
+            page,
+            page_size,
+        )
+    });
     Json(json!({
         "jobs": jobs,
         "total": total,
@@ -269,7 +273,7 @@ pub(crate) async fn get_job(State(state): State<AdminState>, Path(id): Path<u64>
         Ok(s) => &s.store,
         Err(r) => return *r,
     };
-    match store.get_job(id) {
+    match run_blocking_io(|| store.get_job(id)) {
         Some(job) => Json(json!({ "job": job })).into_response(),
         None => error_response(StatusCode::NOT_FOUND, "任务不存在"),
     }
@@ -283,7 +287,7 @@ pub(crate) async fn delete_job(State(state): State<AdminState>, Path(id): Path<u
         Ok(s) => &s.store,
         Err(r) => return *r,
     };
-    match store.delete_job(id) {
+    match run_blocking_io(|| store.delete_job(id)) {
         Ok(true) => Json(SuccessResponse::new("已删除")).into_response(),
         Ok(false) => error_response(StatusCode::NOT_FOUND, "任务不存在"),
         Err(e) => map_store_err(e),
@@ -298,6 +302,14 @@ pub(crate) struct FileQuery {
     pub download: Option<String>,
 }
 
+fn asset_read_error(error: std::io::Error) -> Response {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return error_response(StatusCode::NOT_FOUND, "图片文件已不存在");
+    }
+    tracing::error!("[image-studio] 读取图片文件失败: {error}");
+    error_response(StatusCode::INTERNAL_SERVER_ERROR, "读取图片文件失败")
+}
+
 pub(crate) async fn get_asset_file(
     State(state): State<AdminState>,
     Path(asset_id): Path<String>,
@@ -310,12 +322,12 @@ pub(crate) async fn get_asset_file(
         Ok(s) => &s.store,
         Err(r) => return *r,
     };
-    let Some((asset, path)) = store.get_asset(&asset_id) else {
+    let Some((asset, path)) = run_blocking_io(|| store.get_asset(&asset_id)) else {
         return error_response(StatusCode::NOT_FOUND, "图片不存在");
     };
     let bytes = match tokio::fs::read(&path).await {
         Ok(b) => b,
-        Err(_) => return error_response(StatusCode::NOT_FOUND, "图片文件已不存在"),
+        Err(error) => return asset_read_error(error),
     };
 
     let disposition_kind = if query.download.as_deref() == Some("1") {
@@ -372,7 +384,7 @@ pub(crate) async fn delete_asset(
         Ok(s) => &s.store,
         Err(r) => return *r,
     };
-    match store.delete_asset(&asset_id) {
+    match run_blocking_io(|| store.delete_asset(&asset_id)) {
         Ok(true) => Json(SuccessResponse::new("已删除")).into_response(),
         Ok(false) => error_response(StatusCode::NOT_FOUND, "图片不存在"),
         Err(e) => map_store_err(e),
@@ -386,13 +398,6 @@ mod tests {
     use std::time::Duration;
 
     use parking_lot::RwLock;
-    use tokio::sync::Mutex;
-
-    static ENV_TEST_LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
-
-    fn env_test_lock() -> &'static Mutex<()> {
-        ENV_TEST_LOCK.get_or_init(|| Mutex::new(()))
-    }
 
     use crate::admin::AdminService;
     use crate::kiro::token_manager::MultiTokenManager;
@@ -458,14 +463,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn queue_full_is_not_a_password_lock() {
+        let response = map_service_err(StudioServiceError::QueueFull("队列已满"));
+        assert_eq!(response.status(), 429);
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(data["error"]["type"], "image_queue_full");
+    }
+
+    #[test]
+    fn missing_asset_and_unreadable_asset_are_distinct() {
+        use std::io::ErrorKind;
+        assert_eq!(asset_read_error(ErrorKind::NotFound.into()).status(), 404);
+        assert_eq!(
+            asset_read_error(ErrorKind::PermissionDenied.into()).status(),
+            500
+        );
+    }
+
+    fn run_in_child(name: &str) -> bool {
+        const MARKER: &str = "IMAGE_STUDIO_GATE_TEST_CHILD";
+        if std::env::var(MARKER).as_deref() == Ok(name) {
+            return false;
+        }
+        let test = format!("image_studio::handler::tests::{name}");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &test, "--test-threads=1"])
+            .env(MARKER, name)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        true
+    }
+
+    #[tokio::test]
     async fn direct_handler_calls_cover_crud_and_errors() {
+        if run_in_child("direct_handler_calls_cover_crud_and_errors") {
+            return;
+        }
         let tmp = std::env::temp_dir().join(format!("studio-handler-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&tmp).unwrap();
         let (state, studio) = make_state("test-pw", &tmp);
 
-        // 保存进程全局开关原值，测试后恢复（异步互斥锁保护跨 await 区段）
-        let _lock = env_test_lock().lock().await;
-        let orig_codex = crate::codex::enabled();
         crate::codex::set_enabled(true);
 
         // 模板 CRUD
@@ -573,20 +619,19 @@ mod tests {
         let res = delete_template(State(state.clone()), Path(tid)).await;
         assert_eq!(res.status(), StatusCode::OK);
 
-        crate::codex::set_enabled(orig_codex);
-        drop(_lock);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[tokio::test]
     async fn http_router_enforces_auth_body_limit_and_gate_priority() {
+        if run_in_child("http_router_enforces_auth_body_limit_and_gate_priority") {
+            return;
+        }
         let tmp = std::env::temp_dir().join(format!("studio-http-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&tmp).unwrap();
         let (mut state, _) = make_state("test-pw", &tmp);
         state = state.with_config_path(tmp.join("config.json"));
 
-        let _lock = env_test_lock().lock().await;
-        let orig_codex = crate::codex::enabled();
         crate::codex::set_enabled(false);
 
         let app = axum::Router::new().nest("/api/admin", crate::admin::create_admin_router(state));
@@ -646,7 +691,6 @@ mod tests {
             r.text().await.unwrap_or_default()
         );
 
-        crate::codex::set_enabled(orig_codex);
         server_handle.abort();
         let _ = std::fs::remove_dir_all(&tmp);
     }

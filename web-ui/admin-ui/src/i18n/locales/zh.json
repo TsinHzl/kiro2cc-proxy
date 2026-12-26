@@ -1731,6 +1731,9 @@
       "autoSwitchedEdit": "已自动切换至图生图",
       "refOverflow": "参考图最多 {{max}} 张，超出部分已忽略",
       "imageReadFailed": "图片读取失败",
+      "imageTooLarge": "单张参考图不能超过 20 MiB，请压缩后重试。",
+      "requestTooLarge": "编码后的请求超过 48 MiB，请减少参考图或压缩图片。",
+      "styleTooLong": "自定义风格词不能超过 2000 个字符。",
       "nonImageSkipped": "已忽略非图片文件"
     },
     "canvas": {
@@ -1808,7 +1811,7 @@
       "importing": "正在导入…",
       "importOne": "存入我的模板",
       "imported": "已导入精选模板",
-      "importAllDone": "精选模板导入完成（成功 {{count}} 套）",
+      "importAllDone": "精选模板导入完成：成功 {{count}} 套，失败 {{failed}} 套。",
       "starterTag": "精选示例",
       "apply": "开始创作",
       "favorite": "收藏",

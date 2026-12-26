@@ -177,80 +177,68 @@ export async function copyImageToClipboard(blob: Blob): Promise<'ok' | 'unsuppor
 // ===== 图片 Blob URL 共享缓存（引用计数 + 空闲 LRU 上限，避免同图重复拉取与泄漏） =====
 
 interface BlobCacheEntry {
-  url: string
-  refs: number
+  url?: string
+  promise: Promise<string>
+  holders: Set<string>
   lastUsed: number
   size: number
-  /** 总解码字节近似记账：限制空闲缓存最多驻留 96MB 像素字节等效，兼顾条数上限 */
 }
 
 const MAX_CACHED_URLS = 24
+const MAX_IDLE_BYTES = 96 * 1024 * 1024
 const blobUrlCache = new Map<string, BlobCacheEntry>()
-const inflightBlobFetches = new Map<string, Promise<string>>()
-const activeUrlsByToken = new Map<string, string>()
+const activeUrlsByToken = new Map<string, BlobCacheEntry>()
 
 function evictIdleBlobUrls(): void {
-  if (blobUrlCache.size <= MAX_CACHED_URLS) return
   const idle = [...blobUrlCache.entries()]
-    .filter(([, v]) => v.refs === 0)
+    .filter(([, v]) => v.holders.size === 0 && v.url)
     .sort((a, b) => a[1].lastUsed - b[1].lastUsed)
+  let bytes = idle.reduce((sum, [, entry]) => sum + entry.size, 0)
   for (const [key, entry] of idle) {
-    if (blobUrlCache.size <= MAX_CACHED_URLS) break
-    URL.revokeObjectURL(entry.url)
+    if (blobUrlCache.size <= MAX_CACHED_URLS && bytes <= MAX_IDLE_BYTES) break
+    if (entry.url) URL.revokeObjectURL(entry.url)
+    bytes -= entry.size
     blobUrlCache.delete(key)
   }
 }
 
-/** 获取共享 objectURL，返回的 token 用于 `releaseAssetObjectUrl(token)` 释放引用（重复 acquire 同一 token 先释放旧引用）。 */
+/** 请求开始即登记持有者。同一个 token 重复获取同图只持有一次。 */
 export function acquireAssetObjectUrl(assetId: string, token: string): Promise<string> {
-  const prevAssetId = activeUrlsByToken.get(token)
-  if (prevAssetId && prevAssetId !== assetId) {
-    releaseAssetObjectUrl(token)
-  }
-  activeUrlsByToken.set(token, assetId)
-
-  const hit = blobUrlCache.get(assetId)
-  if (hit) {
-    hit.refs += 1
-    hit.lastUsed = Date.now()
-    return Promise.resolve(hit.url)
-  }
-
-  let promise = inflightBlobFetches.get(assetId)
-  if (!promise) {
-    promise = fetchAssetBlob(assetId)
-      .then((blob) => {
+  const previous = activeUrlsByToken.get(token)
+  if (previous && previous === blobUrlCache.get(assetId)) return previous.promise
+  if (previous) releaseAssetObjectUrl(token)
+  let entry = blobUrlCache.get(assetId)
+  if (!entry) {
+    const pending: BlobCacheEntry = {
+      holders: new Set(),
+      lastUsed: Date.now(),
+      size: 0,
+      promise: fetchAssetBlob(assetId).then((blob) => {
         const url = URL.createObjectURL(blob)
-        blobUrlCache.set(assetId, { url, refs: 0, lastUsed: Date.now(), size: blob.size })
+        pending.url = url
+        pending.size = blob.size
+        evictIdleBlobUrls()
         return url
-      })
-      .finally(() => {
-        inflightBlobFetches.delete(assetId)
-      })
-    inflightBlobFetches.set(assetId, promise)
-  }
-
-  return promise.then((url) => {
-    // 请求完成前已被释放或切换到其它图的 token 不再计入引用
-    if (activeUrlsByToken.get(token) !== assetId) return url
-    const entry = blobUrlCache.get(assetId)
-    if (entry) {
-      entry.refs += 1
-      entry.lastUsed = Date.now()
+      }).catch((error) => {
+        blobUrlCache.delete(assetId)
+        for (const holder of pending.holders) activeUrlsByToken.delete(holder)
+        throw error
+      }),
     }
-    evictIdleBlobUrls()
-    return url
-  })
+    blobUrlCache.set(assetId, pending)
+    entry = pending
+  }
+  entry.holders.add(token)
+  entry.lastUsed = Date.now()
+  activeUrlsByToken.set(token, entry)
+  return entry.promise
 }
 
 export function releaseAssetObjectUrl(token: string): void {
-  const assetId = activeUrlsByToken.get(token)
-  if (!assetId) return
+  const entry = activeUrlsByToken.get(token)
+  if (!entry) return
   activeUrlsByToken.delete(token)
-  const entry = blobUrlCache.get(assetId)
-  if (entry) {
-    entry.refs = Math.max(0, entry.refs - 1)
-    entry.lastUsed = Date.now()
-  }
+  entry.holders.delete(token)
+  entry.lastUsed = Date.now()
   evictIdleBlobUrls()
 }

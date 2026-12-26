@@ -25,7 +25,7 @@ import { ImageLightbox } from '@/components/playground/image-lightbox'
 import type { ImageAsset, ImageJob, ImageJobStatus } from '@/types/image-studio'
 import { formatBytes, formatDuration } from './image-studio-models'
 import { IMAGE_STYLE_PRESETS } from './image-studio-models'
-import { INSPIRATION_STARTER_IDS } from './image-studio-templates'
+import { INSPIRATION_STARTER_IDS, inspirationStyleId } from './image-studio-templates'
 import { useAssetImageUrl, useAssetImageUrls } from './asset-image'
 
 const CANVAS_CHECKERBOARD_CLASS = [
@@ -69,7 +69,8 @@ export function StudioCanvas({
 }: StudioCanvasProps) {
   const { t } = useTranslation()
   const [activeAssetIdx, setActiveAssetIdx] = useState(0)
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
+  const [lightboxId, setLightboxId] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
   const [elapsedSec, setElapsedSec] = useState(0)
   const [copiedPromptFlash, setCopiedPromptFlash] = useState(false)
 
@@ -81,6 +82,7 @@ export function StudioCanvas({
 
   useEffect(() => {
     setActiveAssetIdx(0)
+    setLightboxId(null)
   }, [jobId])
 
   useEffect(() => {
@@ -101,13 +103,12 @@ export function StudioCanvas({
 
   const activeAsset = assets[activeAssetIdx] ?? null
   const hasResult = Boolean(activeAsset && !isBusy)
-  const urls = useAssetImageUrls(hasResult ? stableAssetIds : [])
-  const singleActive = useAssetImageUrl(!hasResult && activeAsset ? activeAsset.id : undefined)
-  const activeSrc = urls[activeAssetIdx] ?? singleActive.url ?? null
-
-  const lightboxImages = urls
-    .map((src, i) => (src ? { src, alt: assets[i]?.revisedPrompt || currentJob?.prompt || `image-${i + 1}` } : null))
-    .filter((x): x is { src: string; alt: string } => x !== null)
+  const urls = useAssetImageUrls(hasResult ? stableAssetIds : [], retry)
+  const activeSrc = urls[activeAssetIdx]
+  const lightboxImages = urls.flatMap((src, i) => src
+    ? [{ id: assets[i].id, src, alt: assets[i].revisedPrompt || currentJob?.prompt || `image-${i + 1}` }]
+    : [])
+  const lightboxIndex = lightboxImages.findIndex(image => image.id === lightboxId)
 
   const requestedAspect = (() => {
     const s = currentJob?.params.size
@@ -148,7 +149,8 @@ export function StudioCanvas({
           <div className="flex max-w-lg flex-col items-center text-center">
             <div className="mb-5 flex items-end justify-center gap-3">
               {INSPIRATION_STARTER_IDS.map((sid, idx) => {
-                const preset = IMAGE_STYLE_PRESETS.find((p) => p.id === sid)
+                const styleId = inspirationStyleId(sid)
+                const preset = IMAGE_STYLE_PRESETS.find((p) => p.id === styleId)
                 return (
                   <button
                     key={sid}
@@ -248,10 +250,17 @@ export function StudioCanvas({
                 <img
                   src={activeSrc}
                   alt={currentJob.prompt}
-                  onClick={() => setLightboxIndex(activeAssetIdx)}
+                  onClick={() => setLightboxId(activeAsset.id)}
                   style={{ maxHeight: 'min(52vh, 560px)', maxWidth: '100%' }}
                   className="cursor-zoom-in rounded-[4px] object-contain shadow-panel"
                 />
+              ) : activeSrc === null ? (
+                <div className="flex items-center gap-2 rounded-lg bg-surface p-4 text-ink">
+                  {t('imageGen.canvas.imageLoadError')}
+                  <Button variant="outline" size="sm" onClick={() => setRetry(n => n + 1)}>
+                    {t('common.retry')}
+                  </Button>
+                </div>
               ) : (
                 <div className="flex items-center gap-2 rounded-[10px] bg-surface px-6 py-10 text-[12px] text-ink-2 shadow-panel">
                   <RefreshCw className="size-4 animate-spin" aria-hidden="true" />
@@ -281,7 +290,7 @@ export function StudioCanvas({
 
             {/* 悬浮 dock 工具栏 */}
             <div className="absolute bottom-0 left-1/2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-[12px] bg-glass-pop px-2 py-1.5 shadow-pop backdrop-blur">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setLightboxIndex(activeAssetIdx)}>
+              <Button type="button" variant="ghost" size="sm" disabled={!activeSrc} onClick={() => setLightboxId(activeAsset.id)}>
                 <Expand className="size-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">{t('imageGen.canvas.zoomPreview')}</span>
               </Button>
@@ -407,9 +416,9 @@ export function StudioCanvas({
 
       <ImageLightbox
         images={lightboxImages}
-        index={lightboxIndex !== null && lightboxIndex < lightboxImages.length ? lightboxIndex : null}
-        onIndexChange={(i) => setLightboxIndex(i)}
-        onClose={() => setLightboxIndex(null)}
+        index={lightboxIndex >= 0 ? lightboxIndex : null}
+        onIndexChange={(i) => setLightboxId(lightboxImages[i]?.id ?? null)}
+        onClose={() => setLightboxId(null)}
       />
     </Card>
   )

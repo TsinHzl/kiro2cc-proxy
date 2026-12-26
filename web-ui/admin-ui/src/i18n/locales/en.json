@@ -1733,6 +1733,9 @@
       "autoSwitchedEdit": "Switched to image-to-image automatically",
       "refOverflow": "Up to {{max}} reference images; extra images ignored",
       "imageReadFailed": "Failed to read image",
+      "imageTooLarge": "Each reference image must be 20 MiB or smaller. Compress the image and try again.",
+      "requestTooLarge": "The encoded request exceeds 48 MiB. Remove or compress reference images.",
+      "styleTooLong": "Custom style text cannot exceed 2,000 characters.",
       "nonImageSkipped": "Non-image files were skipped"
     },
     "canvas": {
@@ -1810,7 +1813,7 @@
       "importing": "Importing…",
       "importOne": "Save to my templates",
       "imported": "Preset template imported",
-      "importAllDone": "Preset import finished ({{count}} imported)",
+      "importAllDone": "Preset import finished: {{count}} imported, {{failed}} failed.",
       "starterTag": "Featured",
       "apply": "Start creating",
       "favorite": "Favorite",

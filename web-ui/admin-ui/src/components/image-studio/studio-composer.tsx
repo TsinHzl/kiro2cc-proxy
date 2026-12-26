@@ -36,6 +36,8 @@ import {
   IMAGE_BASE_MODELS,
   IMAGE_SIZE_TIERS,
   IMAGE_STYLE_PRESETS,
+  MAX_REF_BYTES,
+  MAX_REF_IMAGES,
   type AspectRatioId,
   type BackgroundMode,
   type ImageSizeTier,
@@ -47,10 +49,9 @@ import {
   sizeForAspect,
   splitImageModel,
 } from './image-studio-models'
-import { INSPIRATION_STARTER_IDS } from './image-studio-templates'
+import { INSPIRATION_STARTER_IDS, inspirationStyleId } from './image-studio-templates'
 import { QuickTemplatePicker } from './save-template-dialog'
 
-const MAX_REF_IMAGES = 10
 const PROMPT_LIMIT = 8000
 
 const PRESET_ICONS: Record<string, LucideIcon> = {
@@ -95,16 +96,19 @@ async function fileToSupportedDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => {
-      const canvas = document.createElement('canvas')
-      canvas.width = img.naturalWidth || 1
-      canvas.height = img.naturalHeight || 1
-      const ctx = canvas.getContext('2d')
-      if (!ctx) {
-        reject(new Error('canvas unavailable'))
-        return
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = img.naturalWidth || 1
+        canvas.height = img.naturalHeight || 1
+        const ctx = canvas.getContext('2d')
+        if (!ctx) throw new Error('canvas unavailable')
+        ctx.drawImage(img, 0, 0)
+        const url = canvas.toDataURL('image/png')
+        if (url === 'data:,') throw new Error('encode failed')
+        resolve(url)
+      } catch (error) {
+        reject(error)
       }
-      ctx.drawImage(img, 0, 0)
-      resolve(canvas.toDataURL('image/png'))
     }
     img.onerror = () => reject(new Error('decode failed'))
     img.src = rawUrl
@@ -118,6 +122,7 @@ export function dataUrlsToPromptStripped(p: string): string {
 interface StudioComposerProps {
   draft: ComposerDraft
   onChange: (patch: Partial<ComposerDraft>) => void
+  onAddReferences: (images: string[]) => boolean
   templates: PromptTemplate[]
   selectedTemplateId: number | null
   onSelectTemplate: (tpl: PromptTemplate) => void
@@ -131,6 +136,7 @@ interface StudioComposerProps {
 export function StudioComposer({
   draft,
   onChange,
+  onAddReferences,
   templates,
   selectedTemplateId,
   onSelectTemplate,
@@ -164,26 +170,25 @@ export function StudioComposer({
       if (files.length > 0) toast.warning(t('imageGen.composer.nonImageSkipped'))
       return
     }
-    const tooLarge = images.some((f) => f.size > 20 * 1024 * 1024)
-    if (tooLarge) toast.warning(t('imageGen.composer.imageReadFailed'))
-    const candidates = images.filter((f) => f.size <= 20 * 1024 * 1024)
+    const candidates = images.filter((f) => f.size <= MAX_REF_BYTES)
+    if (candidates.length !== images.length) toast.warning(t('imageGen.composer.imageTooLarge'))
+    const room = MAX_REF_IMAGES - draft.inputImages.length
+    if (candidates.length > room) {
+      toast.warning(t('imageGen.composer.refOverflow', { max: MAX_REF_IMAGES }))
+    }
     const added: string[] = []
-    for (const f of candidates) {
+    for (const f of candidates.slice(0, room)) {
       try {
-        added.push(await fileToSupportedDataUrl(f))
+        const url = await fileToSupportedDataUrl(f)
+        const end = url.endsWith('==') ? 2 : url.endsWith('=') ? 1 : 0
+        const bytes = (url.length - url.indexOf(',') - 1) / 4 * 3 - end
+        if (bytes > MAX_REF_BYTES) toast.warning(t('imageGen.composer.imageTooLarge'))
+        else added.push(url)
       } catch {
         toast.error(t('imageGen.composer.imageReadFailed'))
       }
     }
-    if (added.length === 0) return
-    const merged = [...draft.inputImages, ...added]
-    if (merged.length > MAX_REF_IMAGES) {
-      toast.warning(t('imageGen.composer.refOverflow', { max: MAX_REF_IMAGES }))
-    }
-    onChange({
-      mode: 'edit',
-      inputImages: merged.slice(0, MAX_REF_IMAGES),
-    })
+    if (!added.length || !onAddReferences(added)) return
     if (draft.mode !== 'edit') toast.success(t('imageGen.composer.autoSwitchedEdit'))
   }
 
@@ -212,7 +217,8 @@ export function StudioComposer({
   const applyInspiration = () => {
     const id = INSPIRATION_STARTER_IDS[inspirationIndexRef.current % INSPIRATION_STARTER_IDS.length]
     inspirationIndexRef.current += 1
-    const style = IMAGE_STYLE_PRESETS.find((s) => s.id === id)
+    const styleId = inspirationStyleId(id)
+    const style = IMAGE_STYLE_PRESETS.find((s) => s.id === styleId)
     const promptText = String(t(`imageGen.starters.${id}.prompt`))
     onChange({ prompt: promptText, style: style?.value ?? '' })
     onClearTemplate()
@@ -621,8 +627,9 @@ export function StudioComposer({
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-[11.5px] text-ink-2">{t('imageGen.composer.customStyleLabel')}</label>
+                <label htmlFor="studio-custom-style" className="mb-1 block text-[11.5px] text-ink-2">{t('imageGen.composer.customStyleLabel')}</label>
                 <input
+                  id="studio-custom-style"
                   value={draft.style}
                   onChange={(e) => onChange({ style: e.target.value })}
                   placeholder={t('imageGen.composer.customStylePlaceholder')}

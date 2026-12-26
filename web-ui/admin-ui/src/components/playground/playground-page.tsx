@@ -111,6 +111,7 @@ export function PlaygroundPage() {
   const activeKey = keyOptions.find((k) =>
     k.usable && (config.keyId === null || k.id === config.keyId)
   ) ?? null
+  const needsReselection = activeKey === null && keyOptions.some(k => k.usable)
   const {
     models: modelItems,
     isPending: modelsLoading,
@@ -381,7 +382,7 @@ export function PlaygroundPage() {
               key={viewKey}
               messages={messages}
               isGenerating={isGenerating}
-              hasKey={activeKey !== null}
+              emptyHint={activeKey ? t('playground.emptyHint') : t(needsReselection ? 'playground.reselectKey' : 'playground.noKeyHint')}
               onRegenerate={handleRegenerate}
             />
           )}
@@ -400,6 +401,7 @@ export function PlaygroundPage() {
             <Composer
               keys={keyOptions}
               keyId={activeKey?.id ?? null}
+              needsReselection={needsReselection}
               models={modelItems}
               modelsLoading={modelsLoading}
               model={model}

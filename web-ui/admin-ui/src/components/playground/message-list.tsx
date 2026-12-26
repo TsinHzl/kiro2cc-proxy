@@ -441,7 +441,7 @@ const MessageItem = memo(function MessageItem({
   )
 })
 
-function EmptyState({ hasKey }: { hasKey: boolean }) {
+function EmptyState({ hint }: { hint: string }) {
   const { t } = useTranslation()
   return (
     <div className="relative flex h-full min-h-[240px] flex-col items-center justify-center px-4 text-center">
@@ -455,7 +455,7 @@ function EmptyState({ hasKey }: { hasKey: boolean }) {
       </div>
       <h2 className="relative text-[22px] font-semibold tracking-[-.025em] text-ink">{t('playground.emptyTitle')}</h2>
       <p className="relative mt-2 max-w-md text-[13px] leading-6 text-ink-2">
-        {hasKey ? t('playground.emptyHint') : t('playground.noKeyHint')}
+        {hint}
       </p>
     </div>
   )
@@ -464,11 +464,11 @@ function EmptyState({ hasKey }: { hasKey: boolean }) {
 interface MessageListProps {
   messages: ChatMessage[]
   isGenerating: boolean
-  hasKey: boolean
+  emptyHint: string
   onRegenerate: () => void
 }
 
-export function MessageList({ messages, isGenerating, hasKey, onRegenerate }: MessageListProps) {
+export function MessageList({ messages, isGenerating, emptyHint, onRegenerate }: MessageListProps) {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -532,7 +532,7 @@ export function MessageList({ messages, isGenerating, hasKey, onRegenerate }: Me
       <div ref={containerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto h-full w-full px-4 py-4 md:w-[95%] md:px-0">
           {messages.length === 0 ? (
-            <EmptyState hasKey={hasKey} />
+            <EmptyState hint={emptyHint} />
           ) : (
             pageMessages.map((m) => (
               <MessageItem

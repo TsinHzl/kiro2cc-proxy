@@ -81,18 +81,18 @@ export function DailyStatsPage({
   const [refreshing, setRefreshing] = useState(false)
 
   const isFixedRange = range === '7' || range === '30'
-  const todayCst = cstDateString(0)
+  const now = Date.now()
+  const todayCst = cstDateString(0, now)
   // 7/30 tab 的明细区间：最近 N 天 CST 闭区间（含今天），与自定义区间选最近 N 天同口径
   const fixedRangeObj = isFixedRange
-    ? { from: cstDateString(RANGE_DAYS[range] - 1), to: todayCst }
+    ? { from: cstDateString(RANGE_DAYS[range] - 1, now), to: todayCst }
     : null
-  // 单日 tab（今日 / 昨日）的 CST 日期偏移：今日=0，昨日=1
-  const singleDayOffset = range === 'yesterday' ? 1 : 0
+  const singleDayCst = range === 'yesterday' ? cstDateString(1, now) : todayCst
   // 当前展示的明细区间（今日 / 昨日 / 最近 N 天 / 已应用的自定义区间）：CSV 导出、按钮文案与自定义弹窗回填共用
   const displayRange: CustomRange =
     range === 'custom' && customRange
       ? customRange
-      : (fixedRangeObj ?? { from: cstDateString(singleDayOffset), to: cstDateString(singleDayOffset) })
+      : (fixedRangeObj ?? { from: singleDayCst, to: singleDayCst })
   const { data: usageModels, isError: modelsError } =
     useUsageModels(displayRange.from, displayRange.to, filter)
   const accountOptions = useAccountFilterOptions()
@@ -230,7 +230,7 @@ export function DailyStatsPage({
           filter={filter}
           accountFilter={accountFilter}
           modelFilter={modelFilter}
-          daysAgo={singleDayOffset}
+          dateCst={displayRange.from}
         />
       ) : range === 'custom' && customRange ? (
         <CustomRangeRecordsView
@@ -260,7 +260,7 @@ export function DailyStatsPage({
           filter={filter}
           accountFilter={accountFilter}
           modelFilter={modelFilter}
-          daysAgo={0}
+          dateCst={displayRange.from}
         />
       )}
 
@@ -295,16 +295,13 @@ const TODAY_PAGE_SIZE = 100
 /**
  * 「今日」/「昨日」tab：单日（CST）请求明细记录表。
  *
- * - daysAgo=0 取当天，daysAgo=1 取昨天；日期由 cstDateString 按 UTC+8 口径每次渲染重算
- *   不 memo，跨 CST 午夜随 60s 轮询重渲染自动滚动到新日期
- * - 服务端分页下指标卡为「当页」口径（与 DailyDetailPage 同惯例）
+ * - 复用父组件的北京时间日期，确保明细、指标与导出区间一致。
  * - 与 DailyDetailPage 的差异：无独立 PageHead/面包屑（tab 内嵌在本页），
  *   复用其明细表体 UsageLogTable
  */
-function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilter, modelFilter, daysAgo }: DailyTotalsProps & { daysAgo: number }) {
+function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilter, modelFilter, dateCst }: DailyTotalsProps & { dateCst: string }) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
-  const dateCst = cstDateString(daysAgo)
   const { data: recordsData, isLoading, isError } = useDailyUsageRecords(
     dateCst,
     page,

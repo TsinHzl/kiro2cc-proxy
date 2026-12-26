@@ -15,6 +15,7 @@ mod post_messages;
 mod post_messages_cc;
 mod stream;
 
+pub(crate) use error::parse_messages_request;
 pub use helpers::count_tokens;
 pub(crate) use helpers::{
     extract_client_ip, extract_user_agent, is_suggestion_mode_json, suggestion_mode_response,

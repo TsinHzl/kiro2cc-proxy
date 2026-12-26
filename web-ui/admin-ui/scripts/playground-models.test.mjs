@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createServer } from 'vite'
 
 const source = readFileSync(new URL('../src/hooks/use-credentials.ts', import.meta.url), 'utf8')
 const { outputText } = ts.transpileModule(source, {
@@ -32,6 +36,34 @@ function query(key, state = {}) {
   new Function('require', 'exports', outputText)(id => dependencies[id], hooks)
   return { calls, models: hooks.usePlaygroundModels(key).models.map(m => m.id) }
 }
+
+test('已选 Key 失效提示重新选择，不自动改用其他 Key；首次进入仍选可用 Key', async (t) => {
+  const server = await createServer({
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  let keyId = 9
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => k === 'playground:v1:config' ? JSON.stringify({ keyId }) : null },
+  })
+  t.after(() => { delete globalThis.localStorage })
+  const { PlaygroundPage } = await server.ssrLoadModule('/src/components/playground/playground-page.tsx')
+  globalThis.window = { matchMedia: () => ({ matches: false }) }
+  t.after(() => { delete globalThis.window })
+  const client = new QueryClient()
+  client.setQueryData(['apiKeys'], [{ id: 2, enabled: true, name: '备用' }])
+  client.setQueryData(['credentials'], { credentials: [{ id: 1, disabled: false }] })
+  client.setQueryData(['credential-models', 1], { data: [{ id: 'test-model' }] })
+  const render = () => renderToStaticMarkup(h(QueryClientProvider, { client }, h(PlaygroundPage)))
+  const expired = render()
+  assert.ok(expired.includes('请重新选择 API Key'))
+  assert.ok(!expired.includes('请先在 API Keys 页面创建'))
+  assert.ok(!expired.includes('test-model'))
+  keyId = null
+  assert.ok(render().includes('test-model'))
+})
 
 test('仅绑定 Codex 时不查询同编号 Kiro，缓存按 Key 和账号绑定隔离', () => {
   const key = { id: 7, boundCodexIds: [2], boundCredentialIds: [] }

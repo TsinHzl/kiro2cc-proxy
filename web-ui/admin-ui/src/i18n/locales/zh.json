@@ -855,6 +855,7 @@
     "keyTitle": "使用的 API Key",
     "modelTitle": "模型",
     "noKey": "无可用 API Key",
+    "reselectKey": "请重新选择 API Key",
     "noKeyHint": "请先在 API Keys 页面创建并启用一个 Key，对话请求将以该 Key 发起并计入其用量。",
     "emptyTitle": "开始一场对话",
     "emptyHint": "选择模型与思考力度，在下方输入你的问题。",

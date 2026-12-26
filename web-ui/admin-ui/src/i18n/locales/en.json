@@ -855,6 +855,7 @@
     "keyTitle": "API key to use",
     "modelTitle": "Model",
     "noKey": "No API key available",
+    "reselectKey": "Select another API key",
     "noKeyHint": "Create and enable a key on the API Keys page first. Chat requests are sent with that key and count toward its usage.",
     "emptyTitle": "Start a conversation",
     "emptyHint": "Pick a model and thinking effort, then type your question below.",

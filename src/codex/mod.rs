@@ -45,10 +45,10 @@ pub(crate) fn route(
     protocol: ApiProtocol,
 ) -> Result<Option<Arc<CodexService>>, Box<Response>> {
     let reject = |status: StatusCode, message: &'static str| {
-        let kind = if status == StatusCode::SERVICE_UNAVAILABLE {
-            "overloaded_error"
-        } else {
-            "invalid_request_error"
+        let kind = match (protocol, status) {
+            (ApiProtocol::Anthropic, StatusCode::FORBIDDEN) => "permission_error",
+            (_, StatusCode::SERVICE_UNAVAILABLE) => "overloaded_error",
+            _ => "invalid_request_error",
         };
         Box::new(match protocol {
             ApiProtocol::Anthropic => {
@@ -62,7 +62,7 @@ pub(crate) fn route(
                     kind
                 },
                 message,
-                None,
+                (status == StatusCode::FORBIDDEN).then_some("permission_denied"),
             ),
         })
     };
@@ -70,15 +70,34 @@ pub(crate) fn route(
     struct ModelOnly {
         model: String,
     }
-    let model = serde_json::from_slice::<ModelOnly>(body)
-        .map_err(|_| {
-            reject(
+    let codex_key = identity.filter(|key| key.codex_only());
+    let model = match serde_json::from_slice::<ModelOnly>(body) {
+        Ok(parsed) => parsed.model,
+        Err(_) => {
+            // 只复用协议解析器的诊断，不允许解析失败的请求进入任一账号池。
+            if codex_key.is_none() {
+                match protocol {
+                    ApiProtocol::Anthropic => {
+                        if let Err(resp) = crate::anthropic::handlers::parse_messages_request(body)
+                        {
+                            return Err(Box::new(resp));
+                        }
+                    }
+                    ApiProtocol::OpenAi => {
+                        let json = crate::openai::parse_json_body(body)?;
+                        if json.get("model").and_then(|m| m.as_str()).is_none() {
+                            return Err(reject(StatusCode::BAD_REQUEST, "字段 'model' 缺失或为空"));
+                        }
+                    }
+                }
+            }
+            return Err(reject(
                 StatusCode::BAD_REQUEST,
                 "Expected a JSON request with a model",
-            )
-        })?
-        .model;
-    let Some(key) = identity.filter(|key| key.codex_only()) else {
+            ));
+        }
+    };
+    let Some(key) = codex_key else {
         if models::codex_exclusive(&model) {
             return Err(reject(
                 StatusCode::FORBIDDEN,

@@ -240,7 +240,7 @@ pub(crate) async fn post_responses(
 ///
 /// Err 变体装箱是为躲开 clippy 的 `result_large_err`：`Response` 体积远大于 `Value`，
 /// 直接塞进 `Result` 会让成功路径也背上错误变体的栈开销。
-fn parse_json_body(body: &Bytes) -> Result<Value, Box<Response>> {
+pub(crate) fn parse_json_body(body: &[u8]) -> Result<Value, Box<Response>> {
     serde_json::from_slice(body).map_err(|e| {
         Box::new(error::error_response(
             StatusCode::BAD_REQUEST,

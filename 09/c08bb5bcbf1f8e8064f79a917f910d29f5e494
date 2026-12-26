@@ -1,0 +1,96 @@
+web-ui/admin-ui/src/components/playground/playground-page.tsx
+  c5150849963c4a7e 17,89,94,98,111-113
+web-ui/admin-ui/src/components/api-keys/key-form-shared.tsx
+  c5150849963c4a7e 519,525
+web-ui/admin-ui/src/components/api-keys/edit-key-dialog.tsx
+  c5150849963c4a7e 165,167,445-457,468,474
+README.en.md
+  c5150849963c4a7e 714
+web-ui/admin-ui/src/i18n/locales/zh.json
+  c5150849963c4a7e 529,584,587-590,602,638,1088
+src/anthropic/handlers/post_messages.rs
+  c5150849963c4a7e 41-43,46-48
+  31447108940e1ff4 44-45
+web-ui/admin-ui/src/i18n/locales/en.json
+  c5150849963c4a7e 529,584,587-590,602,638,1090
+src/openai/handlers.rs
+  31447108940e1ff4 81-86,89-90,146-151,154-155
+  c5150849963c4a7e 87-88,91-93,152-153,156-158
+src/anthropic/handlers/post_messages_cc/mod.rs
+  c5150849963c4a7e 51-53,56-58
+  31447108940e1ff4 54-55
+web-ui/admin-ui/src/components/api-keys/create-key-dialog.tsx
+  c5150849963c4a7e 120,272,278
+web-ui/admin-ui/src/components/api-keys/codex-key-account-section.tsx
+  c5150849963c4a7e 2,6,23-24,32-39,41
+README.md
+  c5150849963c4a7e 748
+src/codex/account.rs
+  c5150849963c4a7e 272
+  31447108940e1ff4 273-276
+src/model/api_key.rs
+  c5150849963c4a7e 46-57,122,540,657-662,1073-1075,1085-1086,1092-1095,1100-1104
+  31447108940e1ff4 589-590,1076-1084,1087-1091,1096-1099
+src/codex/mod.rs
+  31447108940e1ff4 54-56,58-65,74-80,83-86,91-94,97-99,101-106,136-138
+  c5150849963c4a7e 5,25-28,40-53,57,66-68,71-73,81-82,87-90,96,100,107,123,133,135,139-143,145,147-160,162,164
+src/anthropic/handlers/tests/models.rs
+  31447108940e1ff4 164-166,169-171
+  c5150849963c4a7e 130,142,149-163,167-168
+web-ui/admin-ui/src/components/api-keys-panel.tsx
+  c5150849963c4a7e 602
+src/anthropic/middleware.rs
+  c5150849963c4a7e 41,90,212-214,218-223,342-345,355-359,362,376-379
+  31447108940e1ff4 215-217,346-354,360-361,363-375
+web-ui/admin-ui/scripts/playground-models.test.mjs
+  c5150849963c4a7e 48,51-52
+docs/使用指南.md
+  c5150849963c4a7e 248-249
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  c5150849963c4a7e 643-646,663,683-685
+src/codex/models.rs
+  c5150849963c4a7e 2,36-39,49-50
+  31447108940e1ff4 40-48
+src/codex/service.rs
+  c5150849963c4a7e 107-109
+src/model/config.rs
+  c5150849963c4a7e 238
+src/anthropic/handlers/models.rs
+  31447108940e1ff4 27,31-34,36-38
+  c5150849963c4a7e 4,16-20,22,28-30,35,39-44,749,754
+src/main.rs
+  31447108940e1ff4 286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "09c08bb5bcbf1f8e8064f79a917f910d29f5e494",
+  "prompts": {
+    "31447108940e1ff4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5ab8022c-c408-4709-bea6-842355ce5b28",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 137,
+      "total_deletions": 40,
+      "accepted_lines": 136,
+      "overriden_lines": 0
+    },
+    "c5150849963c4a7e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3357d01c-4ed1-48bb-a241-e94d1561e000",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 310,
+      "total_deletions": 103,
+      "accepted_lines": 273,
+      "overriden_lines": 0
+    }
+  }
+}

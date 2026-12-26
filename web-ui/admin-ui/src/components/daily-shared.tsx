@@ -37,7 +37,7 @@ import { formatCompactToken, formatTokenCount, localeTag } from '@/lib/locale'
 import type { DailySummary, UsageSource } from '@/types/api'
 
 /** 固定档区间天数（每日统计汇总页与使用日志页共用档位） */
-export const RANGE_DAYS: Record<'7' | '30', number> = { '7': 7, '30': 30 }
+export const RANGE_DAYS: Record<'7' | '14' | '30', number> = { '7': 7, '14': 14, '30': 30 }
 
 /** 已应用的自定义区间（CST 日历日，闭区间含两端） */
 export interface CustomRange {

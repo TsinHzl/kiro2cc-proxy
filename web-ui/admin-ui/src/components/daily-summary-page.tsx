@@ -22,7 +22,7 @@ import {
   weekdayLabel,
 } from '@/components/daily-shared'
 
-export type SummaryRangeKey = '7' | '30' | 'custom'
+export type SummaryRangeKey = '7' | '14' | '30' | 'custom'
 
 type UsageFilter = 'active' | 'all'
 
@@ -95,7 +95,7 @@ const COLUMN_WIDTHS: (number | undefined)[] = [130, 78, undefined, 120]
  * 「每日统计」独立汇总页（3.4.28 版每日统计页形态）：区间指标卡 + 折线图 +
  * 日期汇总表格（点击下钻日明细）。
  *
- * - 区间（7/30 + 自定义）由父级持有并经 props 传入（下钻日明细返回后保持），
+ * - 区间（7/14/30 + 自定义）由父级持有并经 props 传入（下钻日明细返回后保持），
  *   与使用日志页的 range 完全独立
  * - 数据仍来自 useDailyUsage（60s 轮询），buildWindow 零填充窗口口径不变；
  *   custom 态走 buildCustomWindow（绝对日期闭区间，不随午夜滚动）
@@ -156,7 +156,7 @@ export function DailySummaryPage({
   const from = rows.length > 0 ? rows[0].date : ''
   const to = rows.length > 0 ? rows[rows.length - 1].date : ''
   // 当前展示区间：custom 用已应用值，固定档用窗口实际起止日；按钮文案与弹窗回填共用
-  // （固定档下 rows 由 buildWindow 生成且长度恒为 RANGE_DAYS 的 7/30，from / to 必非空）
+  // （固定档下 rows 由 buildWindow 生成且长度恒为 RANGE_DAYS 的 7/14/30，from / to 必非空）
   const displayRange: CustomRange = isCustom && customRange ? customRange : { from, to }
 
   const q = query.trim()
@@ -213,6 +213,7 @@ export function DailySummaryPage({
               groupLabel={t('dailyStats.rangeGroupLabel')}
               options={[
                 { key: '7', label: t('dailyStats.rangeDaysShort', { days: 7 }) },
+                { key: '14', label: t('dailyStats.rangeDaysShort', { days: 14 }) },
                 { key: '30', label: t('dailyStats.rangeDaysShort', { days: 30 }) },
               ]}
             />

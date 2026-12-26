@@ -69,6 +69,30 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.17".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![Bilingual::new(
+                    "设置页支持自定义 Kiro 客户端输入和缓存 Token 上报比例（0.0001–10，默认 1），兼容原直通开关，保存后对新请求生效",
+                    "Set the input and cache token reporting scale for Kiro responses from 0.0001 to 10 (default 1). The legacy toggle is supported, and changes apply to new requests.",
+                )]),
+                improve_group(vec![Bilingual::new(
+                    "按 Kiro 公布的模型上下文窗口设置本地输入计量上限和空响应判断阈值，不裁剪请求内容",
+                    "Local input accounting and empty-response thresholds now follow Kiro's published model context windows without truncating requests.",
+                )]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复 Anthropic 和 OpenAI 接口误报 200K 输入上限的问题，OpenAI 接口在确认输入超限时返回 context_length_exceeded（#86）",
+                        "Fixed incorrect 200K input limits in Anthropic and OpenAI errors. OpenAI endpoints now report context_length_exceeded for confirmed input limit errors (#86).",
+                    ),
+                    Bilingual::new(
+                        "修复流式缓存读写量超过输入总量，以及缩放后 5m 和 1h 缓存写入分项与总量不一致的问题",
+                        "Fixed streaming cache reads and writes exceeding total input and ensured scaled 5m and 1h cache writes add up to the reported total.",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.16".to_string(),
             is_latest: false,
             groups: vec![

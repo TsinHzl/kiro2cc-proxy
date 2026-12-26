@@ -10,12 +10,13 @@ use crate::cache::PromptCacheUsage;
 use crate::kiro::model::events::Event;
 use crate::model::usage::{RequestGuard, UsageTracker};
 
-use super::calib::{cap_input_tokens, scale_for_client};
+use super::calib::cap_input_tokens;
 use super::state::{SseEvent, SseStateManager};
 use super::thinking::{
     find_real_thinking_end_tag, find_real_thinking_end_tag_at_buffer_end,
     find_real_thinking_start_tag, tag_buffer_boundary,
 };
+use crate::model::client_token_scale::ClientTokenScale;
 
 mod metrics;
 mod native;
@@ -25,6 +26,7 @@ mod tool_use;
 pub struct StreamContext {
     /// SSE 状态管理器
     pub state_manager: SseStateManager,
+    client_scale: ClientTokenScale,
     /// 请求的模型名称
     pub model: String,
     /// 消息 ID
@@ -127,14 +129,24 @@ pub struct StreamContext {
 }
 
 impl StreamContext {
-    /// 创建启用thinking的StreamContext
+    #[cfg(test)]
     pub fn new_with_thinking(
         model: impl Into<String>,
         input_tokens: i32,
         thinking_enabled: bool,
     ) -> Self {
+        Self::new_with_scale(model, input_tokens, thinking_enabled, ClientTokenScale::ONE)
+    }
+
+    pub(crate) fn new_with_scale(
+        model: impl Into<String>,
+        input_tokens: i32,
+        thinking_enabled: bool,
+        client_scale: ClientTokenScale,
+    ) -> Self {
         Self {
             state_manager: SseStateManager::new(),
+            client_scale,
             thinking_text: None,
             redactor: None,
             model: model.into(),
@@ -448,10 +460,10 @@ impl StreamContext {
                 "stop_reason": null,
                 "stop_sequence": null,
                 "usage": {
-                    "input_tokens": scale_for_client(non_cached, &self.model),
+                    "input_tokens": self.client_scale.apply(non_cached),
                     "output_tokens": 1,
-                    "cache_creation_input_tokens": scale_for_client(cache_creation, &self.model),
-                    "cache_read_input_tokens": scale_for_client(cache_read, &self.model)
+                    "cache_creation_input_tokens": self.client_scale.apply(cache_creation),
+                    "cache_read_input_tokens": self.client_scale.apply(cache_read)
                 }
             }
         })
@@ -1144,17 +1156,6 @@ impl StreamContext {
         let final_input_tokens =
             cap_input_tokens(raw_final_input_tokens, self.input_tokens, &self.model);
 
-        // 不再用本地估算 ≥ 1M 改写 stop_reason（Issue #59）：估算值有误差且已被 clamp 到 1M，
-        // 上游完整返回的响应不应被改写成"超窗"，否则 Claude Code 会把已完成的回复当成被截断而
-        // 反复续写 / 压缩。真正超窗时上游会拒绝请求（见 handlers/error.rs 的
-        // CONTENT_LENGTH_EXCEEDS_THRESHOLD 分支），Kiro contextUsage 100% 的上游信号仍保留。
-        if raw_final_input_tokens >= 1_000_000 {
-            tracing::warn!(
-                estimated = raw_final_input_tokens,
-                "本地估算 input_tokens 已达 1M，但上游正常完成，保持原 stop_reason"
-            );
-        }
-
         tracing::info!(
             "[input_tokens] 本地化: estimated={} final={}",
             self.input_tokens,
@@ -1300,7 +1301,7 @@ impl StreamContext {
             report_creation_5m,
             report_creation_1h,
             self.metering_usage,
-            &self.model,
+            self.client_scale,
         ));
 
         events

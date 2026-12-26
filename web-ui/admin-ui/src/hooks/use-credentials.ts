@@ -259,7 +259,7 @@ export function useSetRuntimeConfig() {
 
 // ============ API Key Hooks ============
 
-// 获取客户端 token 直通开关
+// 获取客户端 Token 上报比例
 export function useClientTokenPassthrough() {
   return useQuery({
     queryKey: ['clientTokenPassthrough'],
@@ -267,12 +267,13 @@ export function useClientTokenPassthrough() {
   })
 }
 
-// 设置客户端 token 直通开关
+// 设置客户端 Token 上报比例
 export function useSetClientTokenPassthrough() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: setClientTokenPassthrough,
-    onSuccess: () => {
+    onSuccess: (_, scale) => {
+      queryClient.setQueryData(['clientTokenPassthrough'], { scale })
       queryClient.invalidateQueries({ queryKey: ['clientTokenPassthrough'] })
     },
   })

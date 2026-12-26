@@ -332,6 +332,7 @@ pub(crate) async fn handle_non_stream_request(
 ) -> Response {
     // 总耗时起点：进入 handler 即计时（到 record 落库前，口径见 proposal）
     let request_started_at = std::time::Instant::now();
+    let scale = crate::model::client_token_scale::ClientTokenScale::current();
 
     // 结果守卫：非流式请求的 handler future 在客户端断开时会被直接丢弃，
     // 守卫在 Drop 中记为客户端取消；已知失败显式 fail，成功落库后 settle
@@ -711,14 +712,6 @@ pub(crate) async fn handle_non_stream_request(
     let final_input_tokens =
         super::super::stream::cap_input_tokens_pub(raw_final_input_tokens, input_tokens, model);
 
-    // 不再用本地估算 ≥ 1M 改写 stop_reason（Issue #59）：理由见流式路径同位置注释。
-    if raw_final_input_tokens >= 1_000_000 {
-        tracing::warn!(
-            estimated = raw_final_input_tokens,
-            "本地估算 input_tokens 已达 1M，但上游正常完成，保持原 stop_reason"
-        );
-    }
-
     tracing::info!(
         "[input_tokens] 本地化: estimated={} final={}",
         input_tokens,
@@ -850,13 +843,13 @@ pub(crate) async fn handle_non_stream_request(
         // tool_use.input（thinking 块的字段名是 "thinking"，不参与统计），
         // 因此 output_tokens 就是可见输出，直接上报真值，不再套 min(380) 上限。
         "usage": {
-            "input_tokens": super::super::stream::scale_for_client(report_input, model),
+            "input_tokens": scale.apply(report_input),
             "output_tokens": output_tokens,
-            "cache_creation_input_tokens": super::super::stream::scale_for_client(report_cache_creation, model),
-            "cache_read_input_tokens": super::super::stream::scale_for_client(report_cache_read, model),
+            "cache_creation_input_tokens": scale.apply(report_cache_creation),
+            "cache_read_input_tokens": scale.apply(report_cache_read),
             "cache_creation": {
-                "ephemeral_5m_input_tokens": super::super::stream::scale_for_client(report_creation_5m, model),
-                "ephemeral_1h_input_tokens": super::super::stream::scale_for_client(report_creation_1h, model)
+                "ephemeral_5m_input_tokens": scale.apply(report_creation_5m),
+                "ephemeral_1h_input_tokens": scale.apply(report_creation_1h)
             }
         }
     });

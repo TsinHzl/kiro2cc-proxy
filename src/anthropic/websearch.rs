@@ -289,7 +289,7 @@ fn generate_websearch_events(
                 "stop_sequence": null,
                 "usage": {
                     // 客户端展示缩放（与 /v1/messages 主路径一致）
-                    "input_tokens": crate::anthropic::stream::scale_for_client(input_tokens, model),
+                    "input_tokens": input_tokens,
                     "output_tokens": 0,
                     "cache_creation_input_tokens": 0,
                     "cache_read_input_tokens": 0
@@ -463,6 +463,7 @@ pub async fn handle_websearch_request(
     input_tokens: i32,
     bound_ids: &[u64],
 ) -> Response {
+    let scale = crate::model::client_token_scale::ClientTokenScale::current();
     // 1. 提取搜索查询
     let query = match extract_search_query(payload) {
         Some(q) => q,
@@ -494,8 +495,13 @@ pub async fn handle_websearch_request(
 
     // 4. 生成 SSE 响应
     let model = payload.model.clone();
-    let stream =
-        create_websearch_sse_stream(model, query, tool_use_id, search_results, input_tokens);
+    let stream = create_websearch_sse_stream(
+        model,
+        query,
+        tool_use_id,
+        search_results,
+        scale.apply(input_tokens),
+    );
 
     Response::builder()
         .status(StatusCode::OK)

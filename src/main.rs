@@ -120,8 +120,8 @@ async fn main() {
         }
     }
 
-    // 客户端 token 直通开关（true 时 usage 字段 1:1 上报，见 Issue #44）
-    anthropic::set_client_token_passthrough(config.client_token_passthrough);
+    let client_scale = config.effective_client_token_scale();
+    client_scale.activate();
     anthropic::set_output_tokens_include_thinking(config.output_tokens_include_thinking);
     anthropic::set_models_official_aliases(config.models_official_aliases);
     anthropic::set_thinking_as_text(config.thinking_as_text);
@@ -167,11 +167,7 @@ async fn main() {
             "思考折叠已开启（thinkingCollapse=true）：思考结束后折叠为原生可折叠 thinking 块（cli 入口 Ctrl+O 展开；Claude Desktop 等入口由客户端自身控件展开）"
         );
     }
-    if config.client_token_passthrough {
-        tracing::info!(
-            "已启用客户端 token 直通（clientTokenPassthrough），usage 字段将 1:1 上报真实值"
-        );
-    }
+    tracing::info!(scale = f64::from(client_scale), "客户端 Token 上报比例");
     if config.debug_logs {
         tracing::info!(
             "DEBUG 日志已开启（debugLogs=true）：控制台、日志文件与 Admin 日志页将输出 DEBUG 级别事件"

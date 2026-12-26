@@ -13,13 +13,7 @@ mod thinking;
 mod thinking_text;
 
 pub use calib::cap_input_tokens_pub;
-pub(crate) use calib::scale_for_client;
-#[cfg(test)]
-pub(crate) use calib::scale_for_client_with;
-pub use calib::{
-    client_token_passthrough_enabled, output_tokens_include_thinking, set_client_token_passthrough,
-    set_output_tokens_include_thinking,
-};
+pub use calib::{output_tokens_include_thinking, set_output_tokens_include_thinking};
 pub use context::StreamContext;
 pub(crate) use credits_footer::strip_credits_footer;
 pub use credits_footer::{

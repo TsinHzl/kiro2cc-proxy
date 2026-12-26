@@ -702,7 +702,7 @@ Lower `priority` value = higher priority. Up to 3 retries per account, 9 per req
 | `loadBalancingMode` | No | `priority` | `priority` (by priority) or `balanced` (round-robin) |
 | `maxRpmPerCredential` | No | `0` | **Deprecated**: legacy global per-account RPM limit. On the first start after upgrading, a value greater than `0` is written once to every account that has no `maxRpm` yet, then removed from `config.json`. Set it per account in "Credentials → Edit account" instead |
 | `forwardSuggestionMode` | No | `false` | Suggestion Mode input-prediction switch. With the default `false`, the proxy intercepts Claude Code's automatic full-context prediction request after each turn and returns an empty response without Token usage. `true` forwards it upstream to show input suggestions, but each turn incurs one additional full-context billed request. Override with `FORWARD_SUGGESTION_MODE` |
-| `clientTokenPassthrough` | No | `true` | Client token passthrough: `true` (default) reports returned `usage` fields 1:1 with real values; `false` displays values scaled by `0.6657`. It supports third-party clients that calculate context usage from returned usage values. Note: with `true`, Claude Code's auto-compact triggers at about 164K real context (about 246K with `false`); set `false` to keep the legacy trigger timing. Override with `CLIENT_TOKEN_PASSTHROUGH` |
+| `clientTokenScale` | No | `1` | Scales input and cache tokens in Kiro responses, rounding each up. Range: 0.0001–10, up to four decimal places. Does not affect model windows, output or proxy billing. May affect client compaction and downstream billing. Startup precedence: `CLIENT_TOKEN_SCALE` > `CLIENT_TOKEN_PASSTHROUGH` > `clientTokenScale` > `clientTokenPassthrough` (legacy true/false map to 1/0.6657). |
 | `promptCacheAccounting` | No | `false` | Simulate prompt-cache accounting with Anthropic `cache_control` breakpoint rules. With `true`, `cache_read` / `cache_creation` (including the 5m/1h split) are derived from the request's breakpoints, the 20-block lookback window and TTLs, replacing the prefix estimate that counts everything before the last message as cache reads with zero writes. Requests without `cache_control` count as plain input (OpenAI-compatible endpoints use automatic prefix caching). The cache is isolated per API key (similar to Anthropic's workspace-level isolation) and keyed by the mapped Kiro model ID; the table is persisted to `prompt_cache.json` in the config directory and restored on restart. **This is a local simulation: it only brings the downstream billing split closer to Anthropic's accounting and does not reflect Kiro's actual cache hits or real cost (credits remain the source of truth).** Intended for downstream gateways that bill by usage. Override with `PROMPT_CACHE_ACCOUNTING` |
 | `promptCacheMinTokens` | No | `0` | Global override for the minimum cacheable prefix length (tokens). With `0` (default), Anthropic's per-model values apply: 512 for Opus 5.5 / Opus 5 / Sonnet 5.5 / Haiku 5.5 and similar, 2048 for Opus 4.7, 4096 for Opus 4.6 / Opus 4.5 / Haiku 4.5, and 1024 otherwise; a value `> 0` applies to all models. Override with `PROMPT_CACHE_MIN_TOKENS` |
 | `modelsOfficialAliases` | No | `false` | With `true`, `/v1/models` appends official hyphenated aliases after upstream dotted model IDs (e.g. `claude-opus-4.6` → `claude-opus-4-6`, plus dated IDs for the 4.5 generation), for downstream gateways that build model mappings from the list. Off by default to avoid duplicate entries in Claude Code's model picker. Override with `MODELS_OFFICIAL_ALIASES` |
@@ -731,7 +731,7 @@ Full example:
   "tlsBackend": "rustls",
   "loadBalancingMode": "priority",
   "forwardSuggestionMode": false,
-  "clientTokenPassthrough": true,
+  "clientTokenScale": 1,
   "thinkingAsText": true,
   "debugLogs": false
 }
@@ -744,7 +744,7 @@ After configuring `adminPsw`, the Admin settings page manages the following opti
 | Setting | `config.json` field | Behavior after saving |
 |---------|---------------------|-----------------------|
 | Suggestion Mode input suggestions | `forwardSuggestionMode` | Applies immediately |
-| Client token passthrough | `clientTokenPassthrough` | Applies immediately |
+| Client token reporting scale | `clientTokenScale` | Applies immediately to new requests |
 | Thinking-as-text display | `thinkingAsText` | Applies immediately to subsequent requests only |
 | Collapse thinking when done | `thinkingCollapse` | Applies immediately to subsequent requests only |
 | Session credits summary line | `showSessionCredits` | Applies immediately to subsequent requests only |

@@ -241,15 +241,15 @@ export async function setRuntimeConfig(payload: {
   return data
 }
 
-// 获取客户端 token 直通开关
-export async function getClientTokenPassthrough(): Promise<{ enabled: boolean }> {
-  const { data } = await api.get<{ enabled: boolean }>('/config/client-token-passthrough')
+// 沿用原管理接口地址。
+export async function getClientTokenPassthrough(): Promise<{ scale: number }> {
+  const { data } = await api.get<{ scale: number }>('/config/client-token-passthrough')
   return data
 }
 
-// 设置客户端 token 直通开关
-export async function setClientTokenPassthrough(enabled: boolean): Promise<{ success: boolean; message: string }> {
-  const { data } = await api.put<{ success: boolean; message: string }>('/config/client-token-passthrough', { enabled })
+// 设置客户端 Token 上报比例。
+export async function setClientTokenPassthrough(scale: number): Promise<{ success: boolean; message: string }> {
+  const { data } = await api.put<{ success: boolean; message: string }>('/config/client-token-passthrough', { scale })
   return data
 }
 

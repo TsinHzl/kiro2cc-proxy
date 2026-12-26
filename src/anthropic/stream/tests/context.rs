@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn test_empty_response_oversized_context_by_threshold() {
-        // contextUsage 本地化后所有模型按 1M 窗口，阈值 = 1M * 0.28 = 280_000
+        // 未知模型沿用 1M 兜底，阈值为 280_000。
         // 大输入(>=28万)的空响应 → 判定为上下文过大
         let big = StreamContext::new_with_thinking("test-model", 300_000, true);
         assert!(
@@ -143,14 +143,92 @@ mod tests {
     }
 
     #[test]
-    fn test_context_window_all_models_unified_to_1m() {
-        // contextUsage 本地化后所有模型统一返回 1M
-        assert_eq!(
-            context_window_for_model("claude-haiku-4-5-20251001"),
-            1_000_000
-        );
-        assert_eq!(context_window_for_model("unknown-model"), 1_000_000);
-        assert_eq!(context_window_for_model(""), 1_000_000);
+    fn context_windows_match_kiro_catalog() {
+        for (window, models) in [
+            (128_000, &["deepseek-3.2"][..]),
+            (
+                200_000,
+                &[
+                    "claude-opus-4.5",
+                    "claude-sonnet-4.5",
+                    "claude-sonnet-4",
+                    "claude-haiku-4.5",
+                    "minimax-m2.5",
+                    "minimax-m2.1",
+                    "glm-5",
+                ],
+            ),
+            (256_000, &["qwen3-coder-next"]),
+            (500_000, &["grok-4.7"]),
+            (
+                1_000_000,
+                &[
+                    "gpt-5.6-sol",
+                    "gpt-5.6-terra",
+                    "gpt-5.6-luna",
+                    "gpt-6-luna",
+                    "gpt-6.2-astra",
+                    "claude-fable-5.2",
+                    "claude-fable-5.1",
+                    "claude-opus-5.5",
+                    "claude-sonnet-5.6",
+                    "claude-sonnet-5.5",
+                    "claude-haiku-5.5",
+                    "claude-opus-5",
+                    "claude-opus-4.8",
+                    "claude-opus-4.7",
+                    "claude-opus-4.6",
+                    "claude-sonnet-5",
+                    "claude-sonnet-4.6",
+                    "amazon-ergo",
+                    "kimi-k3",
+                ],
+            ),
+        ] {
+            for model in models {
+                assert_eq!(context_window_for_model(model), window, "{model}");
+            }
+        }
+    }
+
+    #[test]
+    fn context_windows_use_routed_aliases_and_keep_fallback() {
+        for model in [
+            "claude-opus-4-5-20251101-thinking",
+            "claude-haiku-4-5-20251001",
+            "claude-sonnet-4-20250514",
+            "claude-sonnet-4.0",
+            "GLM-5-thinking",
+        ] {
+            assert_eq!(context_window_for_model(model), 200_000, "{model}");
+        }
+        for model in [
+            "auto",
+            "claude-opus-5.6",
+            "claude-fable-5",
+            "unknown-model",
+            "",
+        ] {
+            assert_eq!(context_window_for_model(model), 1_000_000, "{model}");
+        }
+    }
+
+    #[test]
+    fn model_windows_bound_usage_and_empty_response_thresholds() {
+        use crate::anthropic::stream::cap_input_tokens_pub;
+        for (model, window, threshold) in [
+            ("deepseek-3.2", 128_000, 35_840),
+            ("claude-sonnet-4-5", 200_000, 56_000),
+            ("qwen3-coder-next", 256_000, 71_680),
+            ("grok-4.7", 500_000, 140_000),
+            ("claude-opus-5.5", 1_000_000, 280_000),
+        ] {
+            assert_eq!(cap_input_tokens_pub(window + 1, 0, model), window);
+            let before = StreamContext::new_with_thinking(model, threshold - 1, false);
+            let at = StreamContext::new_with_thinking(model, threshold, false);
+            assert!(!before.empty_response_is_oversized_context(), "{model}");
+            assert!(at.empty_response_is_oversized_context(), "{model}");
+        }
     }
 
     #[test]
@@ -386,10 +464,7 @@ mod tests {
             let delta_read = delta_evt.data["usage"]["cache_read_input_tokens"]
                 .as_i64()
                 .unwrap() as i32;
-            assert_eq!(
-                delta_read,
-                crate::anthropic::stream::calib::scale_for_client(53_650, "claude-haiku-5-5")
-            );
+            assert_eq!(delta_read, 53_650);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -4,6 +4,7 @@
 pub mod api_key;
 pub mod arg;
 pub mod chat_session;
+pub mod client_token_scale;
 pub mod config;
 pub mod failure_log;
 pub mod geo;

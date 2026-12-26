@@ -74,9 +74,9 @@ function Section({ icon: Icon, title, children }: { icon: LucideIcon; title: str
 }
 
 /** 配置行：左列键名 + 说明，右列控件 */
-function Row({ label, desc, children, disabled }: { label: string; desc: string; children: ReactNode; disabled?: boolean }) {
+function Row({ label, desc, children, disabled, stackMobile }: { label: string; desc: string; children: ReactNode; disabled?: boolean; stackMobile?: boolean }) {
   return (
-    <div className={SET_ROW} aria-disabled={disabled || undefined}>
+    <div className={stackMobile ? `${SET_ROW} max-md:flex-col max-md:items-start` : SET_ROW} aria-disabled={disabled || undefined}>
       <div className={`min-w-0 ${disabled ? 'opacity-50' : ''}`}>
         <div className={SET_K}>{label}</div>
         <div className={SET_D}>{desc}</div>
@@ -196,6 +196,9 @@ export function SettingsPanel({
   const { mutate: setSuggestionMode, isPending: isSettingSuggestionMode } = useSetSuggestionMode()
   const { data: tokenPassthroughData, isError: tokenPassthroughError, isLoading: isLoadingTokenPassthrough } = useClientTokenPassthrough()
   const { mutate: setTokenPassthrough, isPending: isSettingTokenPassthrough } = useSetClientTokenPassthrough()
+  const [scaleDraft, setScaleDraft] = useState<string | null>(null)
+  const scale = Number(scaleDraft)
+  const validScale = /^\d+(\.\d{1,4})?$/.test(scaleDraft ?? '') && scale > 0 && scale <= 10
   const { data: thinkingAsTextData, isError: thinkingAsTextError, isLoading: isLoadingThinkingAsText } = useThinkingAsText()
   const { mutate: setThinkingAsText, isPending: isSettingThinkingAsText } = useSetThinkingAsText()
   const { data: thinkingCollapseData, isError: thinkingCollapseError, isLoading: isLoadingThinkingCollapse } = useThinkingCollapse()
@@ -413,18 +416,37 @@ export function SettingsPanel({
               }}
             />
           </Row>
-          <Row label={t('settings.clientTokenPassthrough')} desc={tokenPassthroughError ? t('common.loadFailed') : t('settings.clientTokenPassthroughDesc')}>
-            <Sw
-              label={t('settings.clientTokenPassthrough')}
-              on={!!tokenPassthroughData?.enabled}
-              disabled={tokenPassthroughError || isLoadingTokenPassthrough || isSettingTokenPassthrough}
-              onToggle={() =>
-                setTokenPassthrough(!tokenPassthroughData?.enabled, {
-                  onSuccess: (d) => toast.success(d.message),
-                  onError: (e) => toast.error(extractErrorMessage(e)),
-                })
-              }
-            />
+          <Row stackMobile label={t('settings.clientTokenScale')} desc={tokenPassthroughError ? t('common.loadFailed') : t('settings.clientTokenScaleDesc')}>
+            {scaleDraft === null ? (
+              <>
+                <div className={FIELD_S}>{isLoadingTokenPassthrough ? t('common.loading') : (tokenPassthroughData?.scale ?? '—')}</div>
+                <Button variant="ghost" size="sm" disabled={tokenPassthroughError || tokenPassthroughData?.scale == null}
+                  onClick={() => setScaleDraft(String(tokenPassthroughData?.scale))}>
+                  <Pencil />
+                  {t('common.edit')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Input autoFocus inputMode="decimal" className="w-[96px] tabular-nums"
+                  aria-label={t('settings.clientTokenScale')} aria-invalid={!validScale}
+                  value={scaleDraft} disabled={isSettingTokenPassthrough}
+                  onChange={(e) => setScaleDraft(e.target.value)} />
+                <Button size="sm" disabled={!validScale || isSettingTokenPassthrough}
+                  onClick={() => setTokenPassthrough(scale, {
+                    onSuccess: () => {
+                      setScaleDraft(null)
+                      toast.success(t('settings.clientTokenScaleSaved'))
+                    },
+                    onError: (e) => toast.error(extractErrorMessage(e)),
+                  })}>
+                  {t('common.save')}
+                </Button>
+                <Button variant="ghost" size="sm" disabled={isSettingTokenPassthrough} onClick={() => setScaleDraft(null)}>
+                  {t('common.cancel')}
+                </Button>
+              </>
+            )}
           </Row>
           <Row label={t('settings.thinkingAsText')} desc={thinkingAsTextError ? t('common.loadFailed') : t('settings.thinkingAsTextDesc')}>
             <Sw

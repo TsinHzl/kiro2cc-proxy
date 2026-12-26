@@ -38,7 +38,7 @@ const KIRO_GPT_PREFIXES: [&str; 3] = ["gpt-5.6-", "gpt-6.", "gpt-6-"];
 /// # 已知限制
 ///
 /// `gpt-5.6-luna` 上游恒返回 `thinking=0`，故 `reasoning.effort` 对其无实际效果；
-/// `gpt-5.6-*` 的真实上下文窗口尚未标定（`context_window_for_model` 对所有模型硬返回 1M）。
+/// Kiro 公布的 GPT-5.6 系列标称上下文为 1M，并非单次请求保证可用的输入量。
 pub(crate) fn map_model(client_model: &str) -> &str {
     match client_model {
         "gpt-5-codex" | "gpt-5.1-codex" => DEFAULT_GPT_MODEL,

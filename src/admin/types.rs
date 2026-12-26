@@ -625,20 +625,24 @@ pub struct SetSuggestionModeRequest {
     pub enabled: bool,
 }
 
-/// 客户端 token 直通开关查询响应
+/// 客户端 Token 上报比例；enabled 供旧版管理端读取。
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientTokenPassthroughResponse {
-    /// 是否直通真实 usage（true 1:1 上报，false 按 0.6657 展示缩放）
     pub enabled: bool,
+    pub scale: crate::model::client_token_scale::ClientTokenScale,
 }
 
-/// 设置客户端 token 直通开关请求
+/// 新旧写法二选一，拒绝冲突字段。
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetClientTokenPassthroughRequest {
-    /// 是否直通真实 usage（true 1:1 上报，false 按 0.6657 展示缩放）
-    pub enabled: bool,
+#[serde(untagged, deny_unknown_fields)]
+pub enum SetClientTokenPassthroughRequest {
+    Scale {
+        scale: crate::model::client_token_scale::ClientTokenScale,
+    },
+    Legacy {
+        enabled: bool,
+    },
 }
 
 /// 思考文本化开关查询响应

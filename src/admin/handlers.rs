@@ -22,6 +22,7 @@ use super::{
     },
 };
 use crate::kiro::provider::ProbeOutcome;
+use crate::model::client_token_scale::ClientTokenScale;
 
 /// GET /api/admin/credentials
 /// 获取所有账号状态
@@ -453,26 +454,33 @@ pub async fn set_suggestion_mode(
 }
 
 /// GET /api/admin/config/client-token-passthrough
-/// 获取客户端 token 直通开关
+/// 获取客户端 Token 上报比例。
 pub async fn get_client_token_passthrough() -> impl IntoResponse {
+    let scale = ClientTokenScale::current();
     Json(super::types::ClientTokenPassthroughResponse {
-        enabled: crate::anthropic::client_token_passthrough_enabled(),
+        enabled: scale == ClientTokenScale::ONE,
+        scale,
     })
 }
 
 /// PUT /api/admin/config/client-token-passthrough
-/// 设置客户端 token 直通开关（运行时热切换并持久化到 config.json）
+/// 持久化后对新请求生效。
 pub async fn set_client_token_passthrough(
     State(state): State<AdminState>,
     Json(payload): Json<super::types::SetClientTokenPassthroughRequest>,
 ) -> impl IntoResponse {
+    use super::types::SetClientTokenPassthroughRequest as Request;
+    let scale = match payload {
+        Request::Scale { scale } => scale,
+        Request::Legacy { enabled } => enabled.into(),
+    };
     // 持久化到 config.json（重启后保持；persist_lock 防止与其他 PUT 并发覆盖）。
     // 热更新在锁内执行，保证内存与磁盘写入顺序一致（见 set_suggestion_mode 注释）。
     let _guard = state.persist_lock.lock();
     if let Some(ref config_path) = state.config_path
-        && let Err(e) = persist_client_token_passthrough(config_path, payload.enabled)
+        && let Err(e) = persist_client_token_scale(config_path, scale)
     {
-        tracing::error!("持久化客户端 token 直通开关失败: {}", e);
+        tracing::error!("持久化客户端 Token 上报比例失败: {}", e);
         let error = super::types::AdminErrorResponse::internal_error("配置保存失败");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -480,14 +488,8 @@ pub async fn set_client_token_passthrough(
         )
             .into_response();
     }
-    crate::anthropic::set_client_token_passthrough(payload.enabled);
-
-    Json(SuccessResponse::new(if payload.enabled {
-        "客户端 token 直通已开启"
-    } else {
-        "客户端 token 直通已关闭"
-    }))
-    .into_response()
+    scale.activate();
+    Json(SuccessResponse::new("客户端 Token 上报比例已保存")).into_response()
 }
 
 /// GET /api/admin/config/thinking-as-text
@@ -982,13 +984,16 @@ pub fn remove_legacy_max_rpm_key(config_path: &std::path::Path) -> anyhow::Resul
     })
 }
 
-/// 将客户端 token 直通开关写回 config.json
-fn persist_client_token_passthrough(
+/// 只持久化数字，避免冲突的旧配置。
+fn persist_client_token_scale(
     config_path: &std::path::Path,
-    enabled: bool,
+    scale: ClientTokenScale,
 ) -> anyhow::Result<()> {
     persist_config_field(config_path, |json| {
-        json["clientTokenPassthrough"] = serde_json::Value::Bool(enabled);
+        json["clientTokenScale"] = serde_json::json!(scale);
+        if let Some(fields) = json.as_object_mut() {
+            fields.remove("clientTokenPassthrough");
+        }
     })
 }
 
@@ -1234,28 +1239,42 @@ mod tests {
     }
 
     #[test]
-    fn test_persist_client_token_passthrough_roundtrip() {
+    fn client_token_scale_accepts_legacy_or_scale_only() {
+        use crate::admin::types::SetClientTokenPassthroughRequest as Request;
+        for raw in [r#"{"enabled":false}"#, r#"{"scale":1.23}"#] {
+            assert!(serde_json::from_str::<Request>(raw).is_ok());
+        }
+        for raw in [
+            "{}",
+            r#"{"scale":0}"#,
+            r#"{"scale":11}"#,
+            r#"{"scale":0.00001}"#,
+            r#"{"scale":1,"enabled":false}"#,
+        ] {
+            assert!(serde_json::from_str::<Request>(raw).is_err(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn test_persist_client_token_scale_roundtrip() {
         let dir = temp_config_dir("ctp");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.json");
-        std::fs::write(&path, r#"{"host":"127.0.0.1"}"#).unwrap();
-
-        persist_client_token_passthrough(&path, true).unwrap();
-        let json: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(
-            json["clientTokenPassthrough"],
-            serde_json::Value::Bool(true)
-        );
-        assert_eq!(json["host"], "127.0.0.1");
-
-        persist_client_token_passthrough(&path, false).unwrap();
-        let json: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(
-            json["clientTokenPassthrough"],
-            serde_json::Value::Bool(false)
-        );
+        std::fs::write(
+            &path,
+            r#"{"host":"127.0.0.1","clientTokenPassthrough":false}"#,
+        )
+        .unwrap();
+        for ratio in [1.25, 0.6657, 1.0] {
+            let scale = ClientTokenScale::try_from(ratio).unwrap();
+            persist_client_token_scale(&path, scale).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(json["host"], "127.0.0.1");
+            assert!(json.get("clientTokenPassthrough").is_none());
+            let config: crate::model::config::Config = serde_json::from_value(json).unwrap();
+            assert_eq!(config.effective_client_token_scale(), scale);
+        }
 
         std::fs::remove_dir_all(&dir).ok();
     }

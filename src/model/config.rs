@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 
 //! 配置模型：config.json 反序列化结构（TlsBackend、缓存模拟、限流、超时等）与环境变量覆盖逻辑。
+use super::client_token_scale::ClientTokenScale;
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
@@ -163,10 +164,11 @@ pub struct Config {
     #[serde(default)]
     pub cache_simulation: CacheSimulationConfig,
 
-    /// 客户端 token 直通（true 时 usage 字段 1:1 上报真实值，不再按
-    /// CLIENT_TOKEN_DISPLAY_SCALE 缩放）。默认 true。
+    /// 兼容旧配置：仅在未设置 clientTokenScale 时生效。
     #[serde(default = "default_true")]
     pub client_token_passthrough: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_token_scale: Option<ClientTokenScale>,
 
     /// 按 Anthropic cache_control 断点规则模拟缓存记账（见 `cache::breakpoint`）
     ///
@@ -383,6 +385,7 @@ impl Default for Config {
             model_cache_ttl_secs: default_model_cache_ttl_secs(),
             cache_simulation: CacheSimulationConfig::default(),
             client_token_passthrough: default_true(),
+            client_token_scale: None,
             prompt_cache_accounting: false,
             prompt_cache_min_tokens: default_prompt_cache_min_tokens(),
             models_official_aliases: false,
@@ -406,6 +409,10 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn effective_client_token_scale(&self) -> ClientTokenScale {
+        self.client_token_scale
+            .unwrap_or_else(|| self.client_token_passthrough.into())
+    }
     /// 获取默认配置文件路径
     pub fn default_config_path() -> &'static str {
         "config.json"
@@ -458,7 +465,7 @@ impl Config {
     /// - `PROXY_PASSWORD`: 代理密码
     /// - `LOAD_BALANCING_MODE`: 负载均衡模式
     /// - `MODEL_CACHE_TTL_SECS`: /v1/models 动态列表缓存 TTL（秒）
-    /// - `CLIENT_TOKEN_PASSTHROUGH`: 客户端 token 直通开关
+    /// - `CLIENT_TOKEN_SCALE`: 客户端 Token 上报比例，优先于旧 CLIENT_TOKEN_PASSTHROUGH
     /// - `WRITE_CHUNKING_MAX_LINES`: 分块写入约束行数上限
     /// - `DUMP_KIRO_BODY`: Kiro 请求体落盘取证开关
     /// - `LOG_FILE`: 日志文件路径
@@ -506,6 +513,18 @@ impl Config {
             && let Ok(b) = v.parse::<bool>()
         {
             self.client_token_passthrough = b;
+            self.client_token_scale = None;
+        }
+        if let Ok(v) = env::var("CLIENT_TOKEN_SCALE") {
+            match v
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .and_then(|n| ClientTokenScale::try_from(n).ok())
+            {
+                Some(scale) => self.client_token_scale = Some(scale),
+                None => tracing::warn!("忽略无效 CLIENT_TOKEN_SCALE，须为 0.0001–10，最多四位小数"),
+            }
         }
         if let Ok(v) = env::var("PROMPT_CACHE_ACCOUNTING")
             && let Ok(b) = v.parse::<bool>()
@@ -639,6 +658,22 @@ mod tests {
     fn test_model_cache_ttl_deserialize_explicit() {
         let config: Config = serde_json::from_str(r#"{"modelCacheTtlSecs": 60}"#).unwrap();
         assert_eq!(config.model_cache_ttl_secs, 60);
+    }
+
+    #[test]
+    fn client_token_scale_prefers_numeric_config_and_preserves_legacy() {
+        for (raw, expected) in [
+            ("{}", 1.0),
+            (r#"{"clientTokenPassthrough":false}"#, 0.6657),
+            (
+                r#"{"clientTokenPassthrough":false,"clientTokenScale":1.25}"#,
+                1.25,
+            ),
+        ] {
+            let cfg: Config = serde_json::from_str(raw).unwrap();
+            assert_eq!(f64::from(cfg.effective_client_token_scale()), expected);
+        }
+        assert!(serde_json::from_str::<Config>(r#"{"clientTokenScale":0}"#).is_err());
     }
 
     #[test]
@@ -850,25 +885,35 @@ mod tests {
         // 读取环境存在 UB 风险，子进程隔离可完全规避。
         const CHILD_MARKER: &str = "KIRO_CONFIG_ENV_TEST_CHILD";
         if env::var_os(CHILD_MARKER).is_some() {
-            // 子进程分支：父进程已注入 CLIENT_TOKEN_PASSTHROUGH
-            let mut config: Config = serde_json::from_str("{}").unwrap();
+            let mut config: Config = serde_json::from_str(r#"{"clientTokenScale":0.8}"#).unwrap();
             config.apply_env_overrides();
             assert!(config.client_token_passthrough);
+            let expected = if env::var_os("CLIENT_TOKEN_SCALE").is_some() {
+                1.2
+            } else {
+                1.0
+            };
+            assert_eq!(f64::from(config.effective_client_token_scale()), expected);
             return;
         }
 
         // 父进程分支：以子进程模式重启自身测试二进制
-        let status = std::process::Command::new(env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "model::config::tests::test_client_token_passthrough_env_override",
-                "--test-threads=1",
-            ])
-            .env(CHILD_MARKER, "1")
-            .env("CLIENT_TOKEN_PASSTHROUGH", "true")
-            .status()
-            .unwrap();
-        assert!(status.success());
+        let mut cmd = std::process::Command::new(env::current_exe().unwrap());
+        cmd.args([
+            "--exact",
+            "model::config::tests::test_client_token_passthrough_env_override",
+            "--test-threads=1",
+        ])
+        .env(CHILD_MARKER, "1")
+        .env("CLIENT_TOKEN_PASSTHROUGH", "true")
+        .env_remove("CLIENT_TOKEN_SCALE");
+        assert!(cmd.status().unwrap().success());
+        assert!(
+            cmd.env("CLIENT_TOKEN_SCALE", "1.2")
+                .status()
+                .unwrap()
+                .success()
+        );
     }
 
     #[test]

@@ -3,10 +3,10 @@
 #[cfg(test)]
 mod tests {
     use crate::anthropic::stream::{
-        SseEvent, SseStateManager, StreamContext, scale_for_client, scale_for_client_with,
-        split_thinking_and_visible,
+        SseEvent, SseStateManager, StreamContext, split_thinking_and_visible,
     };
     use crate::cache::PromptCacheUsage;
+    use crate::model::client_token_scale::ClientTokenScale;
     use serde_json::json;
 
     /// 非流式整段分离：thinking 与可见文本必须彻底分开，标签原文不得残留
@@ -142,7 +142,8 @@ mod tests {
     /// 泄漏 PromptCacheUsage 模拟值，被客户端记成凭空的 cache write。
     #[test]
     fn test_message_start_cache_usage_matches_final() {
-        let ctx = StreamContext::new_with_thinking("gpt-5.6-luna", 45409, false)
+        let scale = ClientTokenScale::try_from(1.2).unwrap();
+        let mut ctx = StreamContext::new_with_scale("gpt-5.6-luna", 45409, false, scale)
             // 模拟值刻意给非零 creation，若被泄漏则断言失败
             .with_prompt_cache_usage(PromptCacheUsage {
                 input_tokens: 5000,
@@ -156,14 +157,14 @@ mod tests {
         let start = ctx.create_message_start_event();
         let start_usage = &start["message"]["usage"];
         assert_eq!(start_usage["cache_creation_input_tokens"], 0);
-        assert_eq!(
-            start_usage["cache_read_input_tokens"],
-            scale_for_client(36348, "gpt-5.6-luna")
-        );
-        assert_eq!(
-            start_usage["input_tokens"],
-            scale_for_client(45409 - 36348, "gpt-5.6-luna")
-        );
+        assert_eq!(start_usage["cache_read_input_tokens"], 43_618);
+        assert_eq!(start_usage["input_tokens"], 10_874);
+        ctx.generate_initial_events();
+        ctx.process_assistant_response("OK");
+        let events = ctx.generate_final_events();
+        let delta = events.iter().find(|e| e.event == "message_delta").unwrap();
+        assert_eq!(delta.data["usage"]["cache_read_input_tokens"], 43_618);
+        assert_eq!(delta.data["usage"]["input_tokens"], 10_874);
 
         // 末尾 message_delta 走同一派生逻辑，三元组必须一致
         assert_eq!(
@@ -173,73 +174,21 @@ mod tests {
     }
 
     #[test]
-    fn test_scale_for_client_basic() {
-        // 显式 passthrough=false 验证展示缩放口径（× 0.6657），不依赖全局默认值
-        assert_eq!(scale_for_client_with(100_000, false), 66_570);
-        assert_eq!(scale_for_client_with(85_000, false), 56_585);
-        assert_eq!(scale_for_client_with(0, false), 0);
-        assert_eq!(scale_for_client_with(1, false), 1);
-        assert_eq!(scale_for_client_with(-100, false), 0);
-    }
-
-    #[test]
-    fn test_scale_for_client_opus_4_7_4_8_unified() {
-        // opus-4.7/4.8 与其他模型统一为 × 0.6657（不再区分大窗口分支）
-        assert_eq!(scale_for_client_with(100_000, false), 66_570);
-        assert_eq!(scale_for_client_with(200_000, false), 133_140);
-        assert_eq!(scale_for_client_with(1, false), 1);
-        assert_eq!(scale_for_client_with(0, false), 0);
-    }
-
-    #[test]
-    fn test_scale_for_client_opus_5_unified() {
-        // opus-5 系列同样统一为 × 0.6657
-        assert_eq!(scale_for_client_with(100_000, false), 66_570);
-        assert_eq!(scale_for_client_with(200_000, false), 133_140);
-        assert_eq!(scale_for_client_with(1, false), 1);
-    }
-
-    #[test]
-    fn test_scale_for_client_passthrough_is_one_to_one() {
-        // passthrough=true（当前默认）：1:1 上报真实值，负数截断为 0
-        assert_eq!(scale_for_client_with(100_000, true), 100_000);
-        assert_eq!(scale_for_client_with(1, true), 1);
-        assert_eq!(scale_for_client_with(0, true), 0);
-        assert_eq!(scale_for_client_with(-100, true), 0);
-    }
-
-    #[test]
-    fn test_scale_for_client_non_round() {
-        // 11 × 0.6657 = ceil(7.3227) = 8
-        assert_eq!(scale_for_client_with(11, false), 8);
-        // i32::MAX 不溢出
-        let r = scale_for_client_with(i32::MAX, false);
-        assert!(r > 0 && r < i32::MAX);
-    }
-
-    #[test]
-    fn test_scale_for_client_with_passthrough() {
-        // passthrough=true：1:1 返回真实值（Issue #44 修复路径）
-        assert_eq!(scale_for_client_with(100_000, true), 100_000);
-        assert_eq!(scale_for_client_with(66_570, true), 66_570);
-        // 0 / 负数边界：不放大也不 panic
-        assert_eq!(scale_for_client_with(0, true), 0);
-        assert_eq!(scale_for_client_with(-5, true), 0);
-        // i32::MAX 不溢出
-        assert_eq!(scale_for_client_with(i32::MAX, true), i32::MAX);
-    }
-
-    #[test]
-    fn test_scale_for_client_with_scaling() {
-        // passthrough=false：维持既有 0.6657 展示缩放
-        assert_eq!(scale_for_client_with(100_000, false), 66_570);
-        assert_eq!(scale_for_client_with(11, false), 8);
-        // 0 / 负数边界
-        assert_eq!(scale_for_client_with(0, false), 0);
-        assert_eq!(scale_for_client_with(-5, false), 0);
-        // i32::MAX 不溢出
-        let r = scale_for_client_with(i32::MAX, false);
-        assert!(r > 0 && r < i32::MAX);
+    fn legacy_switch_keeps_both_reporting_modes() {
+        for (n, direct, reduced) in [
+            (-5, 0, 0),
+            (0, 0, 0),
+            (1, 1, 1),
+            (11, 11, 8),
+            (85_000, 85_000, 56_585),
+            (100_000, 100_000, 66_570),
+            (200_000, 200_000, 133_140),
+        ] {
+            assert_eq!(ClientTokenScale::from(true).apply(n), direct);
+            assert_eq!(ClientTokenScale::from(false).apply(n), reduced);
+        }
+        assert_eq!(ClientTokenScale::ONE.apply(i32::MAX), i32::MAX);
+        assert!((1..i32::MAX).contains(&ClientTokenScale::from(false).apply(i32::MAX)));
     }
 
     #[test]

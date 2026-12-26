@@ -128,7 +128,7 @@ EOF
 ### Step 4: Add Kiro Accounts
 
 - Option 1 (recommended): start the service, open `http://127.0.0.1:8080/admin`, click **Add account** on the accounts page, then choose **Social sign-in (Google / GitHub)** or **Device code sign-in (AWS Builder ID / Enterprise)** and complete the browser authorization. The account is added automatically — no extra tools and no token copying required.
-- Option 2: use **KAM Account Import** to paste or drop the JSON exported by KAM (for existing KAM files or bulk migration).
+- Option 2: use **Import accounts** to select a pair of Kiro credential files or import a KAM export.
 - Option 3: create `credentials.json` directly — see [credentials.json Format](#credentialsjson-format).
 
 ### Step 5: Start and Connect Your Client
@@ -254,7 +254,7 @@ After the service starts, open the admin panel at `http://127.0.0.1:5678/admin` 
 - **Social sign-in (Google / GitHub)**: click **Add account** → **Social sign-in**. The Kiro authorization page opens in a new tab. After signing in, the browser lands on a `127.0.0.1:3128` address (it is expected not to load); paste the full URL from the address bar back into the dialog.
 - **Device code sign-in (AWS Builder ID / Enterprise)**: click **Add account** → **Device code sign-in**, pick the type and request a device code, then approve it on the page that opens. The dialog polls until sign-in completes.
 
-You can also click **KAM Account Import** to import a KAM export (single- or multi-account JSON, paste or drag in a file; accounts are created disabled and verified automatically).
+You can also click **Import accounts** to import a KAM export (single- or multi-account JSON, paste or drag in a file; accounts are created disabled and verified automatically).
 
 Alternatively, create `app/config/credentials.json` directly — see the "Getting Kiro Accounts" section.
 
@@ -360,7 +360,7 @@ After the service starts, open the admin panel at `http://127.0.0.1:5678/admin` 
 - **Social sign-in (Google / GitHub)**: click **Add account** → **Social sign-in**. The Kiro authorization page opens in a new tab. After signing in, the browser lands on a `127.0.0.1:3128` address (it is expected not to load); paste the full URL from the address bar back into the dialog.
 - **Device code sign-in (AWS Builder ID / Enterprise)**: click **Add account** → **Device code sign-in**, pick the type and request a device code, then approve it on the page that opens. The dialog polls until sign-in completes.
 
-You can also click **KAM Account Import** to import a KAM export (single- or multi-account JSON, paste or drag in a file; accounts are created disabled and verified automatically).
+You can also click **Import accounts** to import a KAM export (single- or multi-account JSON, paste or drag in a file; accounts are created disabled and verified automatically).
 
 Alternatively, create `app/config/credentials.json` directly — see the "Getting Kiro Accounts" section.
 
@@ -591,7 +591,17 @@ This is the shortest path — no Kiro IDE or KAM installation, and no token copy
 
 > 💡 Signing in twice with the same Kiro account is rejected with "account already exists" — accounts are deduplicated by both refreshToken and email.
 
-### Option 2: Export from Kiro Account Manager → Import via Admin Panel
+### Option 2: Import accounts in the admin panel
+
+#### Kiro credential files (IdC)
+
+Choose **Import accounts** in a trusted admin panel. Use HTTPS for remote deployments. Select only the two files for an account you are authorized to manage. Do not upload the entire cache directory.
+
+1. On the computer signed in to Kiro, open `%USERPROFILE%\.aws\sso\cache` (Windows) or `~/.aws/sso/cache` (macOS).
+2. Select or drop `kiro-auth-token.json`, then select the requested `<clientIdHash>.json` from the same directory. Keep its original filename. You can also select both files together.
+3. Once the browser pairs the files, click **Import** to submit one account. The server tries to discover a missing `profileArn`. If the quota check fails, the account stays disabled. Correct the configuration and retry verification without importing it again.
+
+#### Kiro Account Manager exports (KAM)
 
 > Suited for existing KAM export files or migrating many accounts at once. For day-to-day single-account setup, prefer the **Add account** feature above.
 
@@ -606,12 +616,12 @@ This is the shortest path — no Kiro IDE or KAM installation, and no token copy
 
 Follow the "Local Deployment" or "Server Deployment" section to start the service and confirm it is running.
 
-**Step 3: Import accounts with KAM Account Import**
+**Step 3: Import the KAM export**
 
 1. Open the admin panel: `http://127.0.0.1:5678/admin` (**replace with your server IP for server deployments**)
 2. **Log in with the `adminPsw` (Admin Password) configured in `config.json`**
 3. Go to the accounts management page
-4. Click **KAM Account Import**; the same entry supports both single-account and multi-account KAM export JSON
+4. Click **Import accounts**; the same entry supports both single-account and multi-account KAM export JSON
 5. **Paste** the exported JSON content into the input field, or **drag and drop** the `.json` file onto the page
 6. Click **Import**; accounts are created disabled, then the panel automatically runs quota verification
 7. Successfully verified accounts are enabled automatically; accounts that fail verification remain retained and disabled for configuration review
@@ -1049,7 +1059,7 @@ When `adminPsw` is configured, access the admin panel at `http://127.0.0.1:5678/
 Features:
 - View all account statuses (validity, failure count, etc.)
 - Add / delete accounts
-- Import one or multiple KAM accounts through **KAM Account Import** with automatic quota verification
+- Import one or multiple KAM accounts through **Import accounts** with automatic quota verification
 - Enable / disable individual accounts
 - Adjust account priority
 - Check account balance

@@ -16,12 +16,6 @@ pub(crate) fn redact_echo(body: &str) -> &str {
     if ACTIVE.try_with(|_| ()).is_err() {
         return body;
     }
-    // 下游依据这两个固定标识返回 400，其他上游正文不进入日志或错误对象。
-    for reason in ["CONTENT_LENGTH_EXCEEDS_THRESHOLD", "Input is too long"] {
-        if body.contains(reason) {
-            return reason;
-        }
-    }
     "[redacted]"
 }
 

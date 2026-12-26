@@ -65,26 +65,51 @@ mod tests {
     #[tokio::test]
     async fn system_prompts_preserve_input_limit_errors_without_echo() {
         use crate::model::system_prompts::{ACTIVE, redact_echo};
-        for (preset, marker) in [
-            ("CONTENT", "CONTENT_LENGTH_EXCEEDS_THRESHOLD"),
-            ("long", "Input is too long"),
-        ] {
-            ACTIVE
-                .scope(preset.into(), async {
-                    let raw = format!("{marker}: private details");
-                    let safe = redact_echo(&raw);
-                    assert_eq!(safe, marker);
-                    let err = anyhow::anyhow!("API 请求失败: 400 {safe}");
-                    let response = map_provider_error_with_context(err, "claude-sonnet-4", 100);
-                    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-                    assert!(
-                        !response_body_text(response)
-                            .await
-                            .contains("private details")
-                    );
-                })
+        ACTIVE
+            .scope("private".into(), async {
+                for raw in [
+                    r#"{"reason":"CONTENT_LENGTH_EXCEEDS_THRESHOLD","message":"private"}"#,
+                    r#"{"error":{"message":"Input is too long. private"}}"#,
+                ] {
+                    assert_eq!(redact_echo(raw), "[redacted]");
+                    let err = InputTooLong::from_bad_request(raw).unwrap();
+                    let resp = map_provider_error_with_context(err.into(), "claude-sonnet-4", 100);
+                    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+                    let text = response_body_text(resp).await;
+                    assert!(text.contains("prompt is too long:"));
+                    assert!(!text.contains("private"));
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn echoed_markers_do_not_override_unrelated_errors() {
+        use crate::model::system_prompts::{ACTIVE, redact_echo};
+        for marker in ["Input is too long", "CONTENT_LENGTH_EXCEEDS_THRESHOLD"] {
+            let raw = json!({"message": "Invalid field", "detail": marker}).to_string();
+            assert!(InputTooLong::from_bad_request(&raw).is_none());
+            let safe = ACTIVE
+                .scope("private".into(), async { redact_echo(&raw).to_owned() })
                 .await;
+            for body in [raw, safe] {
+                let err = anyhow::anyhow!("API 请求失败: 400 Bad Request {body}");
+                let resp = map_provider_error_with_context(err, "claude-sonnet-4", 100);
+                assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+            }
         }
+    }
+
+    #[tokio::test]
+    async fn echoed_limit_marker_preserves_throttle_retry_after() {
+        let err = crate::kiro::provider::UpstreamThrottled {
+            message: "429 Too Many Requests: Input is too long".into(),
+            retry_after: Some(Duration::from_secs(7)),
+            account_level: true,
+        };
+        let resp = map_provider_error_with_context(err.into(), "claude-sonnet-4", 100);
+        assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(retry_after_header(&resp), "7");
     }
 
     #[tokio::test]
@@ -348,8 +373,8 @@ mod tests {
     #[tokio::test]
     async fn context_length_never_fabricates_counts() {
         for estimate in [0, 671_653] {
-            let err = anyhow::anyhow!("CONTENT_LENGTH_EXCEEDS_THRESHOLD");
-            let resp = map_provider_error_with_context(err, "claude-opus-5.5", estimate);
+            let err = InputTooLong::from_bad_request("CONTENT_LENGTH_EXCEEDS_THRESHOLD").unwrap();
+            let resp = map_provider_error_with_context(err.into(), "claude-opus-5.5", estimate);
             assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
             let text = response_body_text(resp).await;
             let body: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -376,6 +401,16 @@ mod tests {
                 false,
             ),
             ("Input is too long. private", false),
+            (
+                r#"{"message":"prompt is too long:1050000 tokens > 1000000 maximum"}"#,
+                true,
+            ),
+            (
+                "prompt is too long:   1050000 tokens > 1000000 maximum",
+                true,
+            ),
+            ("prompt is too long:", false),
+            ("prompt is too long:   ", false),
             ("prompt is too long: 12 tokens > 1000000 maximum", false),
             ("prompt is too long: 12 tokens > 0 maximum", false),
         ] {

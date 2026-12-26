@@ -27,8 +27,9 @@ impl InputTooLong {
             .and_then(|d| d["message"].as_str())
             .unwrap_or(body)
             .trim();
-        if let Some(rest) = message.strip_prefix("prompt is too long: ") {
+        if let Some(rest) = message.strip_prefix("prompt is too long:") {
             let counts = rest
+                .trim_start()
                 .strip_suffix(" maximum")
                 .and_then(|s| s.split_once(" tokens > "))
                 .and_then(|(n, max)| Some((n.parse::<u64>().ok()?, max.parse::<u64>().ok()?)))

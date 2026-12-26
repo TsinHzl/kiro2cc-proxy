@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-//! Handler 错误处理：构造 prompt_too_long 提示、将 Kiro/provider 错误映射为带上下文的 Anthropic 错误响应、解析请求体为 MessagesRequest。
+//! Handler 错误处理：将 Kiro/provider 错误映射为 Anthropic 错误响应、解析请求体为 MessagesRequest。
 
 use crate::anthropic::types::{ErrorResponse, MessagesRequest};
 
@@ -35,20 +35,8 @@ pub(crate) fn map_provider_error_with_context(
     model: &str,
     estimated_input_tokens: i32,
 ) -> Response {
-    let err_str = err.to_string();
-
     // #25 保留客户端识别前缀；#86 本地估算只进日志，不作为上游实测数字。
-    let limit = err
-        .downcast_ref::<InputTooLong>()
-        .map(ToString::to_string)
-        .or_else(|| {
-            ["CONTENT_LENGTH_EXCEEDS_THRESHOLD", "Input is too long"]
-                .into_iter()
-                .find(|marker| err_str.contains(marker))
-                .and_then(InputTooLong::from_bad_request)
-                .map(|e| e.to_string())
-        });
-    if let Some(message) = limit {
+    if let Some(limit) = err.downcast_ref::<InputTooLong>() {
         tracing::warn!(
             model = %model,
             estimated_input_tokens = estimated_input_tokens,
@@ -56,10 +44,14 @@ pub(crate) fn map_provider_error_with_context(
         );
         return (
             StatusCode::BAD_REQUEST,
-            Json(ErrorResponse::new("invalid_request_error", message)),
+            Json(ErrorResponse::new(
+                "invalid_request_error",
+                limit.to_string(),
+            )),
         )
             .into_response();
     }
+    let err_str = err.to_string();
     // 额度耗尽（402）：range 内所有（模型过滤后）账号本月额度均已用尽。
     // 必须优先于 429 判断，且只信任 describe_unavailable 产出的机器可识别标记——
     // 该标记只在"scope 内 100% 账号确认为 QuotaExceeded"时才会写入，裸匹配

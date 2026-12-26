@@ -345,6 +345,17 @@ impl AccountStore {
     /// `allowed` 非空时只在这些账号里挑（API Key 绑定），空表示不限制。
     /// 选中即刷新 `last_used_at`，并发请求因此会分散到不同账号。
     pub fn pick(&self, exclude: &HashSet<u64>, allowed: &[u64]) -> Option<CodexAccount> {
+        self.pick_prefer_paid(exclude, allowed, false)
+    }
+
+    /// 生图等场景的两层选号：`preferred_only=true` 时只在非 `free` 套餐的可调度账号里挑，
+    /// `false` 时放宽到全部可调度账号；`allowed` 非空时限制在指定账号 ID 集合内。
+    pub(crate) fn pick_prefer_paid(
+        &self,
+        exclude: &HashSet<u64>,
+        allowed: &[u64],
+        preferred_only: bool,
+    ) -> Option<CodexAccount> {
         let now = Utc::now();
         let mut accounts = self.accounts.write();
         let chosen = accounts
@@ -353,6 +364,7 @@ impl AccountStore {
                 !exclude.contains(&a.id)
                     && (allowed.is_empty() || allowed.contains(&a.id))
                     && a.schedulable(now)
+                    && (!preferred_only || !a.plan_type.eq_ignore_ascii_case("free"))
             })
             .min_by_key(|a| a.last_used_at)?;
         chosen.last_used_at = Some(now);

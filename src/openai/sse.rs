@@ -38,7 +38,7 @@ pub(crate) enum SseItem {
 ///
 /// 用法：对每个到达的 body chunk 调用 [`SseParser::push`]，流结束后调用
 /// [`SseParser::finish`] 收尾（处理缺少尾随空行的最后一帧）。
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct SseParser {
     buf: Vec<u8>,
     /// 已发生的缓冲区溢出次数，用于让重复溢出仍可被追踪，而非发生一次后永久静默
@@ -47,11 +47,33 @@ pub(crate) struct SseParser {
     discarding: bool,
     /// 本次/近期 push 是否遇到过 ping 保活帧（供 OpenAI SSE 层透传 `: keep-alive\n\n` 防止反代断连）
     saw_ping: bool,
+    /// 单个未闭合帧的最大缓冲字节数
+    max_buffered_bytes: usize,
+}
+
+impl Default for SseParser {
+    fn default() -> Self {
+        Self {
+            buf: Vec::new(),
+            overflow_count: 0,
+            discarding: false,
+            saw_ping: false,
+            max_buffered_bytes: MAX_BUFFERED_BYTES,
+        }
+    }
 }
 
 impl SseParser {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// 自定义单帧缓冲上限（用于图片 base64 等大帧场景），其余解析行为与 [`Self::new`] 完全一致。
+    pub(crate) fn new_with_max_buffer(max_buffered_bytes: usize) -> Self {
+        Self {
+            max_buffered_bytes,
+            ..Self::default()
+        }
     }
 
     /// 消费并返回自上次调用以来是否观察到 ping 保活帧
@@ -93,7 +115,7 @@ impl SseParser {
         }
 
         let tail = &input[consumed..];
-        if !self.discarding && tail.len() > MAX_BUFFERED_BYTES {
+        if !self.discarding && tail.len() > self.max_buffered_bytes {
             self.discarding = true;
             self.overflow_count += 1;
             if is_power_of_ten(self.overflow_count) {
@@ -346,6 +368,35 @@ mod tests {
             items.extend(p.push(&input[cut..]));
             assert_eq!(items, expected, "cut={cut}");
             assert!(p.take_ping_seen());
+        }
+    }
+
+    #[test]
+    fn custom_max_buffer_allows_larger_frame() {
+        let payload = "A".repeat(9 * 1024 * 1024);
+        let raw = format!("data: {{\"img\":\"{payload}\"}}\r\n\r\n");
+        let raw = raw.as_bytes();
+
+        // 模拟网络分块到达（每块 64KB）：9MB 帧的未闭合尾部会超过默认 8MB 上限触发丢弃
+        let mut small = SseParser::new();
+        let mut small_items = Vec::new();
+        for chunk in raw.chunks(65_536) {
+            small_items.extend(small.push(chunk));
+        }
+        small_items.extend(small.finish());
+        assert!(small_items.is_empty());
+
+        let mut large = SseParser::new_with_max_buffer(32 * 1024 * 1024);
+        let mut items = Vec::new();
+        for cut in raw.chunks(65_537) {
+            items.extend(large.push(cut));
+        }
+        assert_eq!(items.len(), 1);
+        match &items[0] {
+            SseItem::Event { data, .. } => {
+                assert_eq!(data["img"].as_str().map(str::len), Some(9 * 1024 * 1024));
+            }
+            SseItem::Done => panic!("expected Event"),
         }
     }
 

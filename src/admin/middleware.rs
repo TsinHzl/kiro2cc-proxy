@@ -70,6 +70,8 @@ pub struct AdminState {
     pub auth_throttle: Arc<AdminAuthThrottle>,
     /// Codex 账号池（codexEnabled 开关关闭时仍存在，只是不参与路由）
     pub codex: Option<Arc<crate::codex::CodexService>>,
+    /// 生图工作台服务（模板/历史落盘与任务编排，可选）
+    pub image_studio: Option<Arc<crate::image_studio::ImageStudioService>>,
 }
 
 impl AdminState {
@@ -94,6 +96,7 @@ impl AdminState {
             kiro_login_sessions: Arc::new(KiroLoginSessions::new()),
             auth_throttle: Arc::new(AdminAuthThrottle::new()),
             codex: None,
+            image_studio: None,
         }
     }
 
@@ -139,6 +142,14 @@ impl AdminState {
 
     pub fn with_chat_session_store(mut self, store: Arc<ChatSessionStore>) -> Self {
         self.chat_session_store = Some(store);
+        self
+    }
+
+    pub fn with_image_studio(
+        mut self,
+        service: Arc<crate::image_studio::ImageStudioService>,
+    ) -> Self {
+        self.image_studio = Some(service);
         self
     }
 

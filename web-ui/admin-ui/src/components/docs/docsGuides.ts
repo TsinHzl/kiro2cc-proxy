@@ -161,6 +161,25 @@ export function buildGuides(baseUrl: string, locale: DocsLocale): GuideSpec[] {
       ],
     },
     {
+      id: 'image-studio',
+      section: 'development',
+      title: c('生图工作台（管理端）', 'Image Studio (Admin)'),
+      summary: c(
+        '开启 Codex 代理后在侧边栏使用 Codex 账号池生成图片。',
+        'Generate images with the Codex account pool once Codex proxy is enabled.',
+      ),
+      paragraphs: [
+        c(
+          '「生图」入口仅在设置页开启 Codex 代理（codexEnabled）时显示，包含「工作台 / 提示词管理 / 历史任务」三个子标签。工作台支持文生图与图生图（最多 10 张参考图，可粘贴或拖入），提供模型与 1K/2K/4K 档位、画面比例、8 种风格预设及质量/格式/背景高级参数。',
+          'The sidebar "Image Generation" entry appears only when Codex proxy (codexEnabled) is enabled in Settings and has three sub-tabs: Studio, Prompt Library and History. Studio supports text-to-image and image-to-image (up to 10 reference images via upload, paste or drag-and-drop), 1K/2K/4K tiers, aspect ratios, 8 style presets and quality/format/background options.',
+        ),
+        c(
+          '模板、历史元数据与图片保存在配置文件同目录的 image_studio/ 目录，重启后保留。隐私脱敏开关开启时不能发起生图（返回 503），但已有模板和历史仍可查询、删除。',
+          'Templates, job metadata and images are persisted in image_studio/ next to the config file and survive restarts. While privacy redaction is on, new generations are rejected with 503, but existing templates and history can still be viewed or deleted.',
+        ),
+      ],
+    },
+    {
       id: 'error-429',
       section: 'troubleshooting',
       statusCode: 429,

@@ -24,7 +24,7 @@ use crate::model::config::TlsBackend;
 /// 同一请求最多换几个账号重试
 const MAX_ATTEMPTS: usize = 3;
 /// 令牌剩余有效期低于该值时，请求前先刷新
-const REFRESH_BEFORE_REQUEST_SECS: i64 = 300;
+pub(super) const REFRESH_BEFORE_REQUEST_SECS: i64 = 300;
 /// 后台维护提前刷新的窗口
 const REFRESH_AHEAD_SECS: i64 = 900;
 const UPSTREAM_TIMEOUT_SECS: u64 = 1000;
@@ -88,7 +88,11 @@ impl CodexService {
         Ok(Arc::new(Self::build(path, proxy, tls)?))
     }
 
-    fn build(path: PathBuf, proxy: Option<&ProxyConfig>, tls: TlsBackend) -> anyhow::Result<Self> {
+    pub(crate) fn build(
+        path: PathBuf,
+        proxy: Option<&ProxyConfig>,
+        tls: TlsBackend,
+    ) -> anyhow::Result<Self> {
         Ok(Self {
             store: AccountStore::load(path)?,
             http: build_client(proxy, UPSTREAM_TIMEOUT_SECS, tls)?,
@@ -102,6 +106,11 @@ impl CodexService {
             reset_locks: Mutex::new(HashMap::new()),
             logins: Mutex::new(HashMap::new()),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_responses_url_for_test(&mut self, url: String) {
+        self.responses_url = url;
     }
 
     /// 至少有一个未禁用的账号时，Codex 模型才会被路由到这里
@@ -156,7 +165,7 @@ impl CodexService {
     }
 
     /// 经指定账号发送；401 时刷新令牌后重试一次，并按状态码更新账号状态
-    async fn send_via(
+    pub(super) async fn send_via(
         &self,
         account: &CodexAccount,
         body: &Value,

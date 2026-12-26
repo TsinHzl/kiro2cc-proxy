@@ -10,6 +10,7 @@ mod codex;
 mod common;
 mod http_client;
 mod http_server;
+mod image_studio;
 mod kiro;
 mod log_capture;
 mod logging;
@@ -496,6 +497,14 @@ async fn main() {
                 throttle_data_dir.join("ui_preferences.json"),
             ));
             admin_state = admin_state.with_ui_preferences_store(ui_prefs_store);
+            // 生图工作台：模板与历史任务落盘在 <config 父目录>/image_studio/，失败不影响代理主服务启动
+            match crate::image_studio::ImageStudioService::load(
+                throttle_data_dir.join("image_studio"),
+                codex_service.clone(),
+            ) {
+                Ok(svc) => admin_state = admin_state.with_image_studio(svc),
+                Err(e) => tracing::error!("加载生图工作台存储失败，生图功能不可用: {}", e),
+            }
             admin_state = admin_state.with_throttle_log_store(throttle_log_store.clone());
             admin_state = admin_state.with_failure_log_store(failure_log_store.clone());
             admin_state = admin_state.with_log_capture(log_capture.clone());

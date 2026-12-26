@@ -310,7 +310,49 @@ pub fn create_admin_router(state: AdminState) -> Router {
         ))
         .with_state(state.clone());
 
-    protected.merge(chat_routes).merge(log_routes)
+    // 生图工作台：参考图 base64 较大，单独放宽请求体上限（48MB）
+    let image_studio_routes = Router::new()
+        .route(
+            "/image-studio/templates",
+            get(crate::image_studio::handler::list_templates)
+                .post(crate::image_studio::handler::create_template),
+        )
+        .route(
+            "/image-studio/templates/{id}",
+            put(crate::image_studio::handler::update_template)
+                .delete(crate::image_studio::handler::delete_template),
+        )
+        .route(
+            "/image-studio/jobs",
+            get(crate::image_studio::handler::list_jobs)
+                .post(crate::image_studio::handler::create_job),
+        )
+        .route(
+            "/image-studio/jobs/{id}",
+            get(crate::image_studio::handler::get_job)
+                .delete(crate::image_studio::handler::delete_job),
+        )
+        .route(
+            "/image-studio/assets/{asset_id}/file",
+            get(crate::image_studio::handler::get_asset_file),
+        )
+        .route(
+            "/image-studio/assets/{asset_id}",
+            delete(crate::image_studio::handler::delete_asset),
+        )
+        .layer(DefaultBodyLimit::max(
+            crate::image_studio::handler::IMAGE_STUDIO_BODY_LIMIT,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            admin_auth_middleware,
+        ))
+        .with_state(state.clone());
+
+    protected
+        .merge(chat_routes)
+        .merge(image_studio_routes)
+        .merge(log_routes)
 }
 
 #[cfg(test)]

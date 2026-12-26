@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
-import {Server, Key, Settings, BarChart2, ScrollText, Boxes, Palette, Menu, MessageSquare} from 'lucide-react'
+import {Server, Key, Settings, BarChart2, ScrollText, Boxes, Palette, Menu, MessageSquare, Image as ImageIcon} from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { useTranslation } from 'react-i18next'
@@ -56,6 +56,8 @@ import { DashboardDialogs } from '@/components/dashboard/dialogs'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { DashboardHeadMetrics } from '@/components/dashboard/head-metrics'
 import { useBalanceFetcher } from '@/components/dashboard/use-balance-fetcher'
+import { ImageStudioPage } from '@/components/image-studio/image-studio-page'
+import { type DashboardTab, resolveDashboardTabAfterCodexToggle } from '@/components/dashboard/dashboard-nav'
 import { ACCOUNT_SORT_STORAGE_KEY, ACCOUNT_SORT_STORAGE_KEY_DIR, CREDITS_DELTA_MIN_BASE, SIDEBAR_MOTION_BASE, readStoredSidebarCollapsed, writeStoredSidebarCollapsed } from '@/components/dashboard/panel-constants'
 
 interface DashboardProps {
@@ -65,7 +67,7 @@ interface DashboardProps {
 export function Dashboard({ onLogout }: DashboardProps) {
   const { t } = useTranslation()
   const { theme, toggleTheme } = useTheme()
-  const [activeTab, setActiveTab] = useState<'credentials' | 'apikeys' | 'settings' | 'logs' | 'models' | 'chat' | 'changelog' | 'theme' | 'docs' | 'prompts'>('credentials')
+  const [activeTab, setActiveTab] = useState<DashboardTab>('credentials')
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed)
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true,
@@ -161,6 +163,19 @@ export function Dashboard({ onLogout }: DashboardProps) {
   // 账号管理页的数据源：Codex 开关开启时多出一个 Codex 标签，关闭时页面与此前完全一致
   const [provider, setProvider] = useState<'kiro' | 'codex'>('kiro')
   const codexOn = codexEnabledData?.enabled === true
+
+  // 生图页仅在 codexEnabled 开启时可用：运行中关闭开关时回退到账号管理页并清空各详情子视图状态
+  useEffect(() => {
+    const nextTab = resolveDashboardTabAfterCodexToggle(activeTab, codexOn)
+    if (nextTab !== activeTab) {
+      setActiveTab(nextTab)
+      setDetailKeyId(null)
+      setDetailCredentialId(null)
+      setDailyView(null)
+      setFailureLogCredentialId(null)
+      setThrottleLogCredentialId(null)
+    }
+  }, [codexOn, activeTab])
   // Codex 标签上的账号数：与 CodexAccountsPage 共用同一 queryKey 缓存，切页不重复请求
   const { data: codexAccountsData } = useCodexAccounts(codexOn)
   const { data: uiPreferences } = useUiPreferences()
@@ -870,6 +885,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
         { key: 'daily', label: t('dashboard.navDailyStats'), icon: BarChart2, count: undefined, active: dailyView !== null, onClick: () => { resetDailyStatsView(); setDailyFromSidebar(true) } },
         { key: 'models', label: t('dashboard.navModels'), icon: Boxes, count: undefined, active: activeTab === 'models', onClick: () => { setActiveTab('models'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
         { key: 'chat', label: t('dashboard.navChat'), icon: MessageSquare, count: undefined, active: activeTab === 'chat', onClick: () => { setActiveTab('chat'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null) } },
+        ...(codexOn ? [{ key: 'imagegen', label: t('dashboard.navImageGen'), icon: ImageIcon, count: undefined, active: activeTab === 'imagegen', onClick: () => { setActiveTab('imagegen'); setDetailKeyId(null); setDetailCredentialId(null); setDailyView(null); setFailureLogCredentialId(null); setThrottleLogCredentialId(null); setMobileNavOpen(false) } }] : []),
       ],
     },
     {
@@ -969,6 +985,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
           ) : (
             <ApiKeysPanel onViewDetail={(key: ApiKeyItem) => setDetailKeyId(key.id)} />
           )
+        ) : activeTab === 'imagegen' && codexOn ? (
+          <ImageStudioPage />
         ) : dailyView === 'list' ? (
           <DailyStatsPage
             key={dailyStatsRemountKey}

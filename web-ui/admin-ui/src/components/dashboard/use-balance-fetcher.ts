@@ -4,8 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { isCancelledError, type QueryClient } from '@tanstack/react-query'
 import { getCredentialBalance } from '@/api/credentials'
 import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
-
-type DashboardTab = 'credentials' | 'apikeys' | 'settings' | 'logs' | 'models' | 'chat' | 'changelog' | 'theme' | 'docs' | 'prompts'
+import type { DashboardTab } from './dashboard-nav'
 
 interface UseBalanceFetcherParams {
   credentials: CredentialStatusItem[] | undefined

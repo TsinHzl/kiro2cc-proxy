@@ -12,11 +12,12 @@ mod anthropic;
 mod chat;
 mod convert;
 pub(crate) mod handlers;
+pub(crate) mod image_gen;
 pub mod models;
 mod oauth;
 mod service;
 mod sse;
-mod upstream;
+pub(crate) mod upstream;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/batch-import-dialog.tsx
+  4028e1a89009ebd9 409
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "3b133aa9d96719752634f9376e54f5443978c384",
+  "prompts": {
+    "4028e1a89009ebd9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d844fca0-c331-4a26-ab20-4f25f92efb4b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 2,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
+}

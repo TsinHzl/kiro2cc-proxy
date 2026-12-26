@@ -1,0 +1,73 @@
+src/model/client_token_scale.rs
+  c5150849963c4a7e 1-76
+src/anthropic/websearch.rs
+  c5150849963c4a7e 466
+README.en.md
+  c5150849963c4a7e 705,734,747
+src/anthropic/stream/tests/state.rs
+  c5150849963c4a7e 145-146,160-167,177-185,187-191
+web-ui/admin-ui/src/i18n/locales/zh.json
+  c5150849963c4a7e 1086-1087,1102
+src/anthropic/stream/tests/context.rs
+  c5150849963c4a7e 51,146-231,467
+docs/Kiro缓存与状态管理解析.md
+  c5150849963c4a7e 34-36
+src/anthropic/stream/calib.rs
+  c5150849963c4a7e 1-15,23,55-63
+docs/使用指南.md
+  c5150849963c4a7e 116
+src/model/mod.rs
+  c5150849963c4a7e 7
+src/anthropic/handlers/stream.rs
+  c5150849963c4a7e 71,140
+src/admin/handlers.rs
+  c5150849963c4a7e 25,457,459,461-462,467,472-476,481,483,491-492,987-988,990,993-996,1242-1251,1253-1259,1268-1270,1272-1277
+src/openai/model_map.rs
+  c5150849963c4a7e 41
+src/model/config.rs
+  c5150849963c4a7e 167,170-171,388,412-415,468,516-527,664-669,671-678,888,891-896,901-902,909-914
+src/anthropic/stream/context/mod.rs
+  c5150849963c4a7e 13,29,132,138-145,149,463,465-466,1304
+src/main.rs
+  c5150849963c4a7e 123-124,170
+src/anthropic/stream/state.rs
+  c5150849963c4a7e 6-7,283,372,376
+README.md
+  c5150849963c4a7e 739,768,781
+config.example.json
+  c5150849963c4a7e 7
+web-ui/admin-ui/src/components/settings-panel.tsx
+  c5150849963c4a7e 77,79,199-201,419-449
+src/admin/types.rs
+  c5150849963c4a7e 628,633,636,638-640,642-643,645
+web-ui/admin-ui/src/hooks/use-credentials.ts
+  c5150849963c4a7e 262,270,275-276
+web-ui/admin-ui/src/i18n/locales/en.json
+  c5150849963c4a7e 1088-1089,1104
+src/anthropic/stream/mod.rs
+  c5150849963c4a7e 16
+src/anthropic/handlers/nonstream.rs
+  c5150849963c4a7e 335,846,848-849,851-852
+web-ui/admin-ui/src/api/credentials.ts
+  c5150849963c4a7e 244-246,250-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "3c5ea7a8009eaeb93d3ce1bfa5c195eb1451eed0",
+  "prompts": {
+    "c5150849963c4a7e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3357d01c-4ed1-48bb-a241-e94d1561e000",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 423,
+      "total_deletions": 333,
+      "accepted_lines": 421,
+      "overriden_lines": 5
+    }
+  }
+}

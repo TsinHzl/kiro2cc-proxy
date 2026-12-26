@@ -2,7 +2,7 @@
 import { useTranslation } from 'react-i18next'
 import { Activity, BarChart3, MoreHorizontal, Plug, Power, RefreshCw, RotateCcw, Sparkles, Trash2, Timer } from 'lucide-react'
 import { toast } from '@/lib/toast'
-import { ChatGptIcon } from '@/components/brand-icons'
+import { CodexIcon } from '@/components/brand-icons'
 import { Button } from '@/components/ui/button'
 import { CELL, DataCheckbox, ICON_BTN, ROW_HOVER } from '@/components/table-kit'
 import { quotaTone } from '@/components/ui/progress'
@@ -140,7 +140,7 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
             aria-hidden="true"
             className="grid size-7 flex-none place-items-center rounded-[8px] bg-surface-3 text-ink-2 ring-[0.5px] ring-inset ring-hairline/70"
           >
-            <ChatGptIcon className="size-4" />
+            <CodexIcon className="size-4" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-ink">

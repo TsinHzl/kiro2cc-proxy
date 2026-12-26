@@ -592,7 +592,7 @@ export function ImageStudioPage() {
 
       {pageTab === 'studio' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
             <StudioComposer
               draft={draft}
               onChange={updateDraft}
@@ -604,7 +604,7 @@ export function ImageStudioPage() {
               onSubmit={handleComposerSubmit}
               submitting={submitting}
             />
-            <div className="flex min-w-0 flex-col gap-4">
+            <div className="flex min-w-0 flex-col gap-4 lg:h-full">
               <StudioCanvas
                 currentJob={currentJob}
                 onInspirationSelect={applyInspirationByIndex}

@@ -123,7 +123,7 @@ export function StudioCanvas({
   }
 
   return (
-    <Card className="flex min-w-0 flex-col overflow-hidden">
+    <Card className="flex min-w-0 flex-1 flex-col overflow-hidden">
       {/* 顶部标题栏 */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-hairline px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">

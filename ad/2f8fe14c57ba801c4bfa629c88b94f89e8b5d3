@@ -1,0 +1,112 @@
+web-ui/admin-ui/src/components/image-studio/image-studio-page.tsx
+  369dc35e3a4451ef 37-40,46,93,114,116,120-126,137-143,146,152,155-156,159,164,177,181,183,189-194,210-222,237,251,257-261,278,352-353,412-415,417,424,470-475,488-489,511,514-517,520-521,536,559,574,597,639,680
+src/image_studio/store.rs
+  369dc35e3a4451ef 5,59,116-141,153,171,192,234-236,245-250,252-259,490-496,502,505,548-555,995-1075
+web-ui/admin-ui/src/components/image-studio/image-studio-templates.ts
+  369dc35e3a4451ef 91,122-125
+web-ui/admin-ui/scripts/image-studio.test.mjs
+  369dc35e3a4451ef 75-94,188-199
+src/codex/image_gen.rs
+  369dc35e3a4451ef 181-189,500,848-924
+web-ui/admin-ui/src/components/image-studio/studio-canvas.tsx
+  369dc35e3a4451ef 28,72-73,85,106-111,152-153,253,257-263,293,419-421
+web-ui/admin-ui/src/components/image-studio/asset-image.tsx
+  369dc35e3a4451ef 10-11,14-15,19-23,27,32-35,41,43
+web-ui/admin-ui/src/components/image-studio/prompt-library-view.tsx
+  369dc35e3a4451ef 23,45-47,57,99-102,138,140,148,155,157,159-163
+src/image_studio/service.rs
+  369dc35e3a4451ef 13,40-41,46,69,74,81,83-92,112,119-126,131-135,137-144,185,190,255,260-263,271-272,399-492
+web-ui/admin-ui/src/i18n/locales/en.json
+  369dc35e3a4451ef 1736-1738,1816
+web-ui/admin-ui/src/components/image-studio/template-editor-dialog.tsx
+  369dc35e3a4451ef 145-146,149-150,155,157,170,172,185,199-200,223-224,232-233,240-241,250-251
+.gitignore
+  369dc35e3a4451ef 56-57
+src/openai/sse.rs
+  369dc35e3a4451ef 124
+web-ui/admin-ui/src/lib/admin-auth.ts
+  369dc35e3a4451ef 44-46
+web-ui/admin-ui/src/components/image-studio/studio-composer.tsx
+  369dc35e3a4451ef 39-40,52,99-110,125,139,173-178,180,182-186,191,220-221,630,632
+web-ui/admin-ui/src/components/image-studio/save-template-dialog.tsx
+  369dc35e3a4451ef 69,97
+web-ui/admin-ui/src/components/dashboard.tsx
+  369dc35e3a4451ef 60,882-901
+src/image_studio/handler.rs
+  369dc35e3a4451ef 16,22,52-54,150,175,193,211,231,250-258,276,290,305-312,325,330,387,465-505,508-510,627-629
+src/image_studio/model.rs
+  369dc35e3a4451ef 14,433-435,463-470,478,526,837-854
+web-ui/admin-ui/scripts/admin-auth.test.mjs
+  369dc35e3a4451ef 33-46
+docs/使用指南.md
+  369dc35e3a4451ef 205-206
+web-ui/admin-ui/src/api/image-studio.ts
+  369dc35e3a4451ef 180-182,188,190,194,196,198-200,205,207-216,218-220,222-226,228-234,238-239,241-242
+web-ui/admin-ui/src/components/image-studio/image-studio-models.ts
+  369dc35e3a4451ef 17-37
+web-ui/admin-ui/src/i18n/locales/zh.json
+  369dc35e3a4451ef 1734-1736,1814
+src/codex/handlers.rs
+  369dc35e3a4451ef 121-125
+src/codex/service.rs
+  369dc35e3a4451ef 39-40,71,101,148,177,182-192,543,570-572
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "ad2f8fe14c57ba801c4bfa629c88b94f89e8b5d3",
+  "prompts": {
+    "369dc35e3a4451ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7b80e16-ca4c-48e0-bdf5-ae88cf9addd0",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 895,
+      "total_deletions": 350,
+      "accepted_lines": 867,
+      "overriden_lines": 0
+    },
+    "5e88359576b7461f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f88e524-974d-40b3-9c93-2b04fcb5e662",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1538,
+      "total_deletions": 0,
+      "accepted_lines": 1538,
+      "overriden_lines": 0
+    },
+    "d02aa9bcec136ede": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c69129c8-c024-48fd-a757-d31cd79cb63a",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 673,
+      "overriden_lines": 0
+    },
+    "ef078414511ec807": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d25941c-2e7b-41d8-91d2-9b0a21f9fefe",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 342,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -735,6 +735,7 @@
     "customTruncated": "Showing the most recent 10,000 records",
     "customSpanTooLong": "Custom range spans at most {{days}} days; please narrow it down",
     "rangeToday": "Today",
+    "rangeYesterday": "Yesterday",
     "rangeDays": "{{days}} days",
     "rangeDaysShort": "{{days}}d",
     "rangeSpanLabel": "Current range",

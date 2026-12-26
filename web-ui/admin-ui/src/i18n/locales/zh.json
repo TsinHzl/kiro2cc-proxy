@@ -735,6 +735,7 @@
     "customTruncated": "仅展示最近 10000 条",
     "customSpanTooLong": "自定义区间最长 {{days}} 天，请缩小范围",
     "rangeToday": "今日",
+    "rangeYesterday": "昨日",
     "rangeDays": "{{days}} 天",
     "rangeDaysShort": "{{days}} 天",
     "rangeSpanLabel": "当前区间",

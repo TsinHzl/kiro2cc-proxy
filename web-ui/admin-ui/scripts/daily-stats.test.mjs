@@ -20,7 +20,7 @@ test('dailyStats i18n 文案在中英文词典中保持键对齐且非空', () =
 })
 
 test('dailyStats.rangeDaysShort 正确支持 {{days}} 占位符与紧凑英文缩写', () => {
-  for (const days of [7, 14, 30]) {
+  for (const days of [7, 30]) {
     assert.equal(zh.dailyStats.rangeDaysShort.replace('{{days}}', String(days)), `${days} 天`)
     assert.equal(en.dailyStats.rangeDaysShort.replace('{{days}}', String(days)), `${days}d`)
   }

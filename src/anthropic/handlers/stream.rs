@@ -68,6 +68,7 @@ pub(crate) async fn handle_stream_request(
     // 计时起点：发起上游请求之前（与 nonstream.rs 口径一致，对齐 codex2cc 的 TTFT 实现），
     // 首字/耗时均包含上游建连与故障转移耗时；ctx 计时统一用 std Instant，与 tokio 时间源无关
     let request_started_at = std::time::Instant::now();
+    let scale = crate::model::client_token_scale::ClientTokenScale::current();
 
     // 结果守卫：覆盖「建连 / 故障转移」到「流读完」的全程。未走到终点就被丢弃
     // （客户端断开使 SSE 流被丢弃）记为客户端取消；已知失败在对应分支显式 fail。
@@ -136,7 +137,7 @@ pub(crate) async fn handle_stream_request(
     }
 
     // 创建流处理上下文
-    let mut ctx = StreamContext::new_with_thinking(model, input_tokens, thinking_enabled)
+    let mut ctx = StreamContext::new_with_scale(model, input_tokens, thinking_enabled, scale)
         .with_request_guard(request_guard)
         .with_token_manager(provider.token_manager_arc())
         .with_round_identity(credential_id, credential_identity_version)

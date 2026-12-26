@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 
-use super::calib::{NEAR_EMPTY_OUTPUT_THRESHOLD, scale_for_client};
+use super::calib::NEAR_EMPTY_OUTPUT_THRESHOLD;
+use crate::model::client_token_scale::ClientTokenScale;
 
 /// SSE 事件
 #[derive(Debug, Clone)]
@@ -279,7 +280,7 @@ impl SseStateManager {
         cache_creation_5m_input_tokens: Option<i32>,
         cache_creation_1h_input_tokens: Option<i32>,
         credits_used: Option<f64>,
-        model: &str,
+        scale: ClientTokenScale,
     ) -> Vec<SseEvent> {
         let mut events = Vec::new();
 
@@ -352,44 +353,31 @@ impl SseStateManager {
 
             let mut usage = serde_json::Map::new();
             // 客户端展示缩放（output_tokens 不缩放，避免影响 max_tokens 计算）
-            usage.insert(
-                "input_tokens".into(),
-                json!(scale_for_client(input_tokens, model)),
-            );
+            usage.insert("input_tokens".into(), json!(scale.apply(input_tokens)));
             usage.insert("output_tokens".into(), json!(output_tokens));
-            if let Some(v) = cache_creation_input_tokens {
-                usage.insert(
-                    "cache_creation_input_tokens".into(),
-                    json!(scale_for_client(v, model)),
-                );
-            }
             if let Some(v) = cache_read_input_tokens {
-                usage.insert(
-                    "cache_read_input_tokens".into(),
-                    json!(scale_for_client(v, model)),
-                );
+                usage.insert("cache_read_input_tokens".into(), json!(scale.apply(v)));
             }
             // 与非流式响应对齐：输出 ephemeral 5m/1h 嵌套字段
             if cache_creation_input_tokens.is_some()
                 || cache_creation_5m_input_tokens.is_some()
                 || cache_creation_1h_input_tokens.is_some()
             {
-                let mut cc = serde_json::Map::new();
-                cc.insert(
-                    "ephemeral_5m_input_tokens".into(),
-                    json!(scale_for_client(
-                        cache_creation_5m_input_tokens.unwrap_or(0),
-                        model
-                    )),
+                let hour = cache_creation_1h_input_tokens.unwrap_or(0);
+                let total = cache_creation_input_tokens.unwrap_or_else(|| {
+                    cache_creation_5m_input_tokens
+                        .unwrap_or(0)
+                        .saturating_add(hour)
+                });
+                let (creation, five, hour) = scale.scale_creation(total, hour);
+                usage.insert("cache_creation_input_tokens".into(), json!(creation));
+                usage.insert(
+                    "cache_creation".into(),
+                    json!({
+                        "ephemeral_5m_input_tokens": five,
+                        "ephemeral_1h_input_tokens": hour,
+                    }),
                 );
-                cc.insert(
-                    "ephemeral_1h_input_tokens".into(),
-                    json!(scale_for_client(
-                        cache_creation_1h_input_tokens.unwrap_or(0),
-                        model
-                    )),
-                );
-                usage.insert("cache_creation".into(), serde_json::Value::Object(cc));
             }
             if let Some(p) = context_usage_percentage {
                 usage.insert("contextUsagePercentage".into(), json!(p));

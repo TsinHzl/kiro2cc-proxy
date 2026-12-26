@@ -21,4 +21,5 @@ mod tests;
 
 pub use core::KiroProvider;
 pub(crate) use errors::UpstreamThrottled;
+pub(crate) use retry::InputTooLong;
 pub use test_connection::{ProbeOutcome, TestConnectionProbe};

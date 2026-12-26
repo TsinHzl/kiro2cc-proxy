@@ -105,8 +105,6 @@ export function AccountRow({
   const visual = ACCOUNT_STATE_VISUAL[state]
   const label = accountLabel(credential)
   const displayName = credential.nickname || t('credentials.accountFallbackName', { id: credential.id })
-  // 首字符按码点取，避免 emoji / 代理对昵称被截半
-  const initial = [...label][0] ?? '#'
   // 消费百分比：支持超额显示真实比例
   const usedPct = balance ? Math.max(0, balance.usagePercentage) : null
   // 已用额度绝对值：优先取 currentUsage（真实已用额度，支持超额），降级使用 usageLimit - remaining
@@ -248,9 +246,13 @@ export function AccountRow({
         <div className="flex min-w-0 items-center gap-2.5">
           <div
             aria-hidden="true"
-            className={`grid size-7 flex-none place-items-center rounded-[8px] text-[11px] font-semibold tracking-[-0.02em] ring-[0.5px] ring-inset ring-hairline/70 ${visual.avatarClass}`}
+            className="grid size-7 flex-none place-items-center overflow-hidden rounded-[8px] ring-[0.5px] ring-inset ring-hairline/70"
           >
-            {initial}
+            <img
+              src={`${import.meta.env.BASE_URL}logo-aurora-light.svg`}
+              alt=""
+              className="size-full object-cover"
+            />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-ink">

@@ -1,0 +1,51 @@
+docker-compose.yml
+  2e318e9ef7a4ad1b 13-14
+README.md
+  2e318e9ef7a4ad1b 762
+src/anthropic/handlers/stream.rs
+  2e318e9ef7a4ad1b 503-506
+src/model/config.rs
+  2e318e9ef7a4ad1b 260-263,313-316,408,607-611,760-766
+src/kiro/provider/core.rs
+  2e318e9ef7a4ad1b 12,49-61,99-100,152-156
+config.example.json
+  2e318e9ef7a4ad1b 7-8
+README.en.md
+  2e318e9ef7a4ad1b 728
+Dockerfile
+  2e318e9ef7a4ad1b 44
+src/anthropic/stream/tests/context.rs
+  2e318e9ef7a4ad1b 39-62
+src/http_client.rs
+  2e318e9ef7a4ad1b 40-49,95-98,109-114
+src/main.rs
+  2e318e9ef7a4ad1b 208-211
+src/anthropic/handlers/nonstream.rs
+  2e318e9ef7a4ad1b 232-239,457,507-509,515-517,569-580,888-892
+src/kiro/model/events/base.rs
+  2e318e9ef7a4ad1b 192-199
+src/anthropic/stream/context/mod.rs
+  2e318e9ef7a4ad1b 129-132,202-203,1050-1072
+web-ui/admin-ui/src/hooks/use-log-stream.ts
+  2e318e9ef7a4ad1b 91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "b7c24d97468077290b3de719f34b7a67f1a064ce",
+  "prompts": {
+    "2e318e9ef7a4ad1b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4a2655d-408f-4647-8b0a-dfc0e3aeeda5",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 176,
+      "total_deletions": 16,
+      "accepted_lines": 175,
+      "overriden_lines": 0
+    }
+  }
+}

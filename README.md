@@ -1262,6 +1262,8 @@ MIT
 
 本项目基于 [kiro.rs](https://github.com/hank9999/kiro.rs) 二次开发，感谢原作者的开源贡献。
 
+图片生成功能参考并借鉴了 [codex2api](https://github.com/james-6-23/codex2api) 的实现，感谢其开源贡献。
+
 感谢所有为本项目做出贡献的开发者（排名不分先后）：
 
 [jayus71](https://github.com/jayus71) — [#53](https://github.com/TsinHzl/kiro2cc-proxy/pull/53)；[fhy12130-afk](https://github.com/fhy12130-afk) — [#82](https://github.com/TsinHzl/kiro2cc-proxy/pull/82), [#72](https://github.com/TsinHzl/kiro2cc-proxy/pull/72), [#50](https://github.com/TsinHzl/kiro2cc-proxy/pull/50)；[kosuke-zhang](https://github.com/kosuke-zhang) — [#28](https://github.com/TsinHzl/kiro2cc-proxy/pull/28)；[lqzhgood](https://github.com/lqzhgood) — [#37](https://github.com/TsinHzl/kiro2cc-proxy/pull/37), [#35](https://github.com/TsinHzl/kiro2cc-proxy/pull/35), [#33](https://github.com/TsinHzl/kiro2cc-proxy/pull/33)；[xhsngdsan](https://github.com/xhsngdsan)；[zbjincheng](https://github.com/zbjincheng) — [#75](https://github.com/TsinHzl/kiro2cc-proxy/pull/75), [#41](https://github.com/TsinHzl/kiro2cc-proxy/pull/41)；[legendtang](https://github.com/legendtang) — [#83](https://github.com/TsinHzl/kiro2cc-proxy/pull/83)；[Lijuan869](https://github.com/Lijuan869) — [#80](https://github.com/TsinHzl/kiro2cc-proxy/pull/80)；[xuyooo](https://github.com/xuyooo) — [#88](https://github.com/TsinHzl/kiro2cc-proxy/pull/88)

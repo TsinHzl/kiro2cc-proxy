@@ -1,0 +1,25 @@
+README.en.md
+  369dc35e3a4451ef 1230-1231
+README.md
+  369dc35e3a4451ef 1265-1266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4e000edda62308d27f4cc3bbe3c04cee790a43fd",
+  "prompts": {
+    "369dc35e3a4451ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7b80e16-ca4c-48e0-bdf5-ae88cf9addd0",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 4,
+      "total_deletions": 0,
+      "accepted_lines": 4,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -4,7 +4,6 @@ import {
   ClipboardCopy,
   Copy,
   Download,
-  Expand,
   ImagePlus,
   Pencil,
   RefreshCcw,
@@ -290,10 +289,6 @@ export function StudioCanvas({
 
             {/* 悬浮 dock 工具栏 */}
             <div className="absolute bottom-0 left-1/2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-[12px] bg-glass-pop px-2 py-1.5 shadow-pop backdrop-blur">
-              <Button type="button" variant="ghost" size="sm" disabled={!activeSrc} onClick={() => setLightboxId(activeAsset.id)}>
-                <Expand className="size-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">{t('imageGen.canvas.zoomPreview')}</span>
-              </Button>
               <Button type="button" size="sm" onClick={() => onDownload(activeAsset)}>
                 <Download className="size-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">{t('imageGen.canvas.download')}</span>

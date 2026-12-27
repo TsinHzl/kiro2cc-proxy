@@ -139,9 +139,9 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
         <div className="flex min-w-0 items-center gap-2.5">
           <div
             aria-hidden="true"
-            className="grid size-7 flex-none place-items-center rounded-[8px] bg-surface-3 text-ink-2 ring-[0.5px] ring-inset ring-hairline/70"
+            className="grid size-7 flex-none place-items-center overflow-hidden rounded-[8px] ring-[0.5px] ring-inset ring-hairline/70"
           >
-            <CodexIcon className="size-4" />
+            <CodexIcon className="size-full" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-ink">

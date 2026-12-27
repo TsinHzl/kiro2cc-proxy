@@ -115,6 +115,8 @@ export interface SegmentedProps<T extends string> {
   options: SegmentedOption<T>[]
   /** 尺寸：default 用于工具栏/弹窗；sm 用于页头面包屑行等紧凑场景 */
   size?: 'default' | 'sm'
+  /** 外观：default 为灰色轨道；transparent 轨道透明，选中项为品牌浅色胶囊 */
+  appearance?: 'default' | 'transparent'
 }
 
 /**
@@ -127,15 +129,19 @@ export function Segmented<T extends string>({
   groupLabel,
   options,
   size = 'default',
+  appearance = 'default',
 }: SegmentedProps<T>) {
   const compact = size === 'sm'
+  const transparent = appearance === 'transparent'
   return (
     <div
       role="radiogroup"
       aria-label={groupLabel}
-      className={`flex shrink-0 max-md:max-w-full max-md:overflow-x-auto gap-0.5 bg-surface-3 bg-track-glass p-0.5 ${
+      className={cn(
+        'flex shrink-0 max-md:max-w-full max-md:overflow-x-auto p-0.5',
+        transparent ? 'gap-1 bg-transparent' : 'gap-0.5 bg-surface-3 bg-track-glass',
         compact ? 'rounded-[6px]' : 'rounded-[8px]'
-      }`}
+      )}
     >
       {options.map((opt) => {
         const on = value === opt.key
@@ -146,11 +152,17 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={on}
             onClick={() => onChange(opt.key)}
-            className={`flex items-center whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-              compact ? 'h-[17px] gap-1 rounded-[5px] px-2 text-[11px]' : 'h-[27px] gap-[5px] rounded-[6px] px-2.5 text-[12px]'
-            } ${
-              on ? 'bg-surface bg-control-glass font-semibold text-ink shadow-hair' : 'font-medium text-ink-2 hover:text-ink'
-            }`}
+            className={cn(
+              'flex items-center whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+              compact ? 'h-[17px] gap-1 rounded-[5px] px-2 text-[11px]' : 'h-[27px] gap-[5px] rounded-[6px] px-2.5 text-[12px]',
+              transparent
+                ? on
+                  ? 'bg-brand-soft font-semibold text-brand shadow-[inset_0_0_0_0.5px_var(--brand-line)]'
+                  : 'font-medium text-ink-2 hover:bg-[color-mix(in_srgb,var(--brand-soft)_45%,transparent)] hover:text-ink'
+                : on
+                  ? 'bg-surface bg-control-glass font-semibold text-ink shadow-hair'
+                  : 'font-medium text-ink-2 hover:text-ink'
+            )}
           >
             {opt.pipClass && <span aria-hidden="true" className={`size-[5px] shrink-0 rounded-full ${opt.pipClass}`} />}
             {opt.icon && (

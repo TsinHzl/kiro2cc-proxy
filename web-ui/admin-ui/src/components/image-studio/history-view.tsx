@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useEffect, useState } from 'react'
-import { Download, Eye, ImagePlus, Pencil, RefreshCcw, Trash2 } from 'lucide-react'
+import { Copy, Download, Eye, ImagePlus, Pencil, RefreshCcw, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Badge } from '@/components/ui/badge'
@@ -173,8 +173,8 @@ export function HistoryView({
                         </Button>
                       </>
                     )}
-                    <Button type="button" variant="ghost" size="sm" onClick={() => onCopyPrompt(job.prompt)}>
-                      {t('imageGen.canvas.copyPrompt')}
+                    <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={t('imageGen.canvas.copyPrompt')} title={t('imageGen.canvas.copyPrompt')} onClick={() => onCopyPrompt(job.prompt)}>
+                      <Copy className="size-3.5" aria-hidden="true" />
                     </Button>
                     <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={t('imageGen.canvas.fillForm')} title={t('imageGen.canvas.fillForm')} onClick={() => onFillForm(job)}>
                       <Pencil className="size-3.5" aria-hidden="true" />

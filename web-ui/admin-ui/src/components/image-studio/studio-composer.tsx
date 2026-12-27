@@ -312,25 +312,24 @@ export function StudioComposer({
 
       <div className="flex flex-col gap-4 p-4">
         {/* 文生图 / 图生图 */}
-        <div className="rounded-[9px] bg-surface-3 p-0.5">
-          <Segmented<ImageMode>
-            value={draft.mode}
-            onChange={(mode) => onChange({ mode })}
-            groupLabel={t('imageGen.composer.title')}
-            options={[
-              {
-                key: 'generate',
-                label: t('imageGen.composer.textToImage'),
-                icon: <Wand2 className="size-3.5" aria-hidden="true" />,
-              },
-              {
-                key: 'edit',
-                label: t('imageGen.composer.imageToImage'),
-                icon: <Images className="size-3.5" aria-hidden="true" />,
-              },
-            ]}
-          />
-        </div>
+        <Segmented<ImageMode>
+          appearance="transparent"
+          value={draft.mode}
+          onChange={(mode) => onChange({ mode })}
+          groupLabel={t('imageGen.composer.title')}
+          options={[
+            {
+              key: 'generate',
+              label: t('imageGen.composer.textToImage'),
+              icon: <Wand2 className="size-3.5" aria-hidden="true" />,
+            },
+            {
+              key: 'edit',
+              label: t('imageGen.composer.imageToImage'),
+              icon: <Images className="size-3.5" aria-hidden="true" />,
+            },
+          ]}
+        />
 
         {/* 提示词 */}
         <div>

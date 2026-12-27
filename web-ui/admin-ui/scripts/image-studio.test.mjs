@@ -241,9 +241,9 @@ test('侧边栏「生图」菜单组装与 codexEnabled 关闭回退纯函数', 
   assert.ok(!offItems.some((i) => i.key === 'imagegen'))
 
   const onItems = nav.buildMainNavItems({ ...baseArgs, codexEnabled: true, activeTab: 'imagegen' })
-  assert.deepEqual(onItems.map((i) => i.key), ['credentials', 'apikeys', 'daily', 'models', 'chat', 'imagegen'])
-  assert.equal(onItems[5].label, '图片生成')
-  assert.equal(onItems[5].active, true)
+  assert.deepEqual(onItems.map((i) => i.key), ['credentials', 'apikeys', 'daily', 'models', 'imagegen', 'chat'])
+  assert.equal(onItems[4].label, '图片生成')
+  assert.equal(onItems[4].active, true)
 
   assert.equal(nav.resolveDashboardTabAfterCodexToggle('imagegen', false), 'credentials')
   assert.equal(nav.resolveDashboardTabAfterCodexToggle('imagegen', true), 'imagegen')

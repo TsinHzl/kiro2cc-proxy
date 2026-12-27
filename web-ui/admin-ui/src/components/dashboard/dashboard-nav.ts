@@ -38,12 +38,12 @@ export interface MainNavLabels<Icon = unknown> {
 }
 
 /**
- * 组装「主要」分组菜单：当且仅当 codexEnabled 开启时在「对话」（chat）之后追加「生图」项。
+ * 组装「主要」分组菜单：仅在 codexEnabled 开启时将「图片生成」放在「对话」之前。
  * 其余菜单项与顺序保持不变。
  */
 export function buildMainNavItems<Icon>(cfg: MainNavLabels<Icon>): MainNavItem<Icon>[] {
-  const base: MainNavItem<Icon>[] = [cfg.credentials, cfg.apiKeys, cfg.daily, cfg.models, cfg.chat]
-  if (!cfg.codexEnabled) return base
+  const base: MainNavItem<Icon>[] = [cfg.credentials, cfg.apiKeys, cfg.daily, cfg.models]
+  if (!cfg.codexEnabled) return [...base, cfg.chat]
   return [
     ...base,
     {
@@ -54,6 +54,7 @@ export function buildMainNavItems<Icon>(cfg: MainNavLabels<Icon>): MainNavItem<I
       active: cfg.activeTab === 'imagegen',
       onClick: cfg.onSelectImageGen,
     },
+    cfg.chat,
   ]
 }
 

@@ -1,0 +1,33 @@
+web-ui/admin-ui/src/components/api-key-detail-page.tsx
+  369dc35e3a4451ef 187
+web-ui/admin-ui/src/types/api.ts
+  369dc35e3a4451ef 255
+src/model/usage/tests.rs
+  369dc35e3a4451ef 2383-2447
+src/model/usage/daily.rs
+  369dc35e3a4451ef 485,490-494,498-509
+web-ui/admin-ui/src/components/model-agg-panel.tsx
+  369dc35e3a4451ef 116
+src/model/usage/mod.rs
+  369dc35e3a4451ef 175-177,818,821-825,855-866
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "3d5f80916d35393d702033da54b9a873d783f2f8",
+  "prompts": {
+    "369dc35e3a4451ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7b80e16-ca4c-48e0-bdf5-ae88cf9addd0",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 110,
+      "total_deletions": 27,
+      "accepted_lines": 108,
+      "overriden_lines": 0
+    }
+  }
+}

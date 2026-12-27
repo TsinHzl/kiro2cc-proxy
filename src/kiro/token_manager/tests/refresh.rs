@@ -13,6 +13,32 @@ pub(crate) mod tests {
 
     use crate::kiro::model::credentials::KiroCredentials;
 
+    #[tokio::test]
+    async fn test_refresh_429_returns_throttled_error() {
+        let endpoint = spawn_single_response_server(429, "{}").await;
+        let credentials = KiroCredentials {
+            auth_method: Some("external_idp".to_string()),
+            refresh_token: Some("short-refresh-token".to_string()),
+            client_id: Some("client-id".to_string()),
+            token_endpoint: Some(endpoint),
+            ..Default::default()
+        };
+
+        let err = super::super::super::refresh::refresh_token(
+            &credentials,
+            &crate::model::config::Config::default(),
+            None,
+        )
+        .await
+        .unwrap_err();
+
+        assert!(
+            err.downcast_ref::<super::super::super::refresh::RefreshThrottledError>()
+                .is_some(),
+            "实际: {err}"
+        );
+    }
+
     #[test]
     fn test_validate_refresh_token_missing() {
         let credentials = KiroCredentials::default();

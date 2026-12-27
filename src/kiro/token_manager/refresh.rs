@@ -94,6 +94,18 @@ impl std::fmt::Display for RefreshTokenInvalidError {
     }
 }
 
+/// 刷新接口返回 429：限流是瞬时状态，不计入刷新失败次数
+#[derive(Debug)]
+pub(crate) struct RefreshThrottledError;
+
+impl std::fmt::Display for RefreshThrottledError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "刷新 Token 被限流（429）")
+    }
+}
+
+impl std::error::Error for RefreshThrottledError {}
+
 /// 账号不支持 getUsageLimits 查询（如 BuilderId 个人账号），区别于认证失败等可重试错误
 #[derive(Debug)]
 pub(crate) struct UsageLimitsUnsupportedError;
@@ -269,10 +281,12 @@ async fn refresh_social_token(
         if is_invalid_grant_response(status.as_u16(), &body_text) {
             return Err(RefreshTokenInvalidError.into());
         }
+        if status.as_u16() == 429 {
+            return Err(RefreshThrottledError.into());
+        }
         let error_msg = match status.as_u16() {
             401 => "OAuth 凭证已过期或无效，需要重新认证",
             403 => "权限不足，无法刷新 Token",
-            429 => "请求过于频繁，已被限流",
             500..=599 => "服务器错误，AWS OAuth 服务暂时不可用",
             _ => "Token 刷新失败",
         };
@@ -386,10 +400,12 @@ async fn refresh_idc_token(
         if is_invalid_grant_response(status.as_u16(), &body_text) {
             return Err(RefreshTokenInvalidError.into());
         }
+        if status.as_u16() == 429 {
+            return Err(RefreshThrottledError.into());
+        }
         let error_msg = match status.as_u16() {
             401 => "IdC 凭证已过期或无效，需要重新认证",
             403 => "权限不足，无法刷新 Token",
-            429 => "请求过于频繁，已被限流",
             500..=599 => "服务器错误，AWS OIDC 服务暂时不可用",
             _ => "IdC Token 刷新失败",
         };
@@ -477,11 +493,13 @@ async fn refresh_external_idp_token(
         if is_invalid_grant_response(status.as_u16(), &body_text) {
             return Err(RefreshTokenInvalidError.into());
         }
+        if status.as_u16() == 429 {
+            return Err(RefreshThrottledError.into());
+        }
         let error_msg = match status.as_u16() {
             400 => "external_idp token 请求参数错误（400）",
             401 => "external_idp 凭证已过期或无效，需要重新认证（401）",
             403 => "权限不足，无法刷新 Token（403）",
-            429 => "请求过于频繁，已被限流（429）",
             500..=599 => "IdP 服务器错误，暂时不可用",
             _ => "external_idp Token 刷新失败",
         };

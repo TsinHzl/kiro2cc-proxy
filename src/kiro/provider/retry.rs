@@ -319,6 +319,9 @@ impl KiroProvider {
                         e
                     );
                     last_error = Some(e.into());
+                    if !throttled_in_request.contains(&ctx.id) {
+                        throttled_in_request.push(ctx.id);
+                    }
                     if attempt + 1 < max_retries {
                         drop(_cred_permit);
                         drop(_permit);

@@ -1,8 +1,8 @@
 //! MultiTokenManager 核心：构造初始化、配置读取、每凭据 RPM 上限等基础能力。
 use super::super::entry::{CredentialEntry, DisabledReason, HealthStatus};
 use super::super::refresh::{
-    KIRO_HTTP_SHORT_TIMEOUT_SECS, RefreshTokenInvalidError, is_token_expired,
-    is_token_expiring_soon, refresh_token_with_client,
+    KIRO_HTTP_SHORT_TIMEOUT_SECS, RefreshThrottledError, RefreshTokenInvalidError,
+    is_token_expired, is_token_expiring_soon, refresh_token_with_client,
 };
 use super::super::types::{
     CallContext, HTTP_CLIENT_CACHE_MAX_ENTRIES, MAX_STICKY_CACHE_ENTRIES, MultiTokenManager,
@@ -728,7 +728,7 @@ impl MultiTokenManager {
 
                     if e.downcast_ref::<RefreshTokenInvalidError>().is_some() {
                         self.report_refresh_token_invalid(id);
-                    } else {
+                    } else if e.downcast_ref::<RefreshThrottledError>().is_none() {
                         self.report_refresh_failure(id);
                     }
 
@@ -792,7 +792,7 @@ impl MultiTokenManager {
 
                     if e.downcast_ref::<RefreshTokenInvalidError>().is_some() {
                         self.report_refresh_token_invalid(id);
-                    } else {
+                    } else if e.downcast_ref::<RefreshThrottledError>().is_none() {
                         self.report_refresh_failure(id);
                     }
 
@@ -927,7 +927,7 @@ impl MultiTokenManager {
 
                     if e.downcast_ref::<RefreshTokenInvalidError>().is_some() {
                         self.report_refresh_token_invalid(id);
-                    } else {
+                    } else if e.downcast_ref::<RefreshThrottledError>().is_none() {
                         self.report_refresh_failure(id);
                     }
 

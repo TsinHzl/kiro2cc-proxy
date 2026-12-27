@@ -1,0 +1,25 @@
+src/anthropic/converter/tests/tools.rs
+  2e318e9ef7a4ad1b 670-691
+src/anthropic/converter/message.rs
+  2e318e9ef7a4ad1b 10,161-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "affa1222311c3edd40fe0388a91a2902c32fb2f1",
+  "prompts": {
+    "2e318e9ef7a4ad1b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4a2655d-408f-4647-8b0a-dfc0e3aeeda5",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 27,
+      "overriden_lines": 0
+    }
+  }
+}

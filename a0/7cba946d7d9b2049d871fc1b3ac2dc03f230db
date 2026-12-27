@@ -1,0 +1,29 @@
+src/kiro/provider/retry.rs
+  2e318e9ef7a4ad1b 322-324
+src/kiro/token_manager/refresh.rs
+  2e318e9ef7a4ad1b 97-108,284-286,403-405,496-498
+src/kiro/token_manager/manager/core.rs
+  2e318e9ef7a4ad1b 4-5,731,795,930
+src/kiro/token_manager/tests/refresh.rs
+  2e318e9ef7a4ad1b 16-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a07cba946d7d9b2049d871fc1b3ac2dc03f230db",
+  "prompts": {
+    "2e318e9ef7a4ad1b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4a2655d-408f-4647-8b0a-dfc0e3aeeda5",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 89,
+      "total_deletions": 14,
+      "accepted_lines": 85,
+      "overriden_lines": 0
+    }
+  }
+}

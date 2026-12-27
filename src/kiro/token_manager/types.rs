@@ -267,6 +267,9 @@ pub(crate) const MAX_STICKY_CACHE_ENTRIES: usize = 10_000;
 /// 新会话避让该账号；过早解绑会让长会话反复丢失 prompt cache，反而放大限流。
 pub(crate) const STICKY_THROTTLE_EVICT_THRESHOLD: u32 = 3;
 
+/// 429 产生的轮转偏移有效期，过期后账号重新参与轮询
+pub(crate) const ROTATION_BIAS_TTL: StdDuration = StdDuration::from_secs(60);
+
 pub(crate) const TOKEN_REFRESH_COOLDOWN: StdDuration = StdDuration::from_secs(30);
 
 /// Sticky cache 条目：记录会话到账号的绑定关系

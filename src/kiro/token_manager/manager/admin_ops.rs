@@ -1086,6 +1086,7 @@ impl MultiTokenManager {
                 last_throttled_wall: None,
                 last_refreshed_at: None,
                 rotation_bias: 0,
+                rotation_biased_at: None,
                 quota_exhausted_at: None,
                 quota_reset_at: None,
                 quota_reserve_fingerprint: None,

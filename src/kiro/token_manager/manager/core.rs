@@ -6,7 +6,8 @@ use super::super::refresh::{
 };
 use super::super::types::{
     CallContext, HTTP_CLIENT_CACHE_MAX_ENTRIES, MAX_STICKY_CACHE_ENTRIES, MultiTokenManager,
-    STICKY_CACHE_TTL, STICKY_THROTTLE_EVICT_THRESHOLD, StickyCacheEntry, TOKEN_REFRESH_COOLDOWN,
+    ROTATION_BIAS_TTL, STICKY_CACHE_TTL, STICKY_THROTTLE_EVICT_THRESHOLD, StickyCacheEntry,
+    TOKEN_REFRESH_COOLDOWN,
 };
 use std::sync::Arc;
 
@@ -142,6 +143,7 @@ impl MultiTokenManager {
                     last_throttled_wall: None,
                     last_refreshed_at: None,
                     rotation_bias: 0,
+                    rotation_biased_at: None,
                     quota_exhausted_at: None,
                     quota_reset_at: None,
                     quota_reserve_fingerprint: None,
@@ -511,7 +513,15 @@ impl MultiTokenManager {
         model: Option<&str>,
         allowed_ids: &[u64],
     ) -> Option<(u64, KiroCredentials, u64)> {
-        let entries = self.entries.lock();
+        let mut entries = self.entries.lock();
+        for e in entries.iter_mut() {
+            if e.rotation_biased_at
+                .is_some_and(|t| t.elapsed() >= ROTATION_BIAS_TTL)
+            {
+                e.rotation_bias = 0;
+                e.rotation_biased_at = None;
+            }
+        }
 
         // 过滤可用账号
         let available: Vec<_> = entries

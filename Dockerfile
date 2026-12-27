@@ -1,14 +1,14 @@
 FROM node:22-alpine AS frontend-builder
 
 WORKDIR /app/web-ui/admin-ui
-COPY web-ui/admin-ui/package.json ./
-RUN npm install -g pnpm && pnpm install --ignore-scripts
+COPY web-ui/admin-ui/package.json web-ui/admin-ui/pnpm-lock.yaml ./
+RUN npm install -g pnpm@9 && pnpm install --frozen-lockfile --ignore-scripts
 COPY web-ui/admin-ui ./
 RUN pnpm build
 
 WORKDIR /app/web-ui/user-ui
-COPY web-ui/user-ui/package.json ./
-RUN npm install
+COPY web-ui/user-ui/package.json web-ui/user-ui/package-lock.json ./
+RUN npm ci --replace-registry-host=always
 COPY web-ui/user-ui ./
 RUN npm run build
 
@@ -17,13 +17,13 @@ FROM rust:1-alpine AS builder
 RUN apk add --no-cache musl-dev openssl-dev openssl-libs-static
 
 WORKDIR /app
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY assets ./assets
 COPY --from=frontend-builder /app/web-ui/admin-ui/dist /app/web-ui/admin-ui/dist
 COPY --from=frontend-builder /app/web-ui/user-ui/dist /app/web-ui/user-ui/dist
 
-RUN cargo build --release
+RUN cargo build --release --locked
 
 FROM alpine:3.21
 

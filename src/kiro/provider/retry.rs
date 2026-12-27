@@ -409,6 +409,9 @@ impl KiroProvider {
                     ));
                     continue;
                 }
+                if let Some(ref store) = self.failure_log_store {
+                    store.record(ctx.id, "api", status.as_u16(), body);
+                }
                 if let Some(limit) = InputTooLong::from_bad_request(&raw_error) {
                     tracing::warn!(
                         credential = ctx.id, ?model, endpoint = ?endpoint.name,

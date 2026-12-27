@@ -33,8 +33,10 @@ pub(crate) struct CredentialEntry {
     pub(crate) last_throttled_wall: Option<DateTime<Utc>>,
     /// 最后一次 token 刷新时间（用于冷却期控制）
     pub(crate) last_refreshed_at: Option<Instant>,
-    /// 轮转偏移量：429 时 +1，成功时清零；选择账号时优先选 bias 最小的
+    /// 轮转偏移量：429 时 +1，成功或超过 ROTATION_BIAS_TTL 后清零；选择账号时优先选 bias 最小的
     pub(crate) rotation_bias: u32,
+    /// 最后一次递增 rotation_bias 的时间（仅内存中）
+    pub(crate) rotation_biased_at: Option<Instant>,
     /// 被判定额度用尽或触达保留底线的时间（UTC，持久化），用于跨自然月后自动恢复
     pub(crate) quota_exhausted_at: Option<DateTime<Utc>>,
     /// 上游返回的下次额度重置时间（UTC，持久化），优先于自然月判定用于自动恢复

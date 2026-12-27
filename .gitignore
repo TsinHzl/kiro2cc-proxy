@@ -18,7 +18,6 @@
 /web-ui/user-ui/dist/
 /web-ui/user-ui/tsconfig.tsbuildinfo
 /web-ui/user-ui/pnpm-lock.yaml
-/web-ui/user-ui/package-lock.json
 
 # Runtime files
 kiro-rs.pid

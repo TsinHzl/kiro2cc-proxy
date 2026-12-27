@@ -30,6 +30,7 @@ impl MultiTokenManager {
         let mut entries = self.entries.lock();
         if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
             entry.rotation_bias = entry.rotation_bias.saturating_add(1);
+            entry.rotation_biased_at = Some(Instant::now());
             tracing::debug!("账号 #{} rotation_bias 递增至 {}", id, entry.rotation_bias);
         }
     }

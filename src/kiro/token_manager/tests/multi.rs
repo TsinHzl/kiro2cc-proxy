@@ -7,6 +7,7 @@ pub(crate) mod tests {
 
     use super::super::super::types::{
         MAX_FAILURES_PER_CREDENTIAL, MultiTokenManager, QUOTA_EXHAUSTED_ALL_MARKER,
+        ROTATION_BIAS_TTL,
     };
 
     use crate::kiro::model::credentials::KiroCredentials;
@@ -39,6 +40,26 @@ pub(crate) mod tests {
             MultiTokenManager::new(config, vec![KiroCredentials::default()], None, None, false)
                 .unwrap();
         assert!(!manager.cli_protocol(), "Config 显式 false 应带入管理器");
+    }
+
+    #[tokio::test]
+    async fn test_balanced_rotation_bias_expires() {
+        // 429 产生的轮转偏移超过 TTL 后失效，账号重新参与 balanced 轮询
+        let mut config = Config::default();
+        config.load_balancing_mode = "balanced".to_string();
+        let creds = vec![make_valid_cred("t1"), make_valid_cred("t2")];
+        let manager = MultiTokenManager::new(config, creds, None, None, false).unwrap();
+
+        manager.report_throttled_for_rotation(1);
+        for _ in 0..2 {
+            assert_eq!(manager.acquire_context(None).await.unwrap().id, 2);
+        }
+
+        manager.entries.lock()[0].rotation_biased_at =
+            std::time::Instant::now().checked_sub(ROTATION_BIAS_TTL);
+        let first = manager.acquire_context(None).await.unwrap().id;
+        let second = manager.acquire_context(None).await.unwrap().id;
+        assert_ne!(first, second);
     }
 
     #[test]

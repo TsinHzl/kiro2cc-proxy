@@ -500,6 +500,10 @@ pub(super) fn create_sse_stream(
                                                 bridge_events.extend(sse_events);
                                             }
                                             events.extend(bridge_events);
+                                            if ctx.invalid_tool_input {
+                                                finished = true;
+                                                break;
+                                            }
                                         }
                                         Err(e) => {
                                             tracing::warn!(

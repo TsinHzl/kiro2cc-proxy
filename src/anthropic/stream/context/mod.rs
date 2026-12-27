@@ -126,6 +126,10 @@ pub struct StreamContext {
     round_metering_usage: Option<f64>,
     /// 已向 token_manager 提交的前序轮次 credits 累计和（供整轮展示汇总）
     settled_metering_total: f64,
+    /// 各工具调用已收到的参数分片，stop 时校验是否为合法 JSON
+    tool_input_buffers: HashMap<String, String>,
+    /// 上游返回过非法工具参数，响应已按错误结束
+    pub(crate) invalid_tool_input: bool,
 }
 
 impl StreamContext {
@@ -195,6 +199,8 @@ impl StreamContext {
             round_identity_version: None,
             round_metering_usage: None,
             settled_metering_total: 0.0,
+            tool_input_buffers: HashMap::new(),
+            invalid_tool_input: false,
         }
     }
 
@@ -1038,6 +1044,29 @@ impl StreamContext {
                 // （如同一 tool_use_id 在 stop 之后又收到迟到帧）。
                 self.visible_full_text.push_str(&tool_use.input);
                 events.push(delta_event);
+            }
+        }
+
+        self.tool_input_buffers
+            .entry(tool_use.tool_use_id.clone())
+            .or_default()
+            .push_str(&tool_use.input);
+        if tool_use.stop {
+            let input = self
+                .tool_input_buffers
+                .remove(&tool_use.tool_use_id)
+                .unwrap_or_default();
+            if !input.is_empty() && serde_json::from_str::<serde::de::IgnoredAny>(&input).is_err() {
+                self.invalid_tool_input = true;
+                let message = "Upstream returned invalid tool input. Please retry.";
+                self.fail_request(message);
+                events.push(SseEvent::new(
+                    "error",
+                    json!({
+                        "type": "error", "error": {"type": "api_error", "message": message}
+                    }),
+                ));
+                return events;
             }
         }
 

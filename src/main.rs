@@ -205,7 +205,10 @@ async fn main() {
     });
 
     if proxy_config.is_some() {
-        tracing::info!("已配置 HTTP 代理: {}", config.proxy_url.as_ref().unwrap());
+        tracing::info!(
+            "已配置 HTTP 代理: {}",
+            http_client::redact_proxy_url(config.proxy_url.as_ref().unwrap())
+        );
     }
 
     // 创建 MultiTokenManager 和 KiroProvider

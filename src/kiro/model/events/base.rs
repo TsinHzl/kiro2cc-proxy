@@ -189,7 +189,14 @@ impl Event {
                 let payload = super::CodeReferenceEvent::from_frame(&frame)?;
                 Ok(Self::CodeReference(payload))
             }
-            EventType::Unknown => Ok(Self::Unknown {}),
+            EventType::Unknown => {
+                tracing::debug!(
+                    "未知事件类型: {} ({} 字节)",
+                    event_type_str,
+                    frame.payload.len()
+                );
+                Ok(Self::Unknown {})
+            }
         }
     }
 

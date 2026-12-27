@@ -37,6 +37,16 @@ impl ProxyConfig {
     }
 }
 
+/// 去掉代理 URL 里的 `user:pass@`，用于日志
+pub(crate) fn redact_proxy_url(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").map_or(("", url), |(s, r)| (s, r));
+    match rest.rsplit_once('@') {
+        Some((_, host)) if scheme.is_empty() => format!("***@{host}"),
+        Some((_, host)) => format!("{scheme}://***@{host}"),
+        None => url.to_string(),
+    }
+}
+
 /// 构建 HTTP Client
 ///
 /// # Arguments
@@ -82,7 +92,10 @@ pub(crate) fn client_builder(
         }
 
         builder = builder.proxy(proxy);
-        tracing::debug!("HTTP Client 使用代理: {}", proxy_config.url);
+        tracing::debug!(
+            "HTTP Client 使用代理: {}",
+            redact_proxy_url(&proxy_config.url)
+        );
     }
 
     Ok(builder)
@@ -91,6 +104,13 @@ pub(crate) fn client_builder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_redact_proxy_url() {
+        assert_eq!(redact_proxy_url("http://u:p@w@host:1"), "http://***@host:1");
+        assert_eq!(redact_proxy_url("u:pw@host:1"), "***@host:1");
+        assert_eq!(redact_proxy_url("socks5://host:1"), "socks5://host:1");
+    }
 
     #[test]
     fn test_proxy_config_new() {

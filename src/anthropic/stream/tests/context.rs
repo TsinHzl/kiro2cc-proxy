@@ -36,6 +36,31 @@ mod tests {
     }
 
     #[test]
+    fn test_invalid_tool_input_ends_with_error() {
+        let mut ctx = StreamContext::new_with_thinking("test-model", 1, false);
+        let _ = ctx.generate_initial_events();
+        let events = ctx.process_tool_use(&crate::kiro::model::events::ToolUseEvent {
+            name: "Write".into(),
+            tool_use_id: "toolu_1".into(),
+            input: r#"{"path":"a"#.into(),
+            stop: true,
+        });
+        assert!(ctx.invalid_tool_input);
+        assert!(events.iter().any(|e| e.event == "error"));
+        // 前置空文本块会在这里正常关闭，只检查工具块没有被关闭
+        let tool_index = events
+            .iter()
+            .find(|e| e.data["content_block"]["type"] == "tool_use")
+            .map(|e| e.data["index"].clone())
+            .expect("应有工具块的 content_block_start");
+        assert!(
+            !events
+                .iter()
+                .any(|e| { e.event == "content_block_stop" && e.data["index"] == tool_index })
+        );
+    }
+
+    #[test]
     fn test_empty_response_detected() {
         // 上游完全没发任何内容事件 → is_empty_response 为 true
         let mut ctx = StreamContext::new_with_thinking("test-model", 1, false);

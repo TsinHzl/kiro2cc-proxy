@@ -9,7 +9,7 @@ use reqwest::Client;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::http_client::{ProxyConfig, build_client};
+use crate::http_client::{ProxyConfig, client_builder};
 #[cfg(test)]
 use crate::kiro::endpoint::EndpointName;
 use crate::kiro::endpoint::{Endpoint, EndpointBucketRegistry};
@@ -45,6 +45,19 @@ pub(crate) const MAX_CONCURRENT_PER_CREDENTIAL: usize = 20;
 /// 故统一回 1000s：上游正常生成耗时不受影响（超时只是上限），
 /// 真正挂死的连接由 TCP keepalive 与客户端自身重试兜底。
 pub(crate) const UPSTREAM_TIMEOUT_SECS: u64 = 1000;
+
+/// 上游 Client：总超时之外再加读空闲超时（`read_timeout_secs` 为 0 时不加）
+fn build_upstream_client(
+    proxy: Option<&ProxyConfig>,
+    tls_backend: TlsBackend,
+    read_timeout_secs: u64,
+) -> anyhow::Result<Client> {
+    let mut builder = client_builder(proxy, UPSTREAM_TIMEOUT_SECS, tls_backend)?;
+    if read_timeout_secs > 0 {
+        builder = builder.read_timeout(std::time::Duration::from_secs(read_timeout_secs));
+    }
+    Ok(builder.build()?)
+}
 
 /// Kiro API Provider
 ///
@@ -83,7 +96,8 @@ impl KiroProvider {
     /// 创建带代理配置的 KiroProvider 实例
     pub fn with_proxy(token_manager: Arc<MultiTokenManager>, proxy: Option<ProxyConfig>) -> Self {
         let tls_backend = token_manager.config().tls_backend;
-        let initial_client = build_client(proxy.as_ref(), UPSTREAM_TIMEOUT_SECS, tls_backend)
+        let read_timeout = token_manager.config().upstream_read_timeout_secs;
+        let initial_client = build_upstream_client(proxy.as_ref(), tls_backend, read_timeout)
             .expect("创建 HTTP 客户端失败");
         let mut cache = HashMap::new();
         cache.insert(proxy.clone(), initial_client);
@@ -135,7 +149,11 @@ impl KiroProvider {
         if let Some(client) = self.client_cache.lock().get(&effective) {
             return Ok(client.clone());
         }
-        let client = build_client(effective.as_ref(), UPSTREAM_TIMEOUT_SECS, self.tls_backend)?;
+        let client = build_upstream_client(
+            effective.as_ref(),
+            self.tls_backend,
+            self.token_manager.config().upstream_read_timeout_secs,
+        )?;
         let mut cache = self.client_cache.lock();
         if let Some(existing) = cache.get(&effective) {
             return Ok(existing.clone());

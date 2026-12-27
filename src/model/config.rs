@@ -257,6 +257,10 @@ pub struct Config {
     #[serde(default = "default_credential_keep_alive_hours")]
     pub credential_keep_alive_hours: u32,
 
+    /// Kiro 上游读空闲超时（秒）：超过该时间没有读到任何数据就中断，0 表示不限制。重启生效。
+    #[serde(default = "default_upstream_read_timeout_secs")]
+    pub upstream_read_timeout_secs: u64,
+
     /// 分块写入约束的行数上限（issue #46）
     ///
     /// 请求带 Write / Edit / MultiEdit 工具时，代理在系统提示末尾追加“单次工具调用参数不超过
@@ -304,6 +308,10 @@ pub struct Config {
     /// 配置文件路径（运行时元数据，不写入 JSON）
     #[serde(skip)]
     config_path: Option<PathBuf>,
+}
+
+fn default_upstream_read_timeout_secs() -> u64 {
+    300
 }
 
 fn default_credential_keep_alive_hours() -> u32 {
@@ -397,6 +405,7 @@ impl Default for Config {
             redact_secrets: false,
             redact_personal: false,
             credential_keep_alive_hours: default_credential_keep_alive_hours(),
+            upstream_read_timeout_secs: default_upstream_read_timeout_secs(),
             write_chunking_max_lines: default_write_chunking_max_lines(),
             dump_kiro_body: false,
             cli_protocol: default_true(),
@@ -595,6 +604,11 @@ impl Config {
         {
             self.redact_personal = b;
         }
+        if let Ok(v) = env::var("UPSTREAM_READ_TIMEOUT_SECS")
+            && let Ok(n) = v.parse::<u64>()
+        {
+            self.upstream_read_timeout_secs = n;
+        }
         if let Ok(v) = env::var("CREDENTIAL_KEEP_ALIVE_HOURS")
             && let Ok(n) = v.parse::<u32>()
         {
@@ -740,6 +754,14 @@ mod tests {
         let config: Config =
             serde_json::from_str(r#"{"redactSecrets": true, "redactPersonal": true}"#).unwrap();
         assert!(config.redact_secrets && config.redact_personal);
+    }
+
+    #[test]
+    fn test_upstream_read_timeout_default_and_override() {
+        let c: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(c.upstream_read_timeout_secs, 300);
+        let c: Config = serde_json::from_str(r#"{"upstreamReadTimeoutSecs": 0}"#).unwrap();
+        assert_eq!(c.upstream_read_timeout_secs, 0);
     }
 
     #[test]

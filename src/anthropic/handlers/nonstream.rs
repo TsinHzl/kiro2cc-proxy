@@ -229,6 +229,14 @@ pub(crate) fn non_stream_bridge_step(
     (false, None)
 }
 
+/// 解析拼接完成的工具参数；空串视为无参数，非法 JSON 返回错误
+fn parse_tool_input(buffer: &str) -> Result<serde_json::Value, serde_json::Error> {
+    if buffer.is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    serde_json::from_str(buffer)
+}
+
 /// 一轮中的所有工具和帧均已闭合后，调用方才可派发下一轮搜索或提交记账。
 fn collect_non_stream_round(
     mut decoder: EventStreamDecoder,
@@ -446,6 +454,7 @@ pub(crate) async fn handle_non_stream_request(
     let mut intercepted_input_text = String::new();
 
     let mut body_bytes = body_bytes;
+    let mut invalid_tool_input = false;
     'rounds: loop {
         // 解析事件流（首次请求与每轮续请求共用同一套收集逻辑）
         let round_result = collect_non_stream_round(
@@ -495,17 +504,17 @@ pub(crate) async fn handle_non_stream_request(
 
                         // 如果是完整的工具调用，添加到列表
                         if tool_use.stop {
-                            let input: serde_json::Value = if buffer.is_empty() {
-                                serde_json::json!({})
-                            } else {
-                                serde_json::from_str(buffer).unwrap_or_else(|e| {
+                            let input = match parse_tool_input(buffer) {
+                                Ok(input) => input,
+                                Err(e) => {
                                     tracing::warn!(
                                         "工具输入 JSON 解析失败: {}, tool_use_id: {}",
                                         e,
                                         tool_use.tool_use_id
                                     );
-                                    serde_json::json!({})
-                                })
+                                    invalid_tool_input = true;
+                                    return;
+                                }
                             };
 
                             tool_uses.push(json!({
@@ -555,6 +564,18 @@ pub(crate) async fn handle_non_stream_request(
 
         if let Err(error) = round_result {
             return error.into_response();
+        }
+
+        if invalid_tool_input {
+            let message = "Upstream returned invalid tool input. Please retry.";
+            if let Some(guard) = request_guard.as_mut() {
+                guard.fail(message);
+            }
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(ErrorResponse::new("api_error", message)),
+            )
+                .into_response();
         }
 
         // 事件读取完毕：无待执行搜索 → 全部轮次结束，退出收集循环
@@ -862,6 +883,12 @@ pub(crate) async fn handle_non_stream_request(
 #[cfg(test)]
 mod native_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn parse_tool_input_rejects_truncated_json() {
+        assert_eq!(parse_tool_input("").unwrap(), serde_json::json!({}));
+        assert!(parse_tool_input(r#"{"path":"a"#).is_err());
+    }
 
     #[tokio::test]
     async fn nonstream_round_records_terminal_frame_and_tool_errors() {

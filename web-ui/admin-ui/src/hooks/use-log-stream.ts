@@ -88,7 +88,7 @@ export function useLogStream(enabled: boolean): {
 
     // 立即 REST 取快照，不等 SSE 建立：反向代理 / CDN 缓冲 SSE 时，EventSource 的
     // onopen 与 history 事件可能很久才到，等它们再取快照会导致日志页长时间空白
-    fetch(`/api/admin/logs/snapshot?api_key=${encodeURIComponent(apiKey)}&limit=${MAX_FRONT_LOGS}`)
+    fetch(`/api/admin/logs/snapshot?limit=${MAX_FRONT_LOGS}`, { headers: { 'x-api-key': apiKey } })
       .then((r) => {
         // 401：当前凭据失效，停止 SSE 与重连，避免旧密码反复触发认证失败把来源 IP 锁定
         if (r.status === 401 && mountedRef.current && storage.getApiKey() === apiKey) {

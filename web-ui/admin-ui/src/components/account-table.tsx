@@ -3,10 +3,11 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown, ArrowUp, ChevronsUpDown, SearchX } from 'lucide-react'
 import { DataCheckbox, PANEL, TH_BASE, TableScroll } from '@/components/table-kit'
+import { cn } from '@/lib/utils'
 import type { AccountSortKey, SortDirection } from '@/lib/account-state'
 
 /** 列宽（设计稿 colgroup）：账号列为 undefined = auto，吃掉剩余宽度 */
-const COLUMN_WIDTHS: (number | undefined)[] = [32, 42, undefined, 82, 92, 158, 98, 44, 78, 198]
+const COLUMN_WIDTHS: (number | undefined)[] = [32, 34, undefined, 82, 92, 158, 98, 44, 78, 198]
 /** 空状态行需要横跨全部列 */
 export const ACCOUNT_TABLE_COLUMNS = COLUMN_WIDTHS.length
 
@@ -88,7 +89,7 @@ export function AccountTable({
                 return (
                   <th
                     key={col.labelKey}
-                    className={`${TH_BASE} ${col.num ? 'text-right' : ''}`}
+                    className={cn(TH_BASE, col.labelKey === 'credentials.colId' && 'px-1.5', col.num && 'text-right')}
                     aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
                   >
                     {colSort ? (

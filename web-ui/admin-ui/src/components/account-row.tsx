@@ -33,7 +33,7 @@ import { useNowTick } from '@/hooks/use-now-tick'
 import { ACCOUNT_STATE_VISUAL, accountLabel, type AccountState } from '@/lib/account-state'
 import { formatAgo, formatCredits, localeTag } from '@/lib/locale'
 import { formatQuotaResetCountdown, isValidResetTimestamp } from '@/lib/quota-reset'
-import { extractErrorMessage, getSubscriptionColor } from '@/lib/utils'
+import { cn, extractErrorMessage, getSubscriptionColor } from '@/lib/utils'
 import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
 
 /** RPM 高压阈值：设计稿把 12 染成 danger、1–3 用 accent，取 10 作分界 */
@@ -235,7 +235,7 @@ export function AccountRow({
           label={t('credentials.selectRow', { name: label })}
         />
       </td>
-      <td className={CELL}>
+      <td className={cn(CELL, 'px-1.5')}>
         {/* 展示页内连续序号，真实 ID 悬停可见（参考 codex2api sequence 模式） */}
         <span className="font-mono text-[11.5px] font-medium text-ink-3" title={`ID ${credential.id}`}>
           {String(sequence).padStart(3, '0')}

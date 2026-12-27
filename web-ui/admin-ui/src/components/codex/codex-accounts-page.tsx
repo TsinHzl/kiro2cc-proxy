@@ -29,14 +29,14 @@ import {
   useSetCodexDisabled,
 } from '@/hooks/use-codex'
 import { formatCompactToken } from '@/lib/locale'
-import { extractErrorMessage } from '@/lib/utils'
+import { cn, extractErrorMessage } from '@/lib/utils'
 import type { CodexAccount } from '@/types/codex'
 
 type StatusFilter = 'all' | 'active' | 'rate_limited' | 'abnormal' | 'disabled'
 
 const ITEMS_PER_PAGE = 50
 /** 列宽：账号列 auto 吃掉剩余宽度 */
-const COLUMN_WIDTHS: (number | undefined)[] = [32, 42, undefined, 132, 120, 164, 120, 190, 223]
+const COLUMN_WIDTHS: (number | undefined)[] = [32, 34, undefined, 132, 120, 164, 120, 190, 223]
 const COLUMNS: { labelKey: string; num?: boolean }[] = [
   { labelKey: 'credentials.colId' },
   { labelKey: 'credentials.colAccount' },
@@ -410,7 +410,7 @@ export function CodexAccountsPage({
                       />
                     </th>
                     {COLUMNS.map((col) => (
-                      <th key={col.labelKey} className={`${TH_BASE} ${col.num ? 'text-right' : ''}`}>
+                      <th key={col.labelKey} className={cn(TH_BASE, col.labelKey === 'credentials.colId' && 'px-1.5', col.num && 'text-right')}>
                         {t(col.labelKey)}
                       </th>
                     ))}

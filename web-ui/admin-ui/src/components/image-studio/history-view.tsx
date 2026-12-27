@@ -186,7 +186,7 @@ export function HistoryView({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className={cn('ml-auto size-7 text-danger hover:text-danger')}
+                      className={cn('size-7 text-danger hover:text-danger')}
                       aria-label={t('imageGen.history.deleteJob')}
                       title={t('imageGen.history.deleteJob')}
                       onClick={() => {

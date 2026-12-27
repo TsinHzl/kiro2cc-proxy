@@ -139,7 +139,9 @@ export function Segmented<T extends string>({
       aria-label={groupLabel}
       className={cn(
         'flex shrink-0 max-md:max-w-full max-md:overflow-x-auto p-0.5',
-        transparent ? 'gap-1 bg-transparent' : 'gap-0.5 bg-surface-3 bg-track-glass',
+        transparent
+          ? 'gap-1 bg-transparent shadow-[inset_0_0_0_1px_var(--hairline-2)]'
+          : 'gap-0.5 bg-surface-3 bg-track-glass',
         compact ? 'rounded-[6px]' : 'rounded-[8px]'
       )}
     >
@@ -154,11 +156,15 @@ export function Segmented<T extends string>({
             onClick={() => onChange(opt.key)}
             className={cn(
               'flex items-center whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-              compact ? 'h-[17px] gap-1 rounded-[5px] px-2 text-[11px]' : 'h-[27px] gap-[5px] rounded-[6px] px-2.5 text-[12px]',
+              compact
+                ? 'h-[17px] gap-1 rounded-[5px] px-2 text-[11px]'
+                : transparent
+                  ? 'h-[30px] gap-[5px] rounded-[7px] px-3 text-[12px]'
+                  : 'h-[27px] gap-[5px] rounded-[6px] px-2.5 text-[12px]',
               transparent
                 ? on
-                  ? 'bg-brand-soft font-semibold text-brand shadow-[inset_0_0_0_0.5px_var(--brand-line)]'
-                  : 'font-medium text-ink-2 hover:bg-[color-mix(in_srgb,var(--brand-soft)_45%,transparent)] hover:text-ink'
+                  ? 'bg-brand-soft font-semibold text-brand shadow-[inset_0_0_0_1px_var(--brand-line)]'
+                  : 'bg-[color-mix(in_srgb,var(--surface)_55%,transparent)] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline-2)] hover:bg-[color-mix(in_srgb,var(--surface)_92%,transparent)] hover:text-ink hover:shadow-[inset_0_0_0_1px_var(--brand-line)]'
                 : on
                   ? 'bg-surface bg-control-glass font-semibold text-ink shadow-hair'
                   : 'font-medium text-ink-2 hover:text-ink'

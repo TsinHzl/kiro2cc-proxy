@@ -25,7 +25,7 @@ import { useNowTick } from '@/hooks/use-now-tick'
 import { codexLabel, codexStatusVisual, describeCodexSubscription, planLabel, planTone, resetSeconds } from '@/lib/codex'
 import { formatCompactToken, localeTag } from '@/lib/locale'
 import { formatQuotaResetCountdown } from '@/lib/quota-reset'
-import { extractErrorMessage } from '@/lib/utils'
+import { cn, extractErrorMessage } from '@/lib/utils'
 import type { CodexAccount } from '@/types/codex'
 
 /** 单个额度窗口：标签 + 进度条 + 已用百分比 + 重置倒计时 */
@@ -130,7 +130,7 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
       <td className={CELL}>
         <DataCheckbox checked={selected} onToggle={onToggleSelect} label={t('credentials.selectRow', { name: label })} />
       </td>
-      <td className={CELL}>
+      <td className={cn(CELL, 'px-1.5')}>
         <span className="font-mono text-[11.5px] font-medium text-ink-3" title={`ID ${account.id}`}>
           {String(sequence).padStart(3, '0')}
         </span>

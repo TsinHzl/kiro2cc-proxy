@@ -28,8 +28,10 @@ import { INSPIRATION_STARTER_IDS, inspirationStyleId } from './image-studio-temp
 import { useAssetImageUrl, useAssetImageUrls } from './asset-image'
 
 const CANVAS_CHECKERBOARD_CLASS = [
-  'bg-[#f4f5f7]',
-  '[background-image:linear-gradient(45deg,#e6e8eb_25%,transparent_25%),linear-gradient(-45deg,#e6e8eb_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#e6e8eb_75%),linear-gradient(-45deg,transparent_75%,#e6e8eb_75%)]',
+  '[--canvas-checker-base:#f4f5f7] [--canvas-checker-tile:#e6e8eb]',
+  'dark:[--canvas-checker-base:#101216] dark:[--canvas-checker-tile:#1d2228]',
+  '[background-color:var(--canvas-checker-base)]',
+  '[background-image:linear-gradient(45deg,var(--canvas-checker-tile)_25%,transparent_25%),linear-gradient(-45deg,var(--canvas-checker-tile)_25%,transparent_25%),linear-gradient(45deg,transparent_75%,var(--canvas-checker-tile)_75%),linear-gradient(-45deg,transparent_75%,var(--canvas-checker-tile)_75%)]',
   '[background-size:20px_20px]',
   '[background-position:0_0,0_10px,10px_-10px,-10px_0px]',
 ].join(' ')

@@ -1,0 +1,74 @@
+src/model/usage/aggregate.rs
+  369dc35e3a4451ef 166-174
+web-ui/admin-ui/src/components/model-agg-panel.tsx
+  369dc35e3a4451ef 116
+web-ui/admin-ui/src/components/api-key-detail-page.tsx
+  369dc35e3a4451ef 187
+web-ui/admin-ui/scripts/model-kiro-credits.test.mjs
+  369dc35e3a4451ef 1-54
+src/model/usage/tests.rs
+  369dc35e3a4451ef 2343,2449-2539
+src/model/usage/mod.rs
+  369dc35e3a4451ef 823
+src/model/usage/daily.rs
+  369dc35e3a4451ef 5,477,492,513-515
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "40deb16858c6113c9789cc7b41999e694393b090",
+  "prompts": {
+    "369dc35e3a4451ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7b80e16-ca4c-48e0-bdf5-ae88cf9addd0",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 242,
+      "total_deletions": 75,
+      "accepted_lines": 187,
+      "overriden_lines": 0
+    },
+    "86a847edc916707e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0cd74765-5761-47a7-bb07-80c23a166f99",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 170,
+      "total_deletions": 0,
+      "accepted_lines": 170,
+      "overriden_lines": 0
+    },
+    "b4505bd0da1b3a27": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b59084fe-8623-4f54-ad03-78919e4c5f7d",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 232,
+      "total_deletions": 0,
+      "accepted_lines": 232,
+      "overriden_lines": 0
+    },
+    "c447e3b6b9e63e6e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c64de32a-72a5-4331-bc17-8e011fc2454f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 71,
+      "total_deletions": 0,
+      "accepted_lines": 71,
+      "overriden_lines": 0
+    }
+  }
+}

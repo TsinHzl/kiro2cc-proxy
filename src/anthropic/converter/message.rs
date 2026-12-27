@@ -7,6 +7,7 @@ use crate::kiro::model::requests::tool::ToolResult;
 
 use super::pdf::extract_pdf_text_from_base64;
 use super::result::ConversionError;
+use super::tool_name::shorten_tool_name;
 
 /// 处理消息内容，提取文本、图片和工具结果
 pub(super) fn process_message_content(
@@ -157,6 +158,10 @@ fn extract_tool_result_content(
                     }
                 } else if let Some(text) = item.get("text").and_then(|v| v.as_str()) {
                     parts.push(text.to_string());
+                } else if item.get("type").and_then(|v| v.as_str()) == Some("tool_reference")
+                    && let Some(name) = item.get("tool_name").and_then(|v| v.as_str())
+                {
+                    parts.push(format!("Tool loaded: {}", shorten_tool_name(name)));
                 }
             }
             parts.join("\n")

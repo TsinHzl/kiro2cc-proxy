@@ -667,6 +667,29 @@ fn test_request_without_editing_tool_has_no_chunking_note() {
 }
 
 #[test]
+fn test_tool_reference_result_keeps_tool_names() {
+    let req: MessagesRequest = serde_json::from_value(serde_json::json!({
+        "model": "claude-sonnet-4.5",
+        "max_tokens": 64,
+        "messages": [
+            {"role": "user", "content": "find"},
+            {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "toolu_1", "name": "ToolSearch", "input": {}}
+            ]},
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_1", "content": [
+                    {"type": "tool_reference", "tool_name": "WebFetch"}
+                ]}
+            ]}
+        ]
+    }))
+    .unwrap();
+    let serialized =
+        serde_json::to_string(&convert_request(&req).unwrap().conversation_state).unwrap();
+    assert!(serialized.contains("Tool loaded: WebFetch"));
+}
+
+#[test]
 fn test_chunking_note_is_deterministic_across_requests() {
     // 常量注入：相同输入两次转换的序列化结果一致，不破坏 prompt cache 前缀
     let a = serde_json::to_string(

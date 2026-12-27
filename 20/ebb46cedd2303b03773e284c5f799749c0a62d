@@ -1,0 +1,33 @@
+web-ui/admin-ui/src/components/image-studio/studio-composer.tsx
+  369dc35e3a4451ef 36,253,267
+docs/使用指南.md
+  369dc35e3a4451ef 209
+web-ui/admin-ui/src/components/image-studio/image-studio-models.ts
+  369dc35e3a4451ef 16
+web-ui/admin-ui/src/components/image-studio/template-editor-dialog.tsx
+  369dc35e3a4451ef 19,47,64
+src/image_studio/model.rs
+  369dc35e3a4451ef 24,217,712,714-715,871,877-881
+web-ui/admin-ui/scripts/image-studio.test.mjs
+  369dc35e3a4451ef 122-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "20ebb46cedd2303b03773e284c5f799749c0a62d",
+  "prompts": {
+    "369dc35e3a4451ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7b80e16-ca4c-48e0-bdf5-ae88cf9addd0",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 21,
+      "overriden_lines": 0
+    }
+  }
+}

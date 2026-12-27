@@ -1,0 +1,35 @@
+web-ui/admin-ui/src/components/codex/codex-accounts-page.tsx
+  369dc35e3a4451ef 32,39,413
+web-ui/admin-ui/src/components/toolbar.tsx
+  369dc35e3a4451ef 142-144,159-163,166-167
+web-ui/admin-ui/src/components/codex/codex-account-row.tsx
+  369dc35e3a4451ef 28,133
+web-ui/admin-ui/src/components/account-table.tsx
+  369dc35e3a4451ef 6,10,92
+web-ui/admin-ui/src/components/account-row.tsx
+  369dc35e3a4451ef 36,238
+web-ui/admin-ui/src/components/image-studio/history-view.tsx
+  369dc35e3a4451ef 189
+web-ui/admin-ui/src/components/image-studio/studio-canvas.tsx
+  369dc35e3a4451ef 31-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "912fa4b13a28735053b12208ca98a3e239967866",
+  "prompts": {
+    "369dc35e3a4451ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7b80e16-ca4c-48e0-bdf5-ae88cf9addd0",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 25,
+      "total_deletions": 16,
+      "accepted_lines": 25,
+      "overriden_lines": 0
+    }
+  }
+}

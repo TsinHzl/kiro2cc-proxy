@@ -163,6 +163,15 @@ pub(crate) fn canonical_model_name(model: &str) -> String {
     crate::anthropic::converter::map_model(model).unwrap_or_else(|| model.to_string())
 }
 
+/// 日汇总行是否属于 Kiro：codex 字段缺失时（342a1bc7 之前的旧日汇总），
+/// 2026-12-19 当天 credential_id 也为空且模型属于 Codex 模型表的行是旧 Codex 记录，不计入 Kiro。
+pub(crate) fn is_kiro_daily_key(k: &DailyKey) -> bool {
+    k.codex.is_none()
+        && !(k.credential_id.is_none()
+            && k.date == "2026-12-19"
+            && crate::codex::models::is_codex_model(&k.model))
+}
+
 /// 将 CST（UTC+8）闭区间日期 `[from, to]`（`YYYY-MM-DD`）转为精确的 UTC 闭开区间 `[start, end)`，
 /// 用于过滤阶段零堆分配整型时间戳比较（比逐条 `format("%Y-%m-%d")` 快 ~50x–100x）。
 pub(crate) fn cst_date_range_to_utc(

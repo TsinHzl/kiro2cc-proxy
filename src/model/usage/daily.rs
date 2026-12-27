@@ -2,7 +2,7 @@
 use chrono::FixedOffset;
 use serde::Serialize;
 
-use super::aggregate::{DailyKey, DayTotals, canonical_model_name, cst_date_of};
+use super::aggregate::{DailyKey, DayTotals, canonical_model_name, cst_date_of, is_kiro_daily_key};
 use super::pagination::{UsageRecordItem, UsageRecordsPage};
 use super::{ModelUsage, UsageRecord, UsageTracker, get_k_ref};
 
@@ -474,7 +474,7 @@ impl UsageTracker {
     }
 
     /// 按模型聚合日汇总：range 为 CST 闭区间 [from, to]，None 表示不限日期；叠加 API Key / 账号 / 模型过滤。
-    /// 仅含已完成请求，按 credits 降序；筛选 IP 时限于留存明细。
+    /// 仅含已完成请求，按 Kiro credits 降序（无 Kiro 用量视为 0 排最后）；筛选 IP 时限于留存明细。
     pub fn get_model_summaries_filtered(
         &self,
         range: Option<(&str, &str)>,
@@ -489,7 +489,7 @@ impl UsageTracker {
             }
             let model = canonical_model_name(&k.model);
             map.entry(model.clone()).or_default().merge(t);
-            if k.codex.is_none() {
+            if is_kiro_daily_key(k) {
                 kiro_map.entry(model).or_default().merge(t);
             }
         });
@@ -510,8 +510,9 @@ impl UsageTracker {
             })
             .collect();
         result.sort_by(|a, b| {
-            b.credits
-                .total_cmp(&a.credits)
+            b.kiro_credits
+                .unwrap_or(0.0)
+                .total_cmp(&a.kiro_credits.unwrap_or(0.0))
                 .then_with(|| a.model.cmp(&b.model))
         });
         result

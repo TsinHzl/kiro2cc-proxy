@@ -820,7 +820,7 @@ impl UsageTracker {
             total.merge(t);
             let model = aggregate::canonical_model_name(&k.model);
             by_model.entry(model.clone()).or_default().merge(t);
-            if k.codex.is_none() {
+            if aggregate::is_kiro_daily_key(k) {
                 kiro_by_model.entry(model).or_default().merge(t);
             }
             if let Some((from, to)) = window

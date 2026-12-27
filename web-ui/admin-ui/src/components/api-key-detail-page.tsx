@@ -184,7 +184,7 @@ export function ApiKeyDetailPage({ keyId, onBack }: ApiKeyDetailPageProps) {
                         {formatCost(m.cost)}
                       </td>
                       <td className={`${CELL} text-right font-mono text-[12px] font-medium tabular-nums text-brand`}>
-                        {m.kiroCredits === null ? <span className="text-ink-3">—</span> : m.kiroCredits.toFixed(4)}
+                        {m.kiroCredits == null ? <span className="text-ink-3">—</span> : m.kiroCredits.toFixed(4)}
                       </td>
                     </tr>
                   ))}

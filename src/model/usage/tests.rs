@@ -2340,7 +2340,7 @@ async fn test_model_summaries_group_range_and_filter() {
         1.0,
     );
 
-    // 不限日期：跨日累加，credits 降序（opus 5.0 在 sonnet 1.0 之前）
+    // 不限日期：跨日累加，Kiro credits 降序（opus 5.0 在 sonnet 1.0 之前）
     let all = tracker.get_model_summaries_filtered(None, UsageFilter::default());
     assert_eq!(all.len(), 2);
     assert_eq!(all[0].model, "claude-opus-4.6");
@@ -2442,6 +2442,98 @@ async fn test_model_summaries_kiro_credits_excludes_codex() {
     let by_key = tracker.get_summary(1).by_model;
     assert_eq!(find(&by_key, "gpt-6.3-astra").kiro_credits, None);
     assert_eq!(find(&by_key, "gpt-5.6-terra").kiro_credits, Some(1.5));
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_model_summaries_excludes_legacy_codex_rows_without_codex_key() {
+    use crate::model::usage::UsageFilter;
+    let path = temp_usage_path("model_legacy_codex_rows");
+    // 模拟 342a1bc7 之前落盘的历史日汇总行：Codex 行与 Kiro 行均无 codex 键、无 credential_id
+    let daily = serde_json::json!([
+        {"apiKeyId": 1, "date": "2026-12-19", "model": "gpt-6-astra", "requests": 2, "inputTokens": 2000, "outputTokens": 100, "cacheReadTokens": 0, "cost": 1.0, "credits": 10.0, "creditsSaved": 0.0},
+        {"apiKeyId": 1, "date": "2026-12-19", "model": "gpt-6.3-astra", "requests": 3, "inputTokens": 3000, "outputTokens": 150, "cacheReadTokens": 0, "cost": 1.5, "credits": 15.0, "creditsSaved": 0.0},
+        {"apiKeyId": 1, "date": "2026-12-19", "model": "claude-haiku-4-5", "requests": 4, "inputTokens": 4000, "outputTokens": 200, "cacheReadTokens": 0, "cost": 0.5, "credits": 4.0, "creditsSaved": 0.0},
+        {"apiKeyId": 1, "date": "2026-12-20", "model": "gpt-6.3-astra", "requests": 1, "inputTokens": 1000, "outputTokens": 50, "cacheReadTokens": 0, "cost": 0.3, "credits": 3.0, "creditsSaved": 0.0}
+    ]);
+    std::fs::write(
+        path.parent().unwrap().join("api_key_daily_usage.json"),
+        serde_json::to_vec(&daily).unwrap(),
+    )
+    .unwrap();
+    let tracker = UsageTracker::load(&path).unwrap();
+
+    let grouped = tracker.get_model_summaries_filtered(None, UsageFilter::default());
+    let find = |items: &[crate::model::usage::ModelUsage], name: &str| {
+        items.iter().find(|m| m.model == name).unwrap().clone()
+    };
+    // 旧 Codex 行不计入 kiro_credits，但原 credits 保留
+    assert_eq!(find(&grouped, "gpt-6-astra").kiro_credits, None);
+    let mixed = find(&grouped, "gpt-6.3-astra");
+    assert_eq!(mixed.kiro_credits, Some(3.0));
+    assert!((mixed.credits - 18.0).abs() < 1e-9);
+    assert_eq!(
+        find(&grouped, "claude-haiku-4.5").kiro_credits,
+        Some(4.0),
+        "credential_id 为空的非 Codex 历史 Kiro 行必须保留"
+    );
+    assert_eq!(
+        tracker
+            .get_summary(1)
+            .by_model
+            .iter()
+            .find(|m| m.model == "gpt-6.3-astra")
+            .unwrap()
+            .kiro_credits,
+        Some(3.0)
+    );
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
+async fn test_model_summaries_sorted_by_kiro_credits() {
+    use crate::model::usage::{CodexIdentity, CodexRequest, UsageFilter};
+    let path = temp_usage_path("model_kiro_credits_sort");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let codex_record = |model: &str, credits: f64| {
+        tracker.record(
+            1,
+            model.to_string(),
+            100,
+            10,
+            RecordOptions {
+                codex: Some(CodexRequest {
+                    account: CodexIdentity {
+                        id: 1,
+                        created_at: chrono::Utc::now(),
+                    },
+                    retried: false,
+                }),
+                credits_used: Some(credits),
+                ..Default::default()
+            },
+        )
+    };
+    // 纯 Codex 模型 A：credits 100（最高），无 Kiro 用量；Kiro 模型 B：credits 5；纯 Codex 模型 C：credits 1
+    codex_record("model-codex-big", 100.0);
+    codex_record("model-codex-tiny", 1.0);
+    tracker.record(
+        1,
+        "model-kiro-small".to_string(),
+        100,
+        10,
+        RecordOptions {
+            credential_id: Some(7),
+            credits_used: Some(5.0),
+            ..Default::default()
+        },
+    );
+    let grouped = tracker.get_model_summaries_filtered(None, UsageFilter::default());
+    let names: Vec<&str> = grouped.iter().map(|m| m.model.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["model-kiro-small", "model-codex-big", "model-codex-tiny"]
+    );
     cleanup_usage_path(&path);
 }
 

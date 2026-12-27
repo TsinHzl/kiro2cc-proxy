@@ -38,9 +38,14 @@ pub async fn post_messages(
     headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Some(svc) = crate::codex::route(&state, &body) {
-        let caller = crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
-        return crate::codex::handlers::messages(caller, &headers, &body).await;
+    match crate::codex::route(&state, identity.as_deref(), &body, ApiProtocol::Anthropic) {
+        Err(resp) => return *resp,
+        Ok(Some(svc)) => {
+            let caller =
+                crate::codex::Caller::new(state, svc, identity.map(|e| e.0), &headers, &addr);
+            return crate::codex::handlers::messages(caller, &headers, &body).await;
+        }
+        Ok(None) => {}
     }
     post_messages_inner(state, identity, addr, headers, body, ApiProtocol::Anthropic).await
 }

@@ -27,7 +27,7 @@ mod responses_request;
 mod responses_response;
 pub(crate) mod sse;
 
-pub(crate) use handlers::{post_chat_completions, post_responses};
+pub(crate) use handlers::{parse_json_body, post_chat_completions, post_responses};
 
 /// 请求是否声明了结构化输出：Chat 的 `response_format` 或 Responses 的 `text.format`，
 /// 类型为 `json_schema` / `json_object`（`text` 为普通文本）。

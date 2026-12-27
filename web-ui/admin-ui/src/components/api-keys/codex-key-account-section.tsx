@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-// API Key 的 Codex 账号绑定：codexEnabled 开启且已有 Codex 账号时才出现
+// 关闭 Codex 或账号已删除时，保留解除已有绑定的入口。
 import { useTranslation } from 'react-i18next'
 import { Check } from 'lucide-react'
 import { Field } from '@/components/credential-form-kit'
+import { Button } from '@/components/ui/button'
 import { useCodexAccounts, useCodexEnabled } from '@/hooks/use-codex'
 import { codexLabel, codexStatusVisual, planLabel, planTone } from '@/lib/codex'
 
@@ -19,8 +20,8 @@ export function CodexKeyAccountSection({
   const { data: enabled } = useCodexEnabled()
   const on = enabled?.enabled === true
   const { data } = useCodexAccounts(on)
-  const accounts = data?.accounts ?? []
-  if (!on || accounts.length === 0) return null
+  const accounts = on ? (data?.accounts ?? []) : []
+  if (accounts.length === 0 && selected.length === 0) return null
 
   const toggle = (id: number) =>
     onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
@@ -28,7 +29,16 @@ export function CodexKeyAccountSection({
   return (
     <section aria-label={t('apiKeys.sectionCodexBinding')}>
       <Field label={t('apiKeys.codexBoundAccountsLabel')} hint={t('apiKeys.codexBindHint')}>
+        {selected.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-[12px] text-ink-2">
+            <span className="break-all">{selected.map(id => `#${id}`).join(', ')}</span>
+            <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => onChange([])}>
+              {t('apiKeys.clearSelection')}
+            </Button>
+          </div>
+        )}
         <div
+          hidden={accounts.length === 0}
           className={`max-h-[196px] divide-y-[0.5px] divide-hairline overflow-y-auto overscroll-contain rounded-[8px] border-[0.5px] border-hairline-2 bg-surface ${
             disabled ? 'cursor-not-allowed opacity-50' : ''
           }`}

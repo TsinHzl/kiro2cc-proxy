@@ -43,6 +43,7 @@ export interface KeyOption {
 interface ComposerProps {
   keys: KeyOption[]
   keyId: number | null
+  needsReselection: boolean
   models: ModelItem[]
   modelsLoading: boolean
   model: string
@@ -63,6 +64,7 @@ interface ComposerProps {
 export function Composer({
   keys,
   keyId,
+  needsReselection,
   models,
   modelsLoading,
   model,
@@ -275,7 +277,9 @@ export function Composer({
                 title={hasKeys ? undefined : t('playground.noKeyHint')}
               >
                 <span className="truncate">
-                  {!hasKeys ? t('playground.noKey') : modelsLoading ? t('common.loading') : model || t('playground.noModel')}
+                  {needsReselection
+                    ? t('playground.reselectKey')
+                    : !hasKeys ? t('playground.noKey') : modelsLoading ? t('common.loading') : model || t('playground.noModel')}
                 </span>
                 <ChevronDown className="size-3.5 shrink-0 text-ink-3" />
               </button>

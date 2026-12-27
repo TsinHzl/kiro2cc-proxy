@@ -7,7 +7,7 @@ import { Activity, FileText, Gauge, Hash, RefreshCw, SearchX, Sparkles, Upload, 
 import { BatchImportIcon } from '@/components/dashboard/credential-action-bar'
 import { toast } from '@/lib/toast'
 import { refreshCodexUsage } from '@/api/codex'
-import { ChatGptIcon } from '@/components/brand-icons'
+import { CodexIcon } from '@/components/brand-icons'
 import { PageHead } from '@/components/page-head'
 import { Button } from '@/components/ui/button'
 import { CodexFileDialog } from './codex-file-dialog'
@@ -377,7 +377,7 @@ export function CodexAccountsPage({
           <Card>
             <CardContent className="flex flex-col items-center px-4 py-8 text-center sm:py-10">
               <span className="grid size-14 place-items-center rounded-[16px] bg-surface-3 text-ink-2">
-                <ChatGptIcon className="size-8" aria-hidden="true" />
+                <CodexIcon className="size-8" aria-hidden="true" />
               </span>
               <h2 className="mt-4 text-[17px] font-semibold leading-[1.2] tracking-[-.025em] text-ink">{t('codex.empty')}</h2>
               <p className="mt-2 text-[12.5px] text-ink-2">{t('codex.emptyHint')}</p>

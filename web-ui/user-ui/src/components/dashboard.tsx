@@ -12,7 +12,7 @@ import { storage } from '@/lib/storage'
 import { getModelTone } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/clipboard'
 import { importToCcSwitch, type CcSwitchApp } from '@/lib/ccswitch'
-import { ChatGptIcon, ClaudeIcon } from '@/components/brand-icons'
+import { CodexIcon, ClaudeIcon } from '@/components/brand-icons'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -259,7 +259,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
                   导入 Claude Code
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => handleImportToCcSwitch('codex')}>
-                  <ChatGptIcon className="h-4 w-4" />
+                  <CodexIcon className="h-4 w-4" />
                   导入 Codex
                 </Button>
               </div>

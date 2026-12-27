@@ -207,7 +207,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   useReturnRefresh(onCredentialListView, refreshOnReturn)
 
   // 浏览器标签页 / 窗口切回前台或从侧边栏切回「使用日志」页时共用：
-  // 保留用户此前选中的时间维度（今日 / 7 天 / 14 天 / 30 天 / 自定义），换 key 重新挂载使页码回到第 1 页并强制重拉最新数据
+  // 保留用户此前选中的时间维度（今日 / 昨日 / 7 天 / 30 天 / 自定义），换 key 重新挂载使页码回到第 1 页并强制重拉最新数据
   const [dailyStatsRemountKey, setDailyStatsRemountKey] = useState(0)
   const resetDailyStatsView = () => {
     setActiveTab('credentials')

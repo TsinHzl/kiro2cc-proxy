@@ -43,6 +43,18 @@ impl std::fmt::Display for InvalidKeyParameters {
 
 impl std::error::Error for InvalidKeyParameters {}
 
+pub(crate) fn validate_bindings(
+    kiro: Option<&[u64]>,
+    codex: Option<&[u64]>,
+) -> Result<(), InvalidKeyParameters> {
+    if kiro.is_some_and(|ids| !ids.is_empty()) && codex.is_some_and(|ids| !ids.is_empty()) {
+        return Err(InvalidKeyParameters(
+            "同一 API Key 不能同时绑定 Kiro 和 Codex 账号，请先清空其中一侧".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// 校验 API Key 的 `duration_days` / `spending_limit` / `limit_unit` 合法性
 fn validate_api_key_params(
     duration_days: Option<f64>,
@@ -107,7 +119,7 @@ pub struct ApiKey {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bound_credential_ids: Option<Vec<u64>>,
-    /// 绑定的 Codex 账号 ID 列表，None 或空列表表示可使用全部 Codex 账号
+    /// 非空时只允许使用这些 Codex 账号；未绑定 Codex 时仅走 Kiro。
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bound_codex_ids: Option<Vec<u64>>,
@@ -525,6 +537,7 @@ impl ApiKeyManager {
         bound_codex_ids: Option<Vec<u64>>,
     ) -> anyhow::Result<ApiKey> {
         validate_api_key_params(duration_days, spending_limit, limit_unit.as_deref())?;
+        validate_bindings(bound_credential_ids.as_deref(), bound_codex_ids.as_deref())?;
         let mut counter = self.save_lock.lock();
         let next_id = counter
             .checked_add(1)
@@ -573,6 +586,8 @@ impl ApiKeyManager {
             return Ok(None);
         };
         let mut api_key = store.keys[idx].clone();
+        let disabling_only =
+            enabled == Some(false) && bound_credential_ids.is_none() && bound_codex_ids.is_none();
         if let Some(name) = name {
             api_key.name = name;
         }
@@ -638,6 +653,12 @@ impl ApiKeyManager {
         }
         if let Some(ids) = bound_codex_ids {
             api_key.bound_codex_ids = ids;
+        }
+        if !disabling_only {
+            validate_bindings(
+                api_key.bound_credential_ids.as_deref(),
+                api_key.bound_codex_ids.as_deref(),
+            )?;
         }
         self.save_replacement(&store, idx, &api_key)?;
         let mut store = RwLockUpgradableReadGuard::upgrade(store);
@@ -1046,6 +1067,39 @@ mod tests {
             key.duration_days = Some(days);
             assert!(key.is_expired(), "{days}");
         }
+    }
+
+    #[test]
+    fn bindings_reject_mixed_create_and_partial_update() {
+        let dir = TempDirGuard::new();
+        let mgr = ApiKeyManager::load(dir.keys_path()).unwrap();
+        let mixed = mgr.create(
+            "bad".into(),
+            None,
+            None,
+            None,
+            None,
+            Some(vec![1]),
+            Some(vec![1]),
+        );
+        assert!(mixed.unwrap_err().is::<InvalidKeyParameters>());
+        assert!(mgr.list().is_empty());
+        let key = mgr
+            .create("k".into(), None, None, None, None, Some(vec![1, 2]), None)
+            .unwrap();
+        let update =
+            |kiro, codex| mgr.update(key.id, None, None, None, None, None, None, kiro, codex);
+        assert!(update(None, Some(Some(vec![1]))).is_err());
+        assert_eq!(mgr.get_by_id(key.id).unwrap().bound_codex_ids, None);
+        update(Some(None), Some(Some(vec![1, 2]))).unwrap();
+        assert!(update(Some(Some(vec![2])), None).is_err());
+        let saved = ApiKeyManager::load(dir.keys_path())
+            .unwrap()
+            .get_by_id(key.id)
+            .unwrap();
+        assert_eq!(saved.bound_credential_ids, None);
+        assert_eq!(saved.bound_codex_ids, Some(vec![1, 2]));
+        update(Some(Some(vec![1])), Some(None)).unwrap();
     }
 
     #[test]

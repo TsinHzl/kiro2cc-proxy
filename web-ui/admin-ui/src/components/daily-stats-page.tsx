@@ -46,7 +46,7 @@ interface DailyStatsPageProps {
   onIpChange: (ip: string | null) => void
 }
 
-export type RangeKey = 'today' | '7' | '14' | '30' | 'custom'
+export type RangeKey = 'today' | 'yesterday' | '7' | '30' | 'custom'
 
 /** 刷新按钮管辖的查询键前缀（失效与失败判定共用一份定义） */
 const REFRESH_QUERY_ROOTS = [
@@ -85,17 +85,19 @@ export function DailyStatsPage({
   const [dialogOpen, setDialogOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
-  const isFixedRange = range === '7' || range === '14' || range === '30'
-  const todayCst = cstDateString(0)
-  // 7/14/30 tab 的明细区间：最近 N 天 CST 闭区间（含今天），与自定义区间选最近 N 天同口径
+  const isFixedRange = range === '7' || range === '30'
+  const now = Date.now()
+  const todayCst = cstDateString(0, now)
+  // 7/30 tab 的明细区间：最近 N 天 CST 闭区间（含今天），与自定义区间选最近 N 天同口径
   const fixedRangeObj = isFixedRange
-    ? { from: cstDateString(RANGE_DAYS[range] - 1), to: todayCst }
+    ? { from: cstDateString(RANGE_DAYS[range] - 1, now), to: todayCst }
     : null
-  // 当前展示的明细区间（今日 / 最近 N 天 / 已应用的自定义区间）：CSV 导出、按钮文案与自定义弹窗回填共用
+  const singleDayCst = range === 'yesterday' ? cstDateString(1, now) : todayCst
+  // 当前展示的明细区间（今日 / 昨日 / 最近 N 天 / 已应用的自定义区间）：CSV 导出、按钮文案与自定义弹窗回填共用
   const displayRange: CustomRange =
     range === 'custom' && customRange
       ? customRange
-      : (fixedRangeObj ?? { from: todayCst, to: todayCst })
+      : (fixedRangeObj ?? { from: singleDayCst, to: singleDayCst })
   const { data: usageModels, isError: modelsError } =
     useUsageModels(displayRange.from, displayRange.to, filter)
   const { data: usageIps, isError: ipsError } = useUsageIps(displayRange.from, displayRange.to, filter)
@@ -175,8 +177,8 @@ export function DailyStatsPage({
         groupLabel={t('dailyStats.rangeGroupLabel')}
         options={[
           { key: 'today', label: t('dailyStats.rangeToday') },
+          { key: 'yesterday', label: t('dailyStats.rangeYesterday') },
           { key: '7', label: t('dailyStats.rangeDaysShort', { days: 7 }) },
-          { key: '14', label: t('dailyStats.rangeDaysShort', { days: 14 }) },
           { key: '30', label: t('dailyStats.rangeDaysShort', { days: 30 }) },
         ]}
       />
@@ -231,8 +233,8 @@ export function DailyStatsPage({
         </p>
       )}
 
-      {/* 三态均为明细记录表：今日 / 自定义区间 / 最近 N 天固定区间（与自定义区间呈现一致） */}
-      {range === 'today' ? (
+      {/* 三态均为明细记录表：单日（今日 / 昨日）/ 自定义区间 / 最近 N 天固定区间（与自定义区间呈现一致） */}
+      {range === 'today' || range === 'yesterday' ? (
         <TodayRecordsView
           daily={dailyUsage}
           dailyLoading={isLoading}
@@ -241,6 +243,7 @@ export function DailyStatsPage({
           accountFilter={accountFilter}
           ipFilter={ipFilter}
           modelFilter={modelFilter}
+          dateCst={displayRange.from}
         />
       ) : range === 'custom' && customRange ? (
         <CustomRangeRecordsView
@@ -273,6 +276,7 @@ export function DailyStatsPage({
           accountFilter={accountFilter}
           ipFilter={ipFilter}
           modelFilter={modelFilter}
+          dateCst={displayRange.from}
         />
       )}
 
@@ -302,32 +306,28 @@ interface DailyTotalsProps {
   modelFilter: ModelFilter
 }
 
-/** 今日明细视图的分页大小（与单日明细页一致） */
+/** 单日明细视图的分页大小（与单日明细页一致） */
 const TODAY_PAGE_SIZE = 100
 
 /**
- * 「今日」tab：当天（CST）请求明细记录表。
+ * 「今日」/「昨日」tab：单日（CST）请求明细记录表。
  *
- * - 日期取 cstDateString(0)（UTC+8 口径，每次渲染重算不 memo，跨 CST 午夜
- *   随 60s 轮询重渲染滚动到新日期）；禁用 dashboard 的 todayLocal（浏览器
- *   本地时区会让 UTC+8 以西用户在 CST 0–8 点看到昨日明细）
- * - 服务端分页下指标卡为「当页」口径（与 DailyDetailPage 同惯例）
+ * - 复用父组件的北京时间日期，确保明细、指标与导出区间一致。
  * - 与 DailyDetailPage 的差异：无独立 PageHead/面包屑（tab 内嵌在本页），
  *   复用其明细表体 UsageLogTable
  */
-function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilter, ipFilter, modelFilter }: DailyTotalsProps) {
+function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilter, ipFilter, modelFilter, dateCst }: DailyTotalsProps & { dateCst: string }) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
-  const todayCst = cstDateString(0)
   const { data: recordsData, isLoading, isError } = useDailyUsageRecords(
-    todayCst,
+    dateCst,
     page,
     TODAY_PAGE_SIZE,
     filter,
   )
 
   // 跨 CST 午夜日期滚动或切换过滤条件后重置回第一页，避免停留在已越界的旧页码
-  const queryKey = JSON.stringify([todayCst, filter])
+  const queryKey = JSON.stringify([dateCst, filter])
   const [lastQueryKey, setLastQueryKey] = useState(queryKey)
   if (lastQueryKey !== queryKey) {
     setLastQueryKey(queryKey)
@@ -346,8 +346,8 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilt
       <UsageMetricsBar
         ip={filter.ip}
         daily={daily}
-        from={todayCst}
-        to={todayCst}
+        from={dateCst}
+        to={dateCst}
         isDailyLoading={dailyLoading}
         isDailyError={dailyError}
         totalRecords={totalRecords}
@@ -356,7 +356,7 @@ function TodayRecordsView({ daily, dailyLoading, dailyError, filter, accountFilt
       />
 
       {/* 按模型分组（全量）：与详情页同款可折叠面板 */}
-      <ModelAggPanel from={todayCst} to={todayCst} filter={filter} />
+      <ModelAggPanel from={dateCst} to={dateCst} filter={filter} />
 
       {/* 请求日志（.panel + .tscroll + .panel-foot），与单日明细页共用同一张表 */}
       <div className="mt-[15px] flex min-h-0 flex-1 flex-col">

@@ -14,7 +14,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react'
-import { ChatGptIcon, ClaudeIcon } from '@/components/brand-icons'
+import { CodexIcon, ClaudeIcon } from '@/components/brand-icons'
 import { CELL, DataCheckbox, ICON_BTN, ROW_HOVER } from '@/components/table-kit'
 import {
   DropdownMenu,
@@ -346,7 +346,7 @@ export function ApiKeyRow({
             aria-label={t('apiKeys.importCcSwitchCodex')}
             onClick={onImportCodex}
           >
-            <ChatGptIcon className="size-[15px]" />
+            <CodexIcon className="size-[15px]" />
           </button>
           <span aria-hidden="true" className="mx-[5px] h-4 w-[0.5px] flex-none bg-hairline" />
           <button

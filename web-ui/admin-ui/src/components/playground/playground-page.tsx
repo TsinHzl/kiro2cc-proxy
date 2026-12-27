@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { isCodexOnly, useApiKeys, useChatSessions, useCredentials, usePlaygroundModels, useUiPreferences, useUpdateUiPreferences } from '@/hooks/use-credentials'
+import { hasMixedBindings, isCodexOnly, useApiKeys, useChatSessions, useCredentials, usePlaygroundModels, useUiPreferences, useUpdateUiPreferences } from '@/hooks/use-credentials'
 import { toast } from '@/lib/toast'
 import { extractErrorMessage } from '@/lib/utils'
 import { searchChatSessions } from '@/api/credentials'
@@ -86,15 +86,16 @@ export function PlaygroundPage() {
 
   /**
    * Codex 专用 Key 不依赖 Kiro 账号；无可用模型时保持所选 Key 并禁止发送。
-   * 未绑定账号的 Key 路由到全部账号；绑定的 Key 只在绑定账号中选择。
+   * 未绑定只用 Kiro 全局池；旧混绑 Key 修正前不可用。
    * 账号数据尚未加载时先视为可用，避免启动瞬间把所有 Key 置灰。
    */
   const keyOptions = useMemo(() => {
     const keys = (apiKeys ?? []).filter((k) => k.enabled)
-    if (!credentials) return keys.map((k) => ({ ...k, usable: true }))
+    if (!credentials) return keys.map((k) => ({ ...k, usable: !hasMixedBindings(k) }))
     const byId = new Map(credentials.credentials.map((c) => [c.id, c]))
     const anyEnabled = credentials.credentials.some((c) => !c.disabled)
     return keys.map((k) => {
+      if (hasMixedBindings(k)) return { ...k, usable: false }
       if (isCodexOnly(k)) return { ...k, usable: true }
       const bound = k.boundCredentialIds ?? []
       const usable =
@@ -107,10 +108,10 @@ export function PlaygroundPage() {
       return { ...k, usable }
     })
   }, [apiKeys, credentials])
-  const activeKey =
-    keyOptions.find((k) => k.id === config.keyId && k.usable) ??
-    keyOptions.find((k) => k.usable) ??
-    null
+  const activeKey = keyOptions.find((k) =>
+    k.usable && (config.keyId === null || k.id === config.keyId)
+  ) ?? null
+  const needsReselection = activeKey === null && keyOptions.some(k => k.usable)
   const {
     models: modelItems,
     isPending: modelsLoading,
@@ -381,7 +382,7 @@ export function PlaygroundPage() {
               key={viewKey}
               messages={messages}
               isGenerating={isGenerating}
-              hasKey={activeKey !== null}
+              emptyHint={activeKey ? t('playground.emptyHint') : t(needsReselection ? 'playground.reselectKey' : 'playground.noKeyHint')}
               onRegenerate={handleRegenerate}
             />
           )}
@@ -400,6 +401,7 @@ export function PlaygroundPage() {
             <Composer
               keys={keyOptions}
               keyId={activeKey?.id ?? null}
+              needsReselection={needsReselection}
               models={modelItems}
               modelsLoading={modelsLoading}
               model={model}

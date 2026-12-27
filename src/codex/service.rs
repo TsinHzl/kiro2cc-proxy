@@ -117,9 +117,9 @@ impl CodexService {
         self.responses_url = url;
     }
 
-    /// 至少有一个未禁用的账号时，Codex 模型才会被路由到这里
-    pub fn has_accounts(&self) -> bool {
-        self.store.has_enabled()
+    /// 仅检查当前 Key 绑定范围，不使用其他账号兜底。
+    pub fn has_accounts(&self, allowed: &[u64]) -> bool {
+        self.store.has_enabled(allowed)
     }
 
     // ===== 请求调度 =====

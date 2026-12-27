@@ -269,8 +269,11 @@ impl AccountStore {
         self.accounts.read().iter().find(|a| a.id == id).cloned()
     }
 
-    pub fn has_enabled(&self) -> bool {
-        self.accounts.read().iter().any(|a| !a.disabled)
+    pub fn has_enabled(&self, allowed: &[u64]) -> bool {
+        self.accounts
+            .read()
+            .iter()
+            .any(|a| !a.disabled && allowed.contains(&a.id))
     }
 
     /// 新增账号；同一 ChatGPT 账号（account id + 邮箱）已存在时更新其令牌并返回原 ID

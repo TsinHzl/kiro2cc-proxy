@@ -38,7 +38,7 @@ pub struct ApiKeyContext {
     pub id: u32,
     /// 绑定的账号 ID 列表，None 表示不限制
     pub bound_credential_ids: Option<Vec<u64>>,
-    /// 绑定的 Codex 账号 ID 列表，None 表示不限制
+    /// 仅非空的 Codex 绑定允许访问 Codex。
     pub bound_codex_ids: Option<Vec<u64>>,
 }
 
@@ -87,7 +87,7 @@ pub struct AppState {
     /// Arc<AtomicBool> 支持运行时热切换：Admin API（PUT /api/admin/config/suggestion-mode）
     /// 修改后即时生效，无需重启；请求 handler 每次读取最新值。
     pub forward_suggestion_mode: Arc<std::sync::atomic::AtomicBool>,
-    /// Codex 账号池（`codexEnabled` 开启且请求模型属于 Codex 模型表时接管请求）
+    /// Codex 账号池，仅供显式绑定 Codex 的 Key 使用。
     pub codex: Option<Arc<crate::codex::CodexService>>,
 }
 
@@ -209,6 +209,18 @@ pub async fn auth_middleware(
                 bound_credential_ids,
                 bound_codex_ids,
             } => {
+                if crate::model::api_key::validate_bindings(
+                    bound_credential_ids.as_deref(),
+                    bound_codex_ids.as_deref(),
+                )
+                .is_err()
+                {
+                    let error = ErrorResponse::new(
+                        "permission_error",
+                        "This API key is bound to both Kiro and Codex. Ask the administrator to select one pool.",
+                    );
+                    return (StatusCode::FORBIDDEN, Json(error)).into_response();
+                }
                 // 额度检查：limit_unit = "credits" 按真实 credits 累计计量，否则按美元估算计量
                 if let (Some(limit), Some(tracker)) = (spending_limit, &state.usage_tracker) {
                     let is_credits = limit_unit.eq_ignore_ascii_case("credits");
@@ -325,6 +337,45 @@ mod tests {
     use super::*;
     use crate::model::api_key::ApiKey;
     use axum::handler::Handler;
+
+    #[tokio::test]
+    async fn mixed_legacy_key_is_rejected_until_repaired() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.json");
+        let mut key = ApiKey::new(
+            1,
+            "old".into(),
+            None,
+            None,
+            "usd".into(),
+            None,
+            Some(vec![1]),
+        );
+        key.bound_codex_ids = Some(vec![1]);
+        std::fs::write(&path, serde_json::to_vec(&[&key]).unwrap()).unwrap();
+        let manager = Arc::new(ApiKeyManager::load(&path).unwrap());
+        let route = axum::routing::get(|| async { StatusCode::OK })
+            .layer::<_, std::convert::Infallible>(axum::middleware::from_fn_with_state(
+                AppState::new().with_api_key_manager(manager.clone()),
+                auth_middleware,
+            ));
+        let request = || {
+            Request::builder()
+                .header("x-api-key", &key.key)
+                .body(Body::empty())
+                .unwrap()
+        };
+        assert_eq!(
+            route.clone().call(request(), ()).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        manager
+            .update(1, None, None, None, None, None, None, None, Some(None))
+            .unwrap();
+        assert_eq!(route.call(request(), ()).await.status(), StatusCode::OK);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn invalid_durations_are_refused_and_legacy_pending_keys_are_migrated() {

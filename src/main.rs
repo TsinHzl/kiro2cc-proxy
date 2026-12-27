@@ -284,9 +284,7 @@ async fn main() {
     // Codex 代理：账号池始终加载（开关只决定是否参与路由），维护任务随进程停机收尾落盘
     codex::set_enabled(config.codex_enabled);
     if config.codex_enabled {
-        tracing::info!(
-            "Codex 代理已开启（codexEnabled=true）：Codex 模型请求将路由到 Codex 账号池"
-        );
+        tracing::info!("Codex 代理已开启：仅显式绑定 Codex 账号的 API Key 使用 Codex 账号池");
     }
     let codex_service = codex::CodexService::new(
         throttle_data_dir.join("codex_accounts.json"),

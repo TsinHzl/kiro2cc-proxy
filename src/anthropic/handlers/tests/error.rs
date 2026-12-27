@@ -62,6 +62,105 @@ mod tests {
         String::from_utf8(body.to_vec()).unwrap()
     }
 
+    async fn routing_error(
+        path: &str,
+        body: &'static str,
+        codex_only: bool,
+        status: StatusCode,
+    ) -> serde_json::Value {
+        use crate::anthropic::{
+            handlers::{post_messages, post_messages_cc},
+            middleware::{ApiKeyContext, AppState},
+        };
+        use crate::openai::{post_chat_completions, post_responses};
+        use axum::extract::{ConnectInfo, State};
+
+        let state = State(AppState::new());
+        let key = Some(axum::Extension(ApiKeyContext {
+            id: 1,
+            bound_credential_ids: None,
+            bound_codex_ids: codex_only.then_some(vec![1]),
+        }));
+        let addr = ConnectInfo("127.0.0.1:12345".parse().unwrap());
+        let headers = Default::default();
+        let body = bytes::Bytes::from_static(body.as_bytes());
+        let response = match path {
+            "messages" => post_messages(state, key, addr, headers, body).await,
+            "cc" => post_messages_cc(state, key, addr, headers, body).await,
+            "chat" => post_chat_completions(state, key, addr, headers, body).await,
+            "responses" => post_responses(state, key, addr, headers, body).await,
+            _ => unreachable!(),
+        };
+        assert_eq!(response.status(), status, "{path}");
+        let text = response_body_text(response).await;
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["error"].clone()
+    }
+
+    #[tokio::test]
+    async fn routing_diagnostics_do_not_log_request_values() {
+        use crate::log_capture::LogCapture;
+        use tracing_subscriber::prelude::*;
+
+        let capture = LogCapture::new(16);
+        let subscriber = tracing_subscriber::registry().with(capture.as_layer());
+        let _guard = tracing::subscriber::set_default(subscriber);
+        for path in ["messages", "cc"] {
+            routing_error(path, r#""a@b.test""#, false, StatusCode::BAD_REQUEST).await;
+        }
+        let logs = capture.snapshot();
+        assert_eq!(
+            logs.iter()
+                .filter(|e| e.message.contains("[REQ-DIAG]"))
+                .count(),
+            2
+        );
+        for entry in logs {
+            assert!(!entry.message.contains("a@b.test"));
+            assert!(!entry.message.contains("line_prefix="));
+        }
+    }
+
+    #[tokio::test]
+    async fn routing_forbidden_preserves_protocol_errors() {
+        for path in ["messages", "cc", "chat", "responses"] {
+            for (body, codex_only) in [
+                (r#"{"model":"claude-sonnet-4.5"}"#, true),
+                (r#"{"model":"gpt-5.5"}"#, false),
+            ] {
+                let err = routing_error(path, body, codex_only, StatusCode::FORBIDDEN).await;
+                if matches!(path, "messages" | "cc") {
+                    assert_eq!(err["type"], "permission_error", "{path}");
+                } else {
+                    assert_eq!(err["type"], "invalid_request_error", "{path}");
+                    assert_eq!(err["code"], "permission_denied", "{path}");
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn routing_bad_request_preserves_diagnostics_and_rejects_ambiguous_models() {
+        for path in ["messages", "cc", "chat", "responses"] {
+            for body in ["{", "{}", r#"{"model":42}"#] {
+                let err = routing_error(path, body, false, StatusCode::BAD_REQUEST).await;
+                let prefix = if matches!(path, "messages" | "cc") {
+                    "Request body could not be parsed:"
+                } else if body == "{" {
+                    "Request body is not valid JSON:"
+                } else {
+                    "字段 'model' 缺失或为空"
+                };
+                assert!(
+                    err["message"].as_str().unwrap().starts_with(prefix),
+                    "{err}"
+                );
+            }
+            let duplicate = r#"{"model":"a","model":"gpt-5.5"}"#;
+            routing_error(path, duplicate, false, StatusCode::BAD_REQUEST).await;
+            routing_error(path, "{}", true, StatusCode::BAD_REQUEST).await;
+        }
+    }
+
     #[tokio::test]
     async fn system_prompts_preserve_input_limit_errors_without_echo() {
         use crate::model::system_prompts::{ACTIVE, redact_echo};

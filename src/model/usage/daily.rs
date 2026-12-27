@@ -482,24 +482,31 @@ impl UsageTracker {
     ) -> Vec<ModelUsage> {
         use std::collections::BTreeMap;
         let mut map: BTreeMap<String, DayTotals> = BTreeMap::new();
+        let mut kiro_map: BTreeMap<String, DayTotals> = BTreeMap::new();
         self.visit_usage_totals(&filter, range, |k, t| {
             if range.is_some_and(|(from, to)| k.date.as_str() < from || k.date.as_str() > to) {
                 return;
             }
-            map.entry(canonical_model_name(&k.model))
-                .or_default()
-                .merge(t);
+            let model = canonical_model_name(&k.model);
+            map.entry(model.clone()).or_default().merge(t);
+            if k.codex.is_none() {
+                kiro_map.entry(model).or_default().merge(t);
+            }
         });
         let mut result: Vec<ModelUsage> = map
             .into_iter()
-            .map(|(model, t)| ModelUsage {
-                model,
-                requests: t.requests,
-                input_tokens: t.input_tokens as i64,
-                output_tokens: t.output_tokens as i64,
-                cost: t.cost,
-                credits: t.credits,
-                credits_saved: t.credits_saved,
+            .map(|(model, t)| {
+                let kiro_credits = kiro_map.get(&model).map(|k| k.credits);
+                ModelUsage {
+                    model,
+                    requests: t.requests,
+                    input_tokens: t.input_tokens as i64,
+                    output_tokens: t.output_tokens as i64,
+                    cost: t.cost,
+                    credits: t.credits,
+                    kiro_credits,
+                    credits_saved: t.credits_saved,
+                }
             })
             .collect();
         result.sort_by(|a, b| {

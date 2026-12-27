@@ -252,6 +252,7 @@ export interface ModelUsage {
   outputTokens: number
   cost: number
   credits: number
+  kiroCredits: number | null
   creditsSaved: number
 }
 

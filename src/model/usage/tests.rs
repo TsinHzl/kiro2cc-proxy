@@ -2380,6 +2380,72 @@ async fn test_model_summaries_group_range_and_filter() {
 }
 
 #[tokio::test]
+async fn test_model_summaries_kiro_credits_excludes_codex() {
+    use crate::model::usage::{CodexIdentity, CodexRequest, UsageFilter};
+    let path = temp_usage_path("model_kiro_credits");
+    let tracker = UsageTracker::load(&path).unwrap();
+    let codex = || {
+        Some(CodexRequest {
+            account: CodexIdentity {
+                id: 1,
+                created_at: chrono::Utc::now(),
+            },
+            retried: false,
+        })
+    };
+    // 纯 Codex 模型
+    tracker.record(
+        1,
+        "gpt-6.3-astra".to_string(),
+        1000,
+        100,
+        RecordOptions {
+            codex: codex(),
+            ..Default::default()
+        },
+    );
+    // 纯 Kiro 模型
+    tracker.record(
+        1,
+        "claude-opus-4.6".to_string(),
+        1000,
+        100,
+        RecordOptions {
+            credits_used: Some(2.0),
+            ..Default::default()
+        },
+    );
+    // 同一模型混跑 Kiro 与 Codex
+    for options in [
+        RecordOptions {
+            codex: codex(),
+            ..Default::default()
+        },
+        RecordOptions {
+            credits_used: Some(1.5),
+            ..Default::default()
+        },
+    ] {
+        tracker.record(1, "gpt-5.6-terra".to_string(), 500, 50, options);
+    }
+
+    let grouped = tracker.get_model_summaries_filtered(None, UsageFilter::default());
+    let find = |items: &[crate::model::usage::ModelUsage], name: &str| {
+        items.iter().find(|m| m.model == name).unwrap().clone()
+    };
+    assert_eq!(find(&grouped, "gpt-6.3-astra").kiro_credits, None);
+    assert_eq!(find(&grouped, "claude-opus-4.6").kiro_credits, Some(2.0));
+    let mixed = find(&grouped, "gpt-5.6-terra");
+    assert_eq!(mixed.kiro_credits, Some(1.5));
+    assert!(mixed.credits > 1.5);
+
+    let by_key = tracker.get_summary(1).by_model;
+    assert_eq!(find(&by_key, "gpt-6.3-astra").kiro_credits, None);
+    assert_eq!(find(&by_key, "gpt-5.6-terra").kiro_credits, Some(1.5));
+    cleanup_usage_path(&path);
+}
+
+#[tokio::test]
 async fn test_usage_ips_filter_before_dedup_and_respect_cst() {
     let path = temp_usage_path("usage_ips");
     let tracker = UsageTracker::load(&path).unwrap();

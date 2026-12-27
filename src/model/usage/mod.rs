@@ -172,6 +172,9 @@ pub struct ModelUsage {
     pub output_tokens: i64,
     pub cost: f64,
     pub credits: f64,
+    /// 仅 Kiro 请求的 credits（Kiro Credits 列口径）；该模型无 Kiro 请求时为 None
+    #[serde(default)]
+    pub kiro_credits: Option<f64>,
     pub credits_saved: f64,
 }
 
@@ -812,12 +815,14 @@ impl UsageTracker {
         let mut today = DayTotals::default();
         let mut last_30_days = DayTotals::default();
         let mut by_model: HashMap<String, DayTotals> = HashMap::new();
+        let mut kiro_by_model: HashMap<String, DayTotals> = HashMap::new();
         for (k, t) in self.daily.read().iter_key(api_key_id) {
             total.merge(t);
-            by_model
-                .entry(aggregate::canonical_model_name(&k.model))
-                .or_default()
-                .merge(t);
+            let model = aggregate::canonical_model_name(&k.model);
+            by_model.entry(model.clone()).or_default().merge(t);
+            if k.codex.is_none() {
+                kiro_by_model.entry(model).or_default().merge(t);
+            }
             if let Some((from, to)) = window
                 && from <= k.date.as_str()
                 && k.date.as_str() <= to
@@ -847,14 +852,18 @@ impl UsageTracker {
             last_30_days_credits: window.map(|_| last_30_days.credits),
             by_model: by_model
                 .into_iter()
-                .map(|(model, t)| ModelUsage {
-                    model,
-                    requests: t.requests,
-                    input_tokens: t.input_tokens as i64,
-                    output_tokens: t.output_tokens as i64,
-                    cost: t.cost,
-                    credits: t.credits,
-                    credits_saved: t.credits_saved,
+                .map(|(model, t)| {
+                    let kiro_credits = kiro_by_model.get(&model).map(|k| k.credits);
+                    ModelUsage {
+                        model,
+                        requests: t.requests,
+                        input_tokens: t.input_tokens as i64,
+                        output_tokens: t.output_tokens as i64,
+                        cost: t.cost,
+                        credits: t.credits,
+                        kiro_credits,
+                        credits_saved: t.credits_saved,
+                    }
                 })
                 .collect(),
         }

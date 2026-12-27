@@ -33,6 +33,7 @@ import { toast } from '@/lib/toast'
 import type { ImageMode, PromptTemplate } from '@/types/image-studio'
 import {
   ASPECT_RATIO_IDS,
+  DEFAULT_IMAGE_MODEL,
   IMAGE_BASE_MODELS,
   IMAGE_SIZE_TIERS,
   IMAGE_STYLE_PRESETS,
@@ -249,7 +250,7 @@ export function StudioComposer({
     onChange({
       mode: 'generate',
       prompt: '',
-      model: 'gpt-image-2',
+      model: DEFAULT_IMAGE_MODEL,
       size: 'auto',
       quality: 'auto',
       outputFormat: 'png',
@@ -263,7 +264,7 @@ export function StudioComposer({
   const hasCustomDraft =
     draft.prompt !== '' ||
     draft.mode !== 'generate' ||
-    draft.model !== 'gpt-image-2' ||
+    draft.model !== DEFAULT_IMAGE_MODEL ||
     draft.size !== 'auto' ||
     draft.quality !== 'auto' ||
     draft.outputFormat !== 'png' ||

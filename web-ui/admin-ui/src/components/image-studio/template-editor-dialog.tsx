@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import type { TemplateUpsert } from '@/types/image-studio'
 import {
   ASPECT_RATIO_IDS,
+  DEFAULT_IMAGE_MODEL,
   IMAGE_BASE_MODELS,
   IMAGE_SIZE_TIERS,
   IMAGE_STYLE_PRESETS,
@@ -43,7 +44,7 @@ export interface TemplateDraftFields {
   style: string
 }
 
-export function emptyTemplateDraft(defaultModel = 'gpt-image-2'): TemplateDraftFields {
+export function emptyTemplateDraft(defaultModel = DEFAULT_IMAGE_MODEL): TemplateDraftFields {
   return {
     name: '',
     tagsText: '',
@@ -60,7 +61,7 @@ export function emptyTemplateDraft(defaultModel = 'gpt-image-2'): TemplateDraftF
 export function templateUpsertToDraft(
   t: Pick<TemplateUpsert, 'name' | 'tags' | 'prompt' | 'model' | 'size' | 'quality' | 'outputFormat' | 'background' | 'style'> & { prompt: string }
 ): TemplateDraftFields {
-  const model = t.model || 'gpt-image-2'
+  const model = t.model || DEFAULT_IMAGE_MODEL
   const rawSize = (t.size || 'auto').toLowerCase()
   return {
     name: t.name ?? '',

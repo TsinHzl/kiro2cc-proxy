@@ -119,6 +119,8 @@ test('模型档位与比例到像素尺寸 12 组映射及反查', () => {
 })
 
 test('质量选项随模型变化并归一 xhigh/max', () => {
+  assert.equal(models.DEFAULT_IMAGE_MODEL, 'gpt-image-2.6-sunburst')
+  assert.deepEqual(models.qualityOptionsForModel(models.DEFAULT_IMAGE_MODEL), ['auto', 'low', 'medium', 'high', 'xhigh', 'max'])
   assert.ok(models.supportsExtendedQuality('gpt-image-2.5-flare'))
   assert.ok(models.supportsExtendedQuality('gpt-image-2.6-sunburst-2k'))
   assert.ok(!models.supportsExtendedQuality('gpt-image-2'))

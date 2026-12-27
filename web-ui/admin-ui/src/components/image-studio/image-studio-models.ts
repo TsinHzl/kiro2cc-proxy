@@ -13,7 +13,7 @@ export const IMAGE_BASE_MODELS = [
   'gpt-image-2.6-sunburst',
 ] as const
 
-export const DEFAULT_IMAGE_MODEL = 'gpt-image-2'
+export const DEFAULT_IMAGE_MODEL = 'gpt-image-2.6-sunburst'
 export const MAX_REF_IMAGES = 10
 export const MAX_REF_BYTES = 20 * 1024 * 1024
 export const MAX_STYLE_CHARS = 2000

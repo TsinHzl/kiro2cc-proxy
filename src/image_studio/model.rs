@@ -21,7 +21,7 @@ pub(crate) const CONCURRENCY_LIMIT: usize = 2;
 pub(crate) const DEFAULT_JOB_TIMEOUT_SECS: u64 = 600;
 pub(crate) const MAX_GPT_IMAGE2_PIXELS: u64 = 8_294_400;
 
-pub(crate) const DEFAULT_IMAGE_MODEL: &str = "gpt-image-2";
+pub(crate) const DEFAULT_IMAGE_MODEL: &str = "gpt-image-2.6-sunburst";
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -214,7 +214,7 @@ pub(crate) fn compose_model(base: &str, tier: &str) -> String {
     }
 }
 
-/// 非 `gpt-image-` 前缀的模型统一回落为 `gpt-image-2`。
+/// 非 `gpt-image-` 前缀或未传模型统一回落为 `DEFAULT_IMAGE_MODEL`。
 pub(crate) fn normalize_studio_model(model: Option<&str>) -> String {
     let raw = model.unwrap_or("").trim();
     if raw.is_empty() {
@@ -709,9 +709,10 @@ mod tests {
         );
         assert_eq!(
             normalize_studio_model(Some("claude-sonnet-4-5")),
-            "gpt-image-2"
+            "gpt-image-2.6-sunburst"
         );
-        assert_eq!(normalize_studio_model(None), "gpt-image-2");
+        assert_eq!(normalize_studio_model(None), "gpt-image-2.6-sunburst");
+        assert_eq!(normalize_studio_model(Some("")), "gpt-image-2.6-sunburst");
         assert_eq!(
             compose_model("gpt-image-2.5-flare", "2k"),
             "gpt-image-2.5-flare-2k"
@@ -867,11 +868,17 @@ mod tests {
         };
         let job = validate_and_normalize_job(&req).unwrap();
         assert_eq!(job.params.prompt, "一只狸花猫");
-        assert_eq!(job.params.model, "gpt-image-2");
+        assert_eq!(job.params.model, "gpt-image-2.6-sunburst");
         assert_eq!(job.params.output_format, "png");
         assert_eq!(job.params.background, "auto");
         assert_eq!(job.mode, "generate");
         assert_eq!(job.template_id, Some(5));
+
+        req.model = None;
+        assert_eq!(
+            validate_and_normalize_job(&req).unwrap().params.model,
+            "gpt-image-2.6-sunburst"
+        );
 
         req.prompt = "".into();
         assert!(validate_and_normalize_job(&req).is_err());

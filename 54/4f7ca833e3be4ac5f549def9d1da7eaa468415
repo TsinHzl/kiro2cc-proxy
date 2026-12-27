@@ -1,0 +1,25 @@
+web-ui/admin-ui/src/components/dashboard/dashboard-nav.ts
+  369dc35e3a4451ef 41,45-46,57
+web-ui/admin-ui/scripts/image-studio.test.mjs
+  369dc35e3a4451ef 244-246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "544f7ca833e3be4ac5f549def9d1da7eaa468415",
+  "prompts": {
+    "369dc35e3a4451ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c7b80e16-ca4c-48e0-bdf5-ae88cf9addd0",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 7,
+      "total_deletions": 6,
+      "accepted_lines": 7,
+      "overriden_lines": 0
+    }
+  }
+}

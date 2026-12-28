@@ -1,0 +1,25 @@
+src/admin/changelog_data.rs
+  13950ea1c38f71a8 72-110
+Cargo.toml
+  13950ea1c38f71a8 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "b379b9fd07c54f3a0c8b3281fff6cbc90ea042d2",
+  "prompts": {
+    "13950ea1c38f71a8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fca6af19-7045-4ed9-98aa-eb582c456ab7",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 41,
+      "total_deletions": 1,
+      "accepted_lines": 41,
+      "overriden_lines": 0
+    }
+  }
+}

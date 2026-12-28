@@ -140,7 +140,7 @@ export function Segmented<T extends string>({
       className={cn(
         'flex shrink-0 max-md:max-w-full max-md:overflow-x-auto p-0.5',
         transparent
-          ? 'gap-1 bg-transparent shadow-[inset_0_0_0_1px_var(--hairline-2)]'
+          ? 'gap-1 bg-transparent'
           : 'gap-0.5 bg-surface-3 bg-track-glass',
         compact ? 'rounded-[6px]' : 'rounded-[8px]'
       )}

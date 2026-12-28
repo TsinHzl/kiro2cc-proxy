@@ -8,7 +8,7 @@
 //! - 始终开启，没有开关；
 //! - 间隔以天计（默认 72 小时，下限 24 小时），只处理距上次刷新已满间隔的账号；
 //! - 账号之间随机间隔 30~120 秒，每轮最多处理 [`MAX_PER_ROUND`] 个，不会批量同时刷新；
-//! - 失败不重试：同一账号失败后至少等满一个间隔才会再尝试；
+//! - 失败不重试：同一账号失败后至少等满一个间隔才会再尝试（429 限流除外，下一轮再试）；
 //! - 已被服务端撤销（`InvalidRefreshToken`）或刷新连续失败被禁用的账号直接跳过。
 
 use std::collections::HashMap;
@@ -20,7 +20,7 @@ use chrono::{DateTime, Duration, Utc};
 use tokio::{sync::watch, task::JoinHandle};
 
 use super::super::entry::DisabledReason;
-use super::super::refresh::RefreshTokenInvalidError;
+use super::super::refresh::{RefreshThrottledError, RefreshTokenInvalidError};
 use super::super::types::{MultiTokenManager, STATS_SAVE_DEBOUNCE};
 use crate::kiro::model::credentials::KiroCredentials;
 
@@ -188,6 +188,9 @@ impl MultiTokenManager {
             // even if shutdown arrives while the HTTP call is in flight.
             match self.keep_alive_refresh(id, guard).await {
                 Ok(()) => tracing::info!("账号 #{} 保活刷新成功", id),
+                Err(e) if e.downcast_ref::<RefreshThrottledError>().is_some() => {
+                    tracing::warn!("账号 #{} 保活刷新被限流（429），下轮再试: {}", id, e);
+                }
                 Err(e) => {
                     failed_at.insert(id, Instant::now());
                     if e.downcast_ref::<RefreshTokenInvalidError>().is_some() {
@@ -315,6 +318,25 @@ mod tests {
         manager.report_refresh_token_invalid(3);
         let ids = manager.keep_alive_candidates(now, Duration::hours(72));
         assert_eq!(ids, vec![2]);
+    }
+
+    #[tokio::test]
+    async fn throttled_refresh_is_not_recorded_as_failed() {
+        use crate::kiro::token_manager::tests::ext_idp::tests::spawn_single_response_server;
+        use crate::model::config::Config;
+
+        let throttled = KiroCredentials {
+            auth_method: Some("external_idp".to_string()),
+            client_id: Some("client-id".to_string()),
+            token_endpoint: Some(spawn_single_response_server(429, "{}").await),
+            ..creds(Some("idle"), None)
+        };
+        let manager =
+            MultiTokenManager::new(Config::default(), vec![throttled], None, None, false).unwrap();
+        let (_tx, mut rx) = watch::channel(false);
+        let mut failed_at = HashMap::new();
+        manager.keep_alive_round(&mut failed_at, &mut rx).await;
+        assert!(failed_at.is_empty());
     }
 
     #[tokio::test]

@@ -234,7 +234,13 @@ impl std::fmt::Debug for KiroCredentials {
             .field("email", &masked_email)
             .field("nickname", &self.nickname)
             .field("subscription_title", &self.subscription_title)
-            .field("proxy_url", &self.proxy_url)
+            .field(
+                "proxy_url",
+                &self
+                    .proxy_url
+                    .as_deref()
+                    .map(crate::http_client::redact_proxy_url),
+            )
             .field("proxy_username", &self.proxy_username)
             .field("proxy_password", &redact(&self.proxy_password))
             .field("disabled", &self.disabled)

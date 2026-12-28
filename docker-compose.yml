@@ -10,5 +10,5 @@ services:
     volumes:
       - ./data:/app/config
     restart: unless-stopped
-    # 排空在途请求需 15 秒，之后才落盘
-    stop_grace_period: 30s
+    # 排空在途请求最多 15 秒，再等在途 token 刷新最多 125 秒，之后才落盘
+    stop_grace_period: 150s

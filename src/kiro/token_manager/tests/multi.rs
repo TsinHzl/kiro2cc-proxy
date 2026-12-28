@@ -62,6 +62,28 @@ pub(crate) mod tests {
         assert_ne!(first, second);
     }
 
+    #[tokio::test]
+    async fn test_priority_refresh_throttled_reaches_third_account() {
+        // 前两个优先级的账号刷新都被限流时，要能选到第三个账号
+        let mut creds = Vec::new();
+        for priority in 0..2 {
+            creds.push(KiroCredentials {
+                auth_method: Some("external_idp".to_string()),
+                refresh_token: Some(format!("rt-{priority}")),
+                client_id: Some("client-id".to_string()),
+                token_endpoint: Some(spawn_single_response_server(429, "{}").await),
+                priority,
+                ..Default::default()
+            });
+        }
+        let mut third = make_valid_cred("t3");
+        third.priority = 2;
+        creds.push(third);
+        let manager = MultiTokenManager::new(Config::default(), creds, None, None, false).unwrap();
+
+        assert_eq!(manager.acquire_context(None).await.unwrap().id, 3);
+    }
+
     #[test]
     fn test_multi_token_manager_new() {
         let config = Config::default();

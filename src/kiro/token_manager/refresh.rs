@@ -95,12 +95,13 @@ impl std::fmt::Display for RefreshTokenInvalidError {
 }
 
 /// 刷新接口返回 429：限流是瞬时状态，不计入刷新失败次数
+/// 文案须含「已被限流」：`admin/service.rs` 按它分类错误
 #[derive(Debug)]
 pub(crate) struct RefreshThrottledError;
 
 impl std::fmt::Display for RefreshThrottledError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "刷新 Token 被限流（429）")
+        write!(f, "刷新 Token 已被限流（429）")
     }
 }
 

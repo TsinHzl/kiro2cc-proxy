@@ -37,6 +37,7 @@ pub(crate) mod tests {
                 .is_some(),
             "实际: {err}"
         );
+        assert!(err.to_string().contains("已被限流"), "实际: {err}");
     }
 
     #[test]

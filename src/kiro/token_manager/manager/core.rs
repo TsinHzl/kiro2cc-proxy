@@ -622,6 +622,8 @@ impl MultiTokenManager {
 
         let total = self.total_count();
         let mut tried_count = 0;
+        // 本次调用中刷新被限流的账号：不计失败就不会被禁用，切换时须显式跳过
+        let mut throttled_ids: Vec<u64> = Vec::new();
 
         loop {
             if tried_count >= total {
@@ -730,10 +732,12 @@ impl MultiTokenManager {
                         self.report_refresh_token_invalid(id);
                     } else if e.downcast_ref::<RefreshThrottledError>().is_none() {
                         self.report_refresh_failure(id);
+                    } else {
+                        throttled_ids.push(id);
                     }
 
                     // 切换到下一个优先级的账号
-                    self.switch_to_next_by_priority();
+                    self.switch_to_next_by_priority(&throttled_ids);
                     tried_count += 1;
                 }
             }
@@ -1023,14 +1027,14 @@ impl MultiTokenManager {
     }
 
     /// 切换到下一个优先级最高的可用账号（内部方法）
-    fn switch_to_next_by_priority(&self) {
+    fn switch_to_next_by_priority(&self, skip_ids: &[u64]) {
         let entries = self.entries.lock();
         let mut current_id = self.current_id.lock();
 
-        // 选择优先级最高的未禁用账号（排除当前账号）
+        // 选择优先级最高的未禁用账号（排除当前账号和 skip_ids）
         if let Some(entry) = entries
             .iter()
-            .filter(|e| !e.disabled && e.id != *current_id)
+            .filter(|e| !e.disabled && e.id != *current_id && !skip_ids.contains(&e.id))
             .min_by_key(|e| e.credentials.priority)
         {
             *current_id = entry.id;

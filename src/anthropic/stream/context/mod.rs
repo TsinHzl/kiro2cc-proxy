@@ -1047,6 +1047,14 @@ impl StreamContext {
             }
         }
 
+        // 工具块已关闭：迟到帧不参与参数校验，否则残缺分片会误判整条流
+        if !self
+            .state_manager
+            .is_block_open_of_type(block_index, "tool_use")
+        {
+            return events;
+        }
+
         self.tool_input_buffers
             .entry(tool_use.tool_use_id.clone())
             .or_default()

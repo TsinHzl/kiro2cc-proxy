@@ -61,6 +61,23 @@ mod tests {
     }
 
     #[test]
+    fn test_late_fragment_after_tool_stop_is_ignored() {
+        let mut ctx = StreamContext::new_with_thinking("test-model", 1, false);
+        let _ = ctx.generate_initial_events();
+        let mut tool = crate::kiro::model::events::ToolUseEvent {
+            name: "Write".into(),
+            tool_use_id: "toolu_1".into(),
+            input: "{}".into(),
+            stop: true,
+        };
+        let _ = ctx.process_tool_use(&tool);
+        tool.input = "}".into();
+        let events = ctx.process_tool_use(&tool);
+        assert!(!ctx.invalid_tool_input);
+        assert!(!events.iter().any(|e| e.event == "error"));
+    }
+
+    #[test]
     fn test_empty_response_detected() {
         // 上游完全没发任何内容事件 → is_empty_response 为 true
         let mut ctx = StreamContext::new_with_thinking("test-model", 1, false);

@@ -1119,6 +1119,7 @@ fn test_debug_redacts_sensitive_fields() {
         refresh_token: Some("secret_refresh".to_string()),
         client_secret: Some("secret_client".to_string()),
         proxy_password: Some("secret_proxy_pw".to_string()),
+        proxy_url: Some("socks5://user:secret_url_pw@host:1080".to_string()),
         email: Some("user@example.com".to_string()),
         ..Default::default()
     };
@@ -1128,6 +1129,7 @@ fn test_debug_redacts_sensitive_fields() {
     assert!(!debug_str.contains("secret_refresh"));
     assert!(!debug_str.contains("secret_client"));
     assert!(!debug_str.contains("secret_proxy_pw"));
+    assert!(!debug_str.contains("secret_url_pw"));
     assert!(!debug_str.contains("user@example.com"));
     assert!(debug_str.contains("u***@example.com")); // 邮箱掩码，仅保留首字符与域名
     assert_eq!(debug_str.matches("[REDACTED]").count(), 4);

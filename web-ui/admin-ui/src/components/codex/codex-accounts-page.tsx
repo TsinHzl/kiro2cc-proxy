@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { CodexFileDialog } from './codex-file-dialog'
 import { Card, CardContent } from '@/components/ui/card'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { Metric, MetricBody, MetricFoot, MetricAside, MetricValue, MetricsBar, Ring, StatusDot } from '@/components/metrics'
+import { Metric, MetricBody, MetricFoot, MetricValue, MetricsBar, StatusDot } from '@/components/metrics'
 import { SearchBox, Segmented, Toolbar, UpdatedAgo, type SegmentedOption } from '@/components/toolbar'
 import { DataCheckbox, FOOT_BTN, PANEL, PANEL_FOOT, Pager, TH_BASE, TableScroll } from '@/components/table-kit'
 import { ACTION_BTN, ACTION_BTN_PRIMARY } from '@/components/dashboard/panel-constants'
@@ -249,7 +249,7 @@ export function CodexAccountsPage({
             <MetricBody>
               <MetricValue value={avgUsed === null ? '—' : `${avgUsed.toFixed(1)}%`} />
             </MetricBody>
-            <MetricFoot className="pr-[80px]">
+            <MetricFoot>
               {avgUsed === null ? (
                 t('codex.metricUsageHint')
               ) : (
@@ -263,21 +263,12 @@ export function CodexAccountsPage({
                   <span aria-hidden="true" className="h-[9px] w-[0.5px] shrink-0 bg-hairline-2" />
                   <span className="shrink-0">
                     {t('codex.metricTodayUsage', {
-                      value: avgTodayUsed === null ? '—' : `${avgTodayUsed.toFixed(1)}%`,
+                      value: avgTodayUsed === null ? '—' : `${avgTodayUsed.toFixed(0)}%`,
                     })}
                   </span>
                 </>
               )}
             </MetricFoot>
-            {avgUsed !== null && (
-              <MetricAside>
-                <Ring percent={100 - Math.min(100, avgUsed)}>
-                  <span className="text-[14px] font-bold leading-none tracking-[-0.02em] tabular-nums text-ink">
-                    {Math.round(avgUsed)}%
-                  </span>
-                </Ring>
-              </MetricAside>
-            )}
           </Metric>
           <Metric label={t('codex.metricRequestsLabel')} icon={<Activity />}>
             <MetricBody>

@@ -44,6 +44,9 @@ pub struct CodexUsage {
     /// 最近一次观测到 7d 窗口重置的本地日期（YYYY-MM-DD）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_day_7d: Option<String>,
+    /// reset_day_7d 当天，最近一次重置前已累计的周额度用量
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pre_reset_used_7d: Option<f64>,
 }
 
 impl CodexUsage {
@@ -63,6 +66,7 @@ impl CodexUsage {
             .is_some_and(|day| day < cutoff.as_str())
         {
             self.reset_day_7d = None;
+            self.pre_reset_used_7d = None;
         }
     }
 
@@ -74,16 +78,18 @@ impl CodexUsage {
         let reset_seen = self.percent_7d.is_some_and(|previous| percent < previous)
             || self.reset_7d_at.is_some_and(|reset| reset <= now);
         if reset_seen {
-            self.reset_day_7d = Some(local_date(now));
+            let today = local_date(now);
+            self.pre_reset_used_7d = self.today_used_percent_7d(&today);
+            self.reset_day_7d = Some(today);
         }
         self.record_daily_percent_7d(percent, now);
     }
 
-    /// 今日使用百分比：以今日之前最近一次观测为基线；当日已重置取今日最新；无基线返回 None
+    /// 当日重置前的累计量加当前窗口用量；未重置时取相对最近历史快照的增量
     pub fn today_used_percent_7d(&self, today: &str) -> Option<f64> {
         let latest = *self.daily_percent_7d.get(today)?;
         if self.reset_day_7d.as_deref() == Some(today) {
-            return Some(latest);
+            return Some(self.pre_reset_used_7d.unwrap_or_default() + latest);
         }
         let (_, previous) = self
             .daily_percent_7d
@@ -521,16 +527,48 @@ mod tests {
         usage.record_daily_percent_7d(52.0, day2);
         assert_eq!(usage.today_used_percent_7d(&local_date(day2)), Some(6.0));
 
-        // 当日重置后再次升高：仍应以今日最新值作为今日使用量
+        // 重置后继续增长，不丢失重置前的 6%，也不重复累计新窗口的 5%
         usage.percent_7d = Some(52.0);
         usage.note_weekly_snapshot(5.0, day2);
         assert_eq!(
             usage.reset_day_7d.as_deref(),
             Some(local_date(day2).as_str())
         );
+        assert_eq!(usage.today_used_percent_7d(&local_date(day2)), Some(11.0));
+        usage.percent_7d = Some(5.0);
         usage.note_weekly_snapshot(52.0, day2);
-        assert_eq!(usage.today_used_percent_7d(&local_date(day2)), Some(52.0));
+        assert_eq!(usage.today_used_percent_7d(&local_date(day2)), Some(58.0));
         assert_eq!(usage.today_used_percent_7d("2099-01-01"), None);
+    }
+
+    #[test]
+    fn daily_percent_7d_accumulates_across_resets_and_reload() {
+        let store = store();
+        let id = store.upsert(account("a@x.com")).id;
+        let now = Utc::now();
+        let today = local_date(now);
+        store.update(id, |a| {
+            let usage = &mut a.usage;
+            usage.record_daily_percent_7d(10.0, now - chrono::Duration::days(1));
+            usage.record_daily_percent_7d(16.0, now);
+            usage.percent_7d = Some(16.0);
+            usage.note_weekly_snapshot(2.0, now);
+            usage.percent_7d = Some(2.0);
+        });
+        store.flush().unwrap();
+        let reloaded = AccountStore::load(store.path.clone()).unwrap();
+        let mut usage = reloaded.get(id).unwrap().usage;
+        assert_eq!(usage.today_used_percent_7d(&today), Some(8.0));
+
+        usage.reset_7d_at = Some(now);
+        usage.note_weekly_snapshot(3.0, now);
+        assert_eq!(usage.today_used_percent_7d(&today), Some(11.0));
+        let tomorrow = now + chrono::Duration::days(1);
+        usage.record_daily_percent_7d(4.0, tomorrow);
+        assert_eq!(
+            usage.today_used_percent_7d(&local_date(tomorrow)),
+            Some(1.0)
+        );
     }
 
     #[test]

@@ -56,3 +56,29 @@ test('Codex 额度详情区分未知与零，展示完整标识、累计用量�
   assert.ok(html.includes('>25<') && html.includes('>12,445<'))
   assert.doesNotMatch(html, /never-render-this|Invalid Date|NaN/)
 })
+
+test('Codex 额度卡保留当前占用，今日使用取整且不显示环形图', async t => {
+  const server = await createServer({
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
+  const { CodexAccountsPage } = await server.ssrLoadModule('/src/components/codex/codex-accounts-page.tsx')
+  const client = new QueryClient()
+  for (const [todayPercent7d, expected] of [[8, '8%'], [8.6, '9%'], [0, '0%'], [null, '—']]) {
+    const account = {
+      id: 1, status: 'active', disabled: false, email: 'demo@example.test', planType: 'plus',
+      usage: { percent5h: null, percent7d: 2, reset5hAt: null, reset7dAt: null },
+      todayRequests: 1, todayTokens: 4, successRequests: 1, errorRequests: 0,
+      rateLimitHits: 0, inputTokens: 3, outputTokens: 1, todayPercent7d,
+    }
+    client.setQueryData(['codexAccounts'], { accounts: [account] })
+    const html = renderToStaticMarkup(
+      createElement(QueryClientProvider, { client }, createElement(CodexAccountsPage, { onOpenDocs() {} })),
+    )
+    const metric = html.slice(html.indexOf('平均额度占用'), html.indexOf('今日请求'))
+    assert.ok(metric.includes('2.0%') && metric.includes(`今日使用 ${expected}`))
+    assert.doesNotMatch(metric, /id="ring-/)
+  }
+})

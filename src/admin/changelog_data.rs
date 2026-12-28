@@ -69,6 +69,46 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.18".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "账号导入支持配对选择 Kiro 凭证文件（IdC），导入错误置顶显示",
+                        "Account import now supports selecting a paired set of Kiro credential files (IdC), with import errors pinned to the top",
+                    ),
+                    Bilingual::new(
+                        "Codex 账号新增额度详情弹窗，展示 5 小时 / 7 天额度、重置时间、订阅状态、使用统计与支持模型",
+                        "Codex accounts gain a quota details dialog showing 5-hour / 7-day quotas, reset times, subscription status, usage stats and supported models",
+                    ),
+                    Bilingual::new(
+                        "管理端使用日志支持按 IP 筛选，联动用量统计、模型分组与 CSV 导出",
+                        "Admin usage logs can now be filtered by IP, with usage stats, per-model grouping and CSV exports following the filter",
+                    ),
+                ]),
+                improve_group(vec![
+                    Bilingual::new(
+                        "Kiro 账号页指标精简为五栏，剩余积分同时显示总额度",
+                        "The Kiro accounts page metrics are condensed to five cards, with remaining credits shown alongside the total quota",
+                    ),
+                    Bilingual::new(
+                        "Codex 使用详情默认选中今日，概览显示账号下次重置时间",
+                        "The Codex usage dialog now defaults to today, and its overview shows the account's next reset time",
+                    ),
+                ]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "修复 Codex 今日用量在额度重置后重复累计或丢失重置前用量的问题",
+                        "Fixed Codex today usage being double-counted or losing pre-reset usage after a quota reset",
+                    ),
+                    Bilingual::new(
+                        "修复账号导入校验问题及使用日志按带端口 IP 筛选漏选的问题",
+                        "Fixed account import validation issues and usage log filtering missing IPs with ports",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.17".to_string(),
             is_latest: false,
             groups: vec![

@@ -40,7 +40,7 @@ struct AccountView {
     disabled: bool,
     cooldown_until: Option<DateTime<Utc>>,
     usage: CodexUsage,
-    /// 今日 7d 已用百分比相对昨日最新的增量（窗口重置时取今日最新）
+    /// 当日累计使用的周额度百分比，含重置前已观测的增量
     today_percent_7d: Option<f64>,
     /// 剩余「主动重置次数」
     rate_limit_reset_credits: Option<u32>,
@@ -73,7 +73,10 @@ impl From<CodexAccount> for AccountView {
         let today_percent_7d = a.usage.today_used_percent_7d(&today);
         let status = a.status();
         let at_only = a.at_only();
-        let usage = a.usage;
+        let usage = CodexUsage {
+            pre_reset_used_7d: None,
+            ..a.usage
+        };
         Self {
             status,
             at_only,
@@ -591,7 +594,20 @@ mod tests {
             usage,
             stats: CodexStats::default(),
         };
-        let view = serde_json::to_value(AccountView::from(account)).unwrap();
+        let view = serde_json::to_value(AccountView::from(account.clone())).unwrap();
         assert!((view["todayPercent7d"].as_f64().unwrap() - 6.0).abs() < 1e-9);
+
+        let mut usage = account.usage;
+        usage.percent_7d = Some(26.0);
+        crate::codex::upstream::apply_wham_usage(
+            &mut usage,
+            &serde_json::json!({"rate_limit": {"primary_window": {
+                "used_percent": 2.0, "limit_window_seconds": 604800
+            }}}),
+        );
+        let view =
+            serde_json::to_value(AccountView::from(CodexAccount { usage, ..account })).unwrap();
+        assert_eq!(view["todayPercent7d"], 8.0);
+        assert!(view["usage"].get("preResetUsed7d").is_none());
     }
 }

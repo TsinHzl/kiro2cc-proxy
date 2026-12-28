@@ -139,6 +139,7 @@
     "toastVerifyCancelled": "Verification canceled",
     "toastVerifyDone": "Verification complete: {{success}}/{{total}} succeeded",
     "updateAvailable": "New version available, click to update",
+    "updateBadge": "Update",
     "navTheme": "Theme Settings",
     "navDocs": "Documentation",
     "kiroLoginMenu": "Add account"
@@ -152,7 +153,6 @@
     "metricCreditsLabel": "Total credits left",
     "metricCreditsCovered": "{{queried}}/{{total}} queried",
     "metricCreditsHint": "Not queried yet —",
-    "metricConsumedLabel": "Global credits consumed",
     "metricCallsLabel": "Calls today",
     "metricFailPrefix": "Cumulative failures",
     "metricFailRatePrefix": "Cumulative failure rate",

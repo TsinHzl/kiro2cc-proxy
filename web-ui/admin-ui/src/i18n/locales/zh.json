@@ -139,6 +139,7 @@
     "toastVerifyCancelled": "已取消验活",
     "toastVerifyDone": "验活完成：成功 {{success}}/{{total}}",
     "updateAvailable": "有新版本可用，点击前往更新",
+    "updateBadge": "有更新",
     "navTheme": "主题设置",
     "navDocs": "使用指南",
     "kiroLoginMenu": "添加账号"
@@ -152,7 +153,6 @@
     "metricCreditsLabel": "全局剩余积分",
     "metricCreditsCovered": "{{queried}}/{{total}} 已查询",
     "metricCreditsHint": "尚未查询 —",
-    "metricConsumedLabel": "全局消费积分",
     "metricCallsLabel": "今日调用",
     "metricFailPrefix": "累计失败",
     "metricFailRatePrefix": "累计失败率",

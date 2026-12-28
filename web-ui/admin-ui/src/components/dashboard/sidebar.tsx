@@ -102,7 +102,7 @@ export function Sidebar({
     ? `kiro2cc-proxy v${serverInfo.version} · ${t('dashboard.serviceRunning')}`
     : t('dashboard.serviceUnknown')
 
-  // 更新红点：本地版本低于 GitHub 最新 release 时提示（查询失败静默不展示）
+  // 更新徽章：本地版本低于 GitHub 最新 release 时提示（查询失败静默不展示）
   const { data: latestVersion } = useLatestGitHubVersion()
   const hasUpdate = !!serverInfo?.version && !!latestVersion && isNewerVersion(latestVersion, serverInfo.version)
   const footerIconWrap = `absolute top-3 h-7 w-7 transition-[right,transform] ${SIDEBAR_MOTION_BASE}`
@@ -185,10 +185,12 @@ export function Sidebar({
                     v{serverInfo.version}
                     {hasUpdate && (
                       <span
-                        className="ml-1 inline-block h-2 w-2 rounded-full bg-danger align-super"
+                        className="ml-1 inline-block rounded-full bg-orange-50 px-1 text-[10px] font-semibold leading-normal text-orange-700 ring-[0.5px] ring-inset ring-orange-400 dark:bg-orange-950 dark:text-orange-300 dark:ring-orange-500"
                         title={t('dashboard.updateAvailable')}
                         aria-label={t('dashboard.updateAvailable')}
-                      />
+                      >
+                        {t('dashboard.updateBadge')}
+                      </span>
                     )}
                   </a>
                 )}

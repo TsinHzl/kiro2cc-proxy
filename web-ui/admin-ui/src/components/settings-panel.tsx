@@ -478,6 +478,19 @@ export function SettingsPanel({
               }
             />
           </Row>
+          <Row label={t('settings.codexEnabled')} desc={codexEnabledError ? t('common.loadFailed') : t('settings.codexEnabledDesc')}>
+            <Sw
+              label={t('settings.codexEnabled')}
+              on={!!codexEnabledData?.enabled}
+              disabled={codexEnabledError || isLoadingCodexEnabled || isSettingCodexEnabled}
+              onToggle={() =>
+                setCodexEnabledMut(!codexEnabledData?.enabled, {
+                  onSuccess: (d) => toast.success(d.message),
+                  onError: (e) => toast.error(extractErrorMessage(e)),
+                })
+              }
+            />
+          </Row>
           <Row stackMobile label={t('settings.clientTokenScale')} desc={tokenPassthroughError ? t('common.loadFailed') : t('settings.clientTokenScaleDesc')}>
             {scaleDraft === null ? (
               <>
@@ -509,19 +522,6 @@ export function SettingsPanel({
                 </Button>
               </>
             )}
-          </Row>
-          <Row label={t('settings.codexEnabled')} desc={codexEnabledError ? t('common.loadFailed') : t('settings.codexEnabledDesc')}>
-            <Sw
-              label={t('settings.codexEnabled')}
-              on={!!codexEnabledData?.enabled}
-              disabled={codexEnabledError || isLoadingCodexEnabled || isSettingCodexEnabled}
-              onToggle={() =>
-                setCodexEnabledMut(!codexEnabledData?.enabled, {
-                  onSuccess: (d) => toast.success(d.message),
-                  onError: (e) => toast.error(extractErrorMessage(e)),
-                })
-              }
-            />
           </Row>
           <Row label={t('settings.writeChunkingMaxLines')} desc={t('settings.writeChunkingMaxLinesDesc')}>
             {editingRuntime === 'chunkLines' ? (

@@ -13,10 +13,9 @@ interface HeadMetricsProps {
   disabledCredentialCount: number
   abnormalCount: number
   creditsTotal: number | null
+  creditsLimit: number | null
   creditsQueried: number
   avgRemainingPercent: number | null
-  consumedCreditsTotal: number | null
-  consumableUsageLimitSum: number | null
   todayRequests: number | null
   requestsDeltaPercent: number | null
   requestTrend: number[]
@@ -43,10 +42,9 @@ export function DashboardHeadMetrics({
   disabledCredentialCount,
   abnormalCount,
   creditsTotal,
+  creditsLimit,
   creditsQueried,
   avgRemainingPercent,
-  consumedCreditsTotal,
-  consumableUsageLimitSum,
   todayRequests,
   requestsDeltaPercent,
   requestTrend,
@@ -92,10 +90,9 @@ export function DashboardHeadMetrics({
             disabledCount={disabledCredentialCount}
             abnormalCount={abnormalCount}
             creditsTotal={creditsTotal}
+            creditsLimit={creditsLimit}
             creditsQueried={creditsQueried}
             avgRemainingPercent={avgRemainingPercent}
-            consumedCreditsTotal={consumedCreditsTotal}
-            consumptionLimitTotal={consumableUsageLimitSum}
             todayRequests={todayRequests}
             requestsDeltaPercent={requestsDeltaPercent}
             requestTrend={requestTrend}

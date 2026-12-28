@@ -262,11 +262,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const avgRemainingPercent = enabledRemaining.length > 0
     ? enabledRemaining.reduce((sum, item) => sum + item.percent, 0) / enabledRemaining.length
     : null
-  // 已消费积分合计：Σ(usageLimit − remaining)，仅对 usageLimit > 0 的账号累加（与 enabledRemaining 同源）
-  const consumable = [...balanceMap.values()].filter(b => b.usageLimit > 0)
-  const consumedCreditsTotal = consumable.length > 0
-    ? consumable.reduce((sum, b) => sum + (typeof b.currentUsage === 'number' && !Number.isNaN(b.currentUsage) ? b.currentUsage : Math.max(0, b.usageLimit - b.remaining)), 0)
-    : null
   // 日用量未加载时为 null（区别于「今天确实 0 次调用」）
   const todayRequests = dailyUsageData ? todayStats?.totalRequests ?? 0 : null
   const requestsDeltaPercent = todayRequests !== null && yesterdayStats && yesterdayStats.totalRequests > 0
@@ -682,12 +677,13 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setQueryingInfo(true)
     isFetchingBalances.current = true
     setQueryInfoProgress({ current: 0, total: ids.length })
-    setLiveCreditsTotal(0)
+    setLiveCreditsTotal(null)
     setLiveCreditsQueried(0)
 
     let successCount = 0
     let failCount = 0
     let runningTotal = 0
+    let runningLimit = 0
 
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i]
@@ -702,8 +698,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
         const balance = await fetchBalance(id)
         successCount++
         runningTotal += balance.remaining
+        runningLimit += balance.usageLimit
 
-        setLiveCreditsTotal(runningTotal)
+        setLiveCreditsTotal({ remaining: runningTotal, usageLimit: runningLimit })
         setLiveCreditsQueried(i + 1)
       } catch (error) {
         failCount++
@@ -1046,13 +1043,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
           enabledCount={allCredentials.length - disabledCredentialCount}
           disabledCredentialCount={disabledCredentialCount}
           abnormalCount={abnormalCount}
-          creditsTotal={liveCreditsTotal}
+          creditsTotal={liveCreditsTotal?.remaining ?? null}
+          creditsLimit={liveCreditsTotal?.usageLimit ?? null}
           creditsQueried={liveCreditsQueried}
           avgRemainingPercent={avgRemainingPercent}
-          consumedCreditsTotal={consumedCreditsTotal}
-          consumableUsageLimitSum={
-            consumable.length > 0 ? consumable.reduce((sum, b) => sum + b.usageLimit, 0) : null
-          }
           todayRequests={todayRequests}
           requestsDeltaPercent={requestsDeltaPercent}
           requestTrend={requestTrend}

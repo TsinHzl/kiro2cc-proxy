@@ -27,7 +27,7 @@ export function useBalanceFetcher({
   const [balanceMap, setBalanceMap] = useState<Map<number, BalanceResponse>>(new Map())
   const [failedBalanceIds, setFailedBalanceIds] = useState<Set<number>>(new Set())
   const [loadingBalanceIds, setLoadingBalanceIds] = useState<Set<number>>(new Set())
-  const [liveCreditsTotal, setLiveCreditsTotal] = useState<number | null>(null)
+  const [liveCreditsTotal, setLiveCreditsTotal] = useState<Pick<BalanceResponse, 'remaining' | 'usageLimit'> | null>(null)
   const [liveCreditsQueried, setLiveCreditsQueried] = useState(0)
   const prevTabRef = useRef<DashboardTab | null>(null)
   const prevDetailCredentialId = useRef<number | null>(null)
@@ -152,15 +152,17 @@ export function useBalanceFetcher({
     isFetchingBalances.current = true
     ;(async () => {
       let runningTotal = 0
+      let runningLimit = 0
       let queried = 0
-      setLiveCreditsTotal(0)
+      setLiveCreditsTotal(null)
       setLiveCreditsQueried(0)
       for (const id of ids) {
         setLoadingBalanceIds(prev => { const next = new Set(prev); next.add(id); return next })
         try {
           const balance = await fetchBalance(id)
           runningTotal += balance.remaining
-          setLiveCreditsTotal(runningTotal)
+          runningLimit += balance.usageLimit
+          setLiveCreditsTotal({ remaining: runningTotal, usageLimit: runningLimit })
         } catch (_) {
           // 静默失败
         } finally {
@@ -194,15 +196,17 @@ export function useBalanceFetcher({
     isFetchingBalances.current = true
     ;(async () => {
       let runningTotal = 0
+      let runningLimit = 0
       let queried = 0
-      setLiveCreditsTotal(0)
+      setLiveCreditsTotal(null)
       setLiveCreditsQueried(0)
       for (const id of ids) {
         setLoadingBalanceIds(prev => { const next = new Set(prev); next.add(id); return next })
         try {
           const balance = await fetchBalance(id)
           runningTotal += balance.remaining
-          setLiveCreditsTotal(runningTotal)
+          runningLimit += balance.usageLimit
+          setLiveCreditsTotal({ remaining: runningTotal, usageLimit: runningLimit })
         } catch (_) {
           // 静默失败
         } finally {
@@ -281,13 +285,15 @@ export function useBalanceFetcher({
     // 已禁用账号的余额不参与全局剩余积分汇总（balanceMap 可能残留禁用前查到的旧数据）
     const disabledIds = new Set((credentialsRef.current || []).filter(c => c.disabled).map(c => c.id))
     let total = 0
+    let limit = 0
     let queried = 0
     balanceMap.forEach((b, id) => {
       if (disabledIds.has(id)) return
       total += b.remaining
+      limit += b.usageLimit
       queried++
     })
-    setLiveCreditsTotal(queried > 0 ? total : null)
+    setLiveCreditsTotal(queried > 0 ? { remaining: total, usageLimit: limit } : null)
     setLiveCreditsQueried(queried)
     // 禁用/启用账号不改变 balanceMap 引用，用禁用状态派生 key 触发重算
   }, [balanceMap, (credentials || []).map(c => `${c.id}:${c.disabled}`).join(',')]) // eslint-disable-line react-hooks/exhaustive-deps

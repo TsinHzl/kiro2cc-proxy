@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useTranslation } from 'react-i18next'
-import { Activity, Coins, CreditCard, Hash, Sparkles, Wallet } from 'lucide-react'
+import { Activity, CreditCard, Hash, Sparkles, Wallet } from 'lucide-react'
 import {
   Delta,
   FootSep,
@@ -28,14 +28,12 @@ export interface AccountMetricsProps {
   abnormalCount: number
   /** 已查询账号的剩余积分合计；null = 本会话尚无任何余额结果 */
   creditsTotal: number | null
+  /** 与剩余积分来自同一批余额结果的总额度 */
+  creditsLimit: number | null
   /** 已查询到余额的账号数 */
   creditsQueried: number
   /** 启用且已查询余额账号的平均剩余百分比；null = 无数据 */
   avgRemainingPercent: number | null
-  /** 已消费积分合计 Σ(usageLimit − remaining)（仅 usageLimit > 0 账号）；null = 无已查询账号 */
-  consumedCreditsTotal: number | null
-  /** 总积分上限合计 Σ(usageLimit)（同消费口径，仅 usageLimit > 0 账号）；null = 无已查询账号 */
-  consumptionLimitTotal: number | null
   /** 今日调用次数；null = 日用量数据未加载 */
   todayRequests: number | null
   /** 今日调用相对昨日的环比百分比；null = 无昨日基线 */
@@ -78,17 +76,16 @@ function remainingStatusLabel(t: (k: string) => string, percent: number): string
   return t('credentials.metricRemainingStatusCritical')
 }
 
-/** 指标条（方案1 unified-card-bar）：账号池 / 全局剩余积分 / 全局消费积分 / 今日调用 / 今日 Tokens / 今日消耗积分 */
+/** 指标条（方案1 unified-card-bar）：账号池 / 全局剩余积分 / 今日调用 / 今日 Tokens / 今日消耗积分 */
 export function AccountMetrics({
   total,
   enabledCount,
   disabledCount,
   abnormalCount,
   creditsTotal,
+  creditsLimit,
   creditsQueried,
   avgRemainingPercent,
-  consumedCreditsTotal,
-  consumptionLimitTotal,
   todayRequests,
   requestsDeltaPercent,
   requestTrend,
@@ -106,15 +103,15 @@ export function AccountMetrics({
   const { t } = useTranslation()
   // 展示层兜底：上游若给出 NaN / Infinity，一律降级为「无数据」，绝不把 "NaN" 吐给用户
   const credits = Number.isFinite(creditsTotal) ? creditsTotal! : null
+  const limit = Number.isFinite(creditsLimit) ? creditsLimit! : null
   const avg = Number.isFinite(avgRemainingPercent) ? avgRemainingPercent! : null
-  const consumed = Number.isFinite(consumedCreditsTotal) ? consumedCreditsTotal! : null
   const usedCredits = Number.isFinite(todayCredits) ? todayCredits! : null
   const cacheRate = Number.isFinite(todayCacheRatePercent) ? todayCacheRatePercent! : null
   const tokens = Number.isFinite(todayTokens) ? todayTokens! : null
   const inputTokens = Number.isFinite(todayInputTokens) ? todayInputTokens! : null
   const outputTokens = Number.isFinite(todayOutputTokens) ? todayOutputTokens! : null
   return (
-    <MetricsBar cols={6}>
+    <MetricsBar cols={5} scrollable>
       {/* 卡 1：账号池 */}
       <Metric label={t('credentials.metricPoolLabel')} icon={<Hash />}>
         <MetricBody>
@@ -140,9 +137,14 @@ export function AccountMetrics({
 
       {/* 卡 2：全局剩余积分（环形图：avg 剩余百分比 + 充裕/紧张/告急 label；Ring 走 MetricAside 悬浮，不参与高度撑高） */}
       <Metric label={t('credentials.metricCreditsLabel')} icon={<Wallet />}>
-        <MetricBody>
-          <MetricValue value={credits === null ? '—' : formatCredits(credits)} />
-        </MetricBody>
+        <div className={`min-w-0 self-center [&>div]:flex-wrap [&>div]:gap-y-0 ${avg !== null ? 'pr-16' : ''}`}>
+          <MetricValue
+            value={credits === null ? '—' : formatCredits(credits)}
+            valueClass="truncate max-md:!text-[20px]"
+            unit={credits !== null && limit !== null ? `/ ${formatCredits(limit)}` : undefined}
+            unitClass="truncate text-[17px] font-normal text-ink-2 tabular-nums max-md:text-[13px]"
+          />
+        </div>
         <MetricFoot className="truncate pr-[80px]">
           {credits === null
             ? t('credentials.metricCreditsHint')
@@ -160,27 +162,7 @@ export function AccountMetrics({
         )}
       </Metric>
 
-      {/* 卡 3：全局消费积分（主值 = 已消费；unit = 总积分额度，字号/字重均小于主值） */}
-      <Metric label={t('credentials.metricConsumedLabel')} icon={<Coins />}>
-        <MetricBody>
-          <MetricValue
-            value={consumed === null ? '—' : formatCredits(consumed)}
-            unit={
-              consumed === null || consumptionLimitTotal === null
-                ? undefined
-                : `/ ${formatCredits(consumptionLimitTotal)}`
-            }
-            unitClass="text-[17px] font-normal text-ink-2 tabular-nums"
-          />
-        </MetricBody>
-        <MetricFoot>
-          {consumed === null
-            ? t('credentials.metricCreditsHint')
-            : t('credentials.metricCreditsCovered', { queried: creditsQueried, total })}
-        </MetricFoot>
-      </Metric>
-
-      {/* 卡 4：今日调用（sparkline: brand） */}
+      {/* 卡 3：今日调用（sparkline: brand） */}
       <Metric label={t('credentials.metricCallsLabel')} icon={<Activity />} onClick={onTodayClick}>
         <MetricBody>
           <MetricValue
@@ -209,7 +191,7 @@ export function AccountMetrics({
         </MetricFoot>
       </Metric>
 
-      {/* 卡 5：今日 Tokens（与「今日调用」同源，共用 onTodayClick） */}
+      {/* 卡 4：今日 Tokens（与「今日调用」同源，共用 onTodayClick） */}
       <Metric label={t('credentials.metricTokensLabel')} icon={<Sparkles />} onClick={onTodayClick}>
         <MetricBody>
           <MetricValue value={tokens === null ? '—' : formatCompactToken(tokens)} />
@@ -224,7 +206,7 @@ export function AccountMetrics({
         </MetricFoot>
       </Metric>
 
-      {/* 卡 6：今日消耗积分（sparkline: ok；与「今日调用」同源于日用量接口，故共用同一跳转） */}
+      {/* 卡 5：今日消耗积分（sparkline: ok；与「今日调用」同源于日用量接口，故共用同一跳转） */}
       <Metric label={t('credentials.metricCreditsUsedLabel')} icon={<CreditCard />} onClick={onTodayClick}>
         <MetricBody>
           <MetricValue

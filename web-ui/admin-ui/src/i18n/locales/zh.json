@@ -151,7 +151,6 @@
     "metricCreditsLabel": "全局剩余积分",
     "metricCreditsCovered": "{{queried}}/{{total}} 已查询",
     "metricCreditsHint": "尚未查询 —",
-    "metricConsumedLabel": "全局消费积分",
     "metricCallsLabel": "今日调用",
     "metricFailPrefix": "累计失败",
     "metricFailRatePrefix": "累计失败率",

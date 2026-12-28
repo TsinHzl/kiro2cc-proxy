@@ -1,0 +1,25 @@
+web-ui/admin-ui/scripts/account-usage.test.mjs
+  198c6bf7571eac32 131
+web-ui/admin-ui/src/components/account-usage-dialog/index.tsx
+  198c6bf7571eac32 4,37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "d15d446647105684b7cc02d04eb97cd16fe4ad7b",
+  "prompts": {
+    "198c6bf7571eac32": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "30238c04-2bda-4220-b21a-40d23180f7d9",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 3,
+      "total_deletions": 95,
+      "accepted_lines": 3,
+      "overriden_lines": 0
+    }
+  }
+}

@@ -138,6 +138,7 @@
     "toastVerifyCancelled": "Verification canceled",
     "toastVerifyDone": "Verification complete: {{success}}/{{total}} succeeded",
     "updateAvailable": "New version available, click to update",
+    "updateBadge": "Update",
     "navTheme": "Theme Settings",
     "navDocs": "Documentation",
     "kiroLoginMenu": "Add account"

@@ -1,11 +1,10 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Activity, BarChart3, Loader2, RefreshCw } from 'lucide-react'
+import { BarChart3, Loader2, RefreshCw } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/toolbar'
-import { cstDateString } from '@/components/daily-shared'
 import { useCredentialUsageStats } from '@/hooks/use-credentials'
 import { ACCOUNT_STATE_VISUAL, type AccountStateFor, type AccountStateVisual } from '@/lib/account-state'
 import { extractErrorMessage } from '@/lib/utils'
@@ -13,11 +12,9 @@ import {
   USAGE_RANGE_OPTIONS,
   buildAllRangePoints,
   buildUsageDayWindow,
-  jumpRangeForLogs,
   pickTopModel,
   rangeSummaryText,
   usageRangeToDays,
-  type LogJumpRange,
   type UsageMetricKey,
   type UsageRangeKey,
 } from '@/lib/account-usage'
@@ -33,20 +30,17 @@ interface AccountUsageDialogProps {
   stateFor: AccountStateFor
   open: boolean
   onOpenChange: (open: boolean) => void
-  onViewLogs: (credentialId: number, range: LogJumpRange) => void
 }
 
 type UsageTab = 'overview' | 'detail' | 'quality'
 
-/** 顶栏：标题 + 状态徽章 + 查看日志按钮 */
+/** 顶栏：标题 + 状态徽章 */
 function UsageDialogHeader({
   stateVisual,
   range,
   stats,
   isLoading,
   isFetching,
-  viewLogsDisabled,
-  onViewLogs,
   t,
 }: {
   stateVisual: AccountStateVisual | null
@@ -54,8 +48,6 @@ function UsageDialogHeader({
   stats: CredentialUsageStats | undefined
   isLoading: boolean
   isFetching: boolean
-  viewLogsDisabled: boolean
-  onViewLogs: () => void
   t: Translate
 }) {
   // 顶栏副标题：有数据 → 范围说明；首次加载中 → 加载中；失败且无数据 → 不显示加载文案
@@ -92,16 +84,6 @@ function UsageDialogHeader({
             {t(stateVisual.labelKey)}
           </span>
         )}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={viewLogsDisabled}
-          onClick={onViewLogs}
-        >
-          <Activity aria-hidden="true" />
-          {t('usageDetail.viewLogs')}
-        </Button>
       </div>
     </div>
   )
@@ -228,7 +210,6 @@ export function AccountUsageDialog({
   stateFor,
   open,
   onOpenChange,
-  onViewLogs,
 }: AccountUsageDialogProps) {
   const { t } = useTranslation()
   const [range, setRange] = useState<UsageRangeKey>('30')
@@ -245,15 +226,6 @@ export function AccountUsageDialog({
 
   const stateVisual = credential ? ACCOUNT_STATE_VISUAL[stateFor(credential)] : null
 
-  // 与 handleViewLogs 守卫对齐：全部范围且无数据时不可跳（无 fromDate）；迭代中禁用
-  const viewLogsDisabled = isLoading || (range === 'all' && !stats)
-
-  const handleViewLogs = () => {
-    if (credentialId === null || viewLogsDisabled) return
-    const mapped = jumpRangeForLogs(range, stats ?? null, cstDateString(0), cstDateString)
-    if (mapped) onViewLogs(credentialId, mapped)
-  }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="credential-dialog flex max-h-[90vh] flex-col overflow-hidden gap-0 rounded-2xl border-transparent bg-glass-pop p-0 sm:max-w-[960px] sm:p-0">
@@ -263,8 +235,6 @@ export function AccountUsageDialog({
           stats={stats}
           isLoading={isLoading}
           isFetching={isFetching}
-          viewLogsDisabled={viewLogsDisabled}
-          onViewLogs={handleViewLogs}
           t={t}
         />
         <UsageDialogToolbar

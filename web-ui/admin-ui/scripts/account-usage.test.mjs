@@ -30,7 +30,6 @@ const {
   errorRateTone,
   latencyTone,
   qualityValueOrDash,
-  jumpRangeForLogs,
   formatAvgDuration,
   formatRatePercent,
   thinkingShare,
@@ -129,22 +128,7 @@ test('质量档位阈值与占位符', () => {
   assert.equal(qualityValueOrDash('1.0%', 3), '1.0%')
 })
 
-test('查看日志范围映射与格式化', () => {
-  const cstDate = (daysAgo) => `cst-${daysAgo}`
-  const stats = { fromDate: '2026-01-01', toDate: '2026-10-20' }
-  assert.deepEqual(jumpRangeForLogs('7', stats, '2026-10-20', cstDate), { kind: 'preset', range: '7' })
-  assert.deepEqual(jumpRangeForLogs('30', stats, '2026-10-20', cstDate), { kind: 'preset', range: '30' })
-  assert.deepEqual(jumpRangeForLogs('90', stats, '2026-10-20', cstDate), {
-    kind: 'custom',
-    from: 'cst-89',
-    to: '2026-10-20',
-  })
-  assert.deepEqual(jumpRangeForLogs('all', stats, '2026-10-20', cstDate), {
-    kind: 'custom',
-    from: '2026-01-01',
-    to: '2026-10-20',
-  })
-  assert.equal(jumpRangeForLogs('all', null, '2026-10-20', cstDate), null)
+test('格式化函数', () => {
   assert.equal(formatAvgDuration(12345, 3), '12.35s')
   assert.equal(formatAvgDuration(12345, 0), '–')
   assert.equal(formatRatePercent(12.345), '12.3%')

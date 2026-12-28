@@ -159,24 +159,6 @@ export function qualityValueOrDash(value: string, samples: number): string {
   return samples > 0 ? value : '–'
 }
 
-/** 「查看日志」跳转的区间映射：7/30 走固定分段，90/all 走自定义 CST 闭区间 */
-export type LogJumpRange =
-  | { kind: 'preset'; range: '7' | '30' }
-  | { kind: 'custom'; from: string; to: string }
-
-export function jumpRangeForLogs(
-  range: UsageRangeKey,
-  stats: Pick<CredentialUsageStats, 'fromDate' | 'toDate'> | null,
-  todayCst: string,
-  cstDate: (daysAgo: number) => string,
-): LogJumpRange | null {
-  if (range === '7') return { kind: 'preset', range: '7' }
-  if (range === '30') return { kind: 'preset', range: '30' }
-  if (range === '90') return { kind: 'custom', from: cstDate(89), to: todayCst }
-  if (!stats) return null
-  return { kind: 'custom', from: stats.fromDate, to: stats.toDate }
-}
-
 /** 平均响应展示（毫秒 → 秒，保留 2 位小数） */
 export function formatAvgDuration(ms: number, samples: number): string {
   if (samples <= 0 || !(ms > 0)) return '–'

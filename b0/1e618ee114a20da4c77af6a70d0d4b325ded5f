@@ -1,0 +1,33 @@
+web-ui/admin-ui/src/components/metrics.tsx
+  e5418dcd80df7f74 21,25,33-34
+web-ui/admin-ui/scripts/account-metrics.test.mjs
+  e5418dcd80df7f74 1-37
+web-ui/admin-ui/src/components/dashboard/use-balance-fetcher.ts
+  e5418dcd80df7f74 30,155,157,164-165,199,201,208-209,288,293,296
+web-ui/admin-ui/src/components/dashboard.tsx
+  e5418dcd80df7f74 680,686,701,703,1046-1047
+web-ui/admin-ui/src/components/dashboard/head-metrics.tsx
+  e5418dcd80df7f74 16,45,93
+web-ui/admin-ui/src/components/account-metrics.tsx
+  e5418dcd80df7f74 3,31-32,79,86,106,114,140-147,194,209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "b01e618ee114a20da4c77af6a70d0d4b325ded5f",
+  "prompts": {
+    "e5418dcd80df7f74": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cf25d552-6fcd-4ec7-83a5-76938a1611bb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 83,
+      "total_deletions": 69,
+      "accepted_lines": 79,
+      "overriden_lines": 0
+    }
+  }
+}

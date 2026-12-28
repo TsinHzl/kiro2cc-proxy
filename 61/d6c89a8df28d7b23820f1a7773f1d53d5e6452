@@ -1,0 +1,31 @@
+web-ui/admin-ui/scripts/codex-balance.test.mjs
+  e5418dcd80df7f74 59-84
+src/codex/account.rs
+  e5418dcd80df7f74 47-49,69,81-83,88,92,530,537-538,540,544-571
+web-ui/admin-ui/src/types/codex.ts
+  e5418dcd80df7f74 90
+web-ui/admin-ui/src/components/codex/codex-accounts-page.tsx
+  e5418dcd80df7f74 16,266
+src/codex/admin.rs
+  e5418dcd80df7f74 43,76-79,597,599-611
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "61d6c89a8df28d7b23820f1a7773f1d53d5e6452",
+  "prompts": {
+    "e5418dcd80df7f74": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cf25d552-6fcd-4ec7-83a5-76938a1611bb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 94,
+      "total_deletions": 23,
+      "accepted_lines": 91,
+      "overriden_lines": 0
+    }
+  }
+}

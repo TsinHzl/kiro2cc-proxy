@@ -1,0 +1,23 @@
+web-ui/admin-ui/src/components/balance-dialog.tsx
+  4d354db8e37feeb1 167,169,390-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "52fa6ae88fd6cdd901c68df1ce174b474e176278",
+  "prompts": {
+    "4d354db8e37feeb1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3fa72e0-10f2-4912-86a8-19a21956e838",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 5,
+      "total_deletions": 3,
+      "accepted_lines": 5,
+      "overriden_lines": 0
+    }
+  }
+}

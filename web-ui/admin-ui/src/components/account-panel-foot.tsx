@@ -1,10 +1,14 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
 import { useTranslation } from 'react-i18next'
 import { FOOT_BTN, PANEL_FOOT, Pager } from '@/components/table-kit'
+import { Button } from '@/components/ui/button'
 
 export interface AccountPanelFootProps {
   /** 跨页累计的已选数量；0 时左区整体不渲染 */
   selectedCount: number
+  busy: boolean
+  onBatchEnable?: () => void
+  onBatchDisable?: () => void
   onBatchVerify: () => void
   onBatchExport: () => void
   onBatchRestore: () => void
@@ -23,6 +27,9 @@ export interface AccountPanelFootProps {
 /** 面板脚（设计稿 .panel-foot）：左区批量操作（仅有选中时出现），右区计数 + 页码 + 每页条数 */
 export function AccountPanelFoot({
   selectedCount,
+  busy,
+  onBatchEnable,
+  onBatchDisable,
   onBatchVerify,
   onBatchExport,
   onBatchRestore,
@@ -48,12 +55,19 @@ export function AccountPanelFoot({
           <button type="button" className={FOOT_BTN} onClick={onBatchExport}>
             {t('dashboard.batchExport')}
           </button>
-          <button type="button" className={FOOT_BTN} onClick={onBatchRestore}>
+          <Button type="button" variant="ghost" className={FOOT_BTN} disabled={busy || !onBatchEnable} onClick={onBatchEnable}>
+            {t('dashboard.batchEnable')}
+          </Button>
+          <Button type="button" variant="ghost" className={FOOT_BTN} disabled={busy || !onBatchDisable} onClick={onBatchDisable}>
+            {t('dashboard.batchDisable')}
+          </Button>
+          <button type="button" className={FOOT_BTN} disabled={busy} onClick={onBatchRestore}>
             {t('dashboard.batchRestore')}
           </button>
           <button
             type="button"
             className={`${FOOT_BTN} text-danger hover:bg-danger-soft hover:text-danger`}
+            disabled={busy}
             onClick={onBatchDelete}
           >
             {t('dashboard.batchDelete')}

@@ -10,7 +10,10 @@ registerHooks({
       : specifier, context)
   },
 })
-const { deriveAccountState: derive, accountStateGroup, crossedAccountExpiry } = await import('../src/lib/account-state.ts')
+const {
+  deriveAccountState: derive, accountStateGroup, crossedAccountExpiry,
+  accountStatusTargets, batchSetDisabled,
+} = await import('../src/lib/account-state.ts')
 const now = Date.parse('2026-12-14T12:00:00+08:00')
 const item = {
   id: 3, disabled: false, healthStatus: 'healthy', successCount: 488,
@@ -67,4 +70,41 @@ test('多个账号在同一心跳到期只需同步一次，下次心跳不重�
     at(0), at(30001), { ...at(1), disabled: true },
     { ...item, expiresAt: null }, { ...item, expiresAt: 'invalid' },
   ], now, now + 30000), false)
+})
+
+test('批量启停按跨页勾选和当前状态分组，跳过已删除和未勾选账号', () => {
+  const rows = [
+    item,
+    { ...item, id: 51, disabled: true, disabledReason: 'quota_exceeded' },
+    { ...item, id: 52, disabled: true, disabledReason: 'manual' },
+    { ...item, id: 53 },
+  ]
+  assert.deepEqual(accountStatusTargets(rows, new Set([3, 51, 52, 99])), {
+    enable: [51, 52], disable: [3],
+  })
+  assert.deepEqual(accountStatusTargets(rows, new Set([99])), { enable: [], disable: [] })
+})
+
+test('批量启用逐个等待，失败后继续，保留失败账号和原因', async () => {
+  const events = []
+  const error = new Error('低于保留底线')
+  const failed = await batchSetDisabled([3, 51, 52], false, async (id, disabled) => {
+    events.push([id, disabled])
+    await Promise.resolve()
+    events.push(id)
+    if (id === 51) throw error
+  })
+  assert.deepEqual(events, [[3, false], 3, [51, false], 51, [52, false], 52])
+  assert.deepEqual(failed, new Map([[51, error]]))
+})
+
+test('批量禁用只处理仍启用的账号，全部成功时没有失败项', async () => {
+  const rows = [item, { ...item, id: 51, disabled: true, disabledReason: 'quota_limit_reached' }]
+  const { disable } = accountStatusTargets(rows, new Set([3, 51]))
+  const requests = []
+  const failed = await batchSetDisabled(disable, true, async (id, disabled) => {
+    requests.push([id, disabled])
+  })
+  assert.deepEqual(requests, [[3, true]])
+  assert.equal(failed.size, 0)
 })

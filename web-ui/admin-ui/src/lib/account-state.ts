@@ -75,6 +75,34 @@ export function accountStateGroup(state: AccountState) {
   return state
 }
 
+/** 重复禁用会覆盖自动禁用原因，重复启用会清空失败计数。 */
+export function accountStatusTargets(items: readonly CredentialStatusItem[], selected: ReadonlySet<number>) {
+  const enable: number[] = []
+  const disable: number[] = []
+  for (const { id, disabled } of items) {
+    if (!selected.has(id)) continue
+    if (disabled) enable.push(id)
+    else disable.push(id)
+  }
+  return { enable, disable }
+}
+
+export async function batchSetDisabled(
+  ids: readonly number[],
+  disabled: boolean,
+  update: (id: number, disabled: boolean) => Promise<unknown>,
+) {
+  const failed = new Map<number, unknown>()
+  for (const id of ids) {
+    try {
+      await update(id, disabled)
+    } catch (error) {
+      failed.set(id, error)
+    }
+  }
+  return failed
+}
+
 /** 仅在跨过旧到期点时同步快照，不对已过期账号反复轮询。 */
 export function crossedAccountExpiry(
   items: readonly CredentialStatusItem[],

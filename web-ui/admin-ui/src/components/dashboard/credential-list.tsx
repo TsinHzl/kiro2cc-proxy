@@ -9,7 +9,7 @@ import { AccountToolbar, type AccountStatusFilter } from '@/components/account-t
 import { AccountTable } from '@/components/account-table'
 import { AccountPanelFoot } from '@/components/account-panel-foot'
 import { AccountRow } from '@/components/account-row'
-import type { AccountSortKey, AccountStateFor, SortDirection } from '@/lib/account-state'
+import { accountStatusTargets, type AccountSortKey, type AccountStateFor, type SortDirection } from '@/lib/account-state'
 import type { CredentialStatusItem, BalanceResponse } from '@/types/api'
 
 interface CredentialListProps {
@@ -46,6 +46,8 @@ interface CredentialListProps {
   isFiltered: boolean
   clearFilters: () => void
   selectedIds: Set<number>
+  batchBusy: boolean
+  handleBatchDisabled: (ids: number[], disabled: boolean) => void
   handleBatchVerify: () => void
   handleBatchResetFailure: () => void
   handleBatchDelete: () => void
@@ -99,6 +101,8 @@ export function CredentialList({
   isFiltered,
   clearFilters,
   selectedIds,
+  batchBusy,
+  handleBatchDisabled,
   handleBatchVerify,
   handleBatchResetFailure,
   handleBatchDelete,
@@ -121,6 +125,7 @@ export function CredentialList({
   handleRefetchBalance,
 }: CredentialListProps) {
   const { t } = useTranslation()
+  const { enable, disable } = accountStatusTargets(allCredentials, selectedIds)
 
   return (
         <div className="flex min-h-0 flex-1 flex-col space-y-4">
@@ -186,7 +191,10 @@ export function CredentialList({
               onClearFilters={clearFilters}
               footer={
                 <AccountPanelFoot
-                  selectedCount={selectedIds.size}
+                  selectedCount={enable.length + disable.length}
+                  busy={batchBusy}
+                  onBatchEnable={enable.length ? () => handleBatchDisabled(enable, false) : undefined}
+                  onBatchDisable={disable.length ? () => handleBatchDisabled(disable, true) : undefined}
                   onBatchVerify={handleBatchVerify}
                   onBatchExport={handleBatchExport}
                   onBatchRestore={handleBatchResetFailure}

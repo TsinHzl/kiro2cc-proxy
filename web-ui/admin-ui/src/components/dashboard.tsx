@@ -35,11 +35,12 @@ import { ChangelogPage } from '@/components/changelog-page'
 import { SystemPromptsPage } from '@/components/system-prompts-page'
 import { ThemeSettingsPage } from '@/components/theme-settings-page'
 import { DailyDetailPage } from '@/components/daily-detail-page'
-import { exportCredentials } from '@/api/credentials'
+import { exportCredentials, setCredentialDisabled } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import {
   accountLabel,
   accountStateGroup,
+  batchSetDisabled,
   crossedAccountExpiry,
   deriveAccountState,
   type AccountStateFor,
@@ -111,6 +112,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [batchImportDialogOpen, setBatchImportDialogOpen] = useState(false)
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false)
   const [verifying, setVerifying] = useState(false)
   const [verifyProgress, setVerifyProgress] = useState({ current: 0, total: 0 })
@@ -555,6 +557,31 @@ export function Dashboard({ onLogout }: DashboardProps) {
     setStatusFilter('all')
   }
 
+  const handleBatchDisabled = async (ids: number[], disabled: boolean) => {
+    const count = ids.length
+    const prompt = disabled ? 'dashboard.confirmBatchDisable' : 'dashboard.confirmBatchEnable'
+    if (!count || !(await confirmDialog(t(prompt, { count })))) return
+
+    setBatchBusy(true)
+    try {
+      const failed = await batchSetDisabled(ids, disabled, setCredentialDisabled)
+      await queryClient.invalidateQueries({ queryKey: ['credentials'] })
+      // 仅清理本次勾选，保留失败项及执行期间新勾选的账号。
+      setSelectedIds(current => new Set([...current].filter(id => !selectedIds.has(id) || failed.has(id))))
+      if (failed.size) {
+        toast.warning(t('dashboard.toastBatchStatusFailed', {
+          success: count - failed.size,
+          fail: failed.size,
+          message: extractErrorMessage(failed.values().next().value),
+        }))
+      } else {
+        toast.success(t(disabled ? 'dashboard.toastBatchDisabled' : 'dashboard.toastBatchEnabled', { count }))
+      }
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
   // 批量删除
   const handleBatchDelete = async () => {
     if (selectedIds.size === 0) {
@@ -568,6 +595,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       return
     }
 
+    setBatchBusy(true)
     let successCount = 0
     let failCount = 0
 
@@ -596,6 +624,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       toast.warning(t('dashboard.toastDeletePartial', { success: successCount, fail: failCount }))
     }
 
+    setBatchBusy(false)
     deselectAll()
   }
 
@@ -616,6 +645,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       return
     }
 
+    setBatchBusy(true)
     let successCount = 0
     let failCount = 0
 
@@ -644,6 +674,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
       toast.warning(t('dashboard.toastRestorePartial', { success: successCount, fail: failCount }))
     }
 
+    setBatchBusy(false)
     deselectAll()
   }
 
@@ -1111,6 +1142,8 @@ export function Dashboard({ onLogout }: DashboardProps) {
           isFiltered={isFiltered}
           clearFilters={clearFilters}
           selectedIds={selectedIds}
+          batchBusy={batchBusy}
+          handleBatchDisabled={handleBatchDisabled}
           handleBatchVerify={handleBatchVerify}
           handleBatchResetFailure={handleBatchResetFailure}
           handleBatchDelete={handleBatchDelete}

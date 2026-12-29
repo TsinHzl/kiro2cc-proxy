@@ -353,7 +353,7 @@ pub(crate) mod tests {
         }
         assert_eq!(manager.available_count(), 0);
 
-        manager.set_disabled(1, false).await.unwrap();
+        manager.set_disabled(1, false, false).await.unwrap();
 
         let entries = manager.entries.lock();
         assert_eq!(entries[0].refresh_failure_count, 0);
@@ -402,7 +402,7 @@ pub(crate) mod tests {
             entry.disabled_reason = Some(DisabledReason::Manual);
         }
 
-        let error = manager.set_disabled(1, false).await.unwrap_err();
+        let error = manager.set_disabled(1, false, false).await.unwrap_err();
         assert!(error.to_string().contains("账号保持禁用"));
 
         let entries = manager.entries.lock();
@@ -460,7 +460,7 @@ pub(crate) mod tests {
         let guard = manager.credential_admin_lock.lock().await;
         let task = tokio::spawn({
             let manager = Arc::clone(&manager);
-            async move { manager.set_disabled(1, false).await }
+            async move { manager.set_disabled(1, false, false).await }
         });
         tokio::task::yield_now().await;
 

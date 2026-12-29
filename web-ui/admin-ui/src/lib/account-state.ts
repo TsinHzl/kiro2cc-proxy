@@ -1,5 +1,6 @@
 import type { CredentialStatusItem } from '@/types/api'
 import { localeTag } from '@/lib/locale'
+import { isRateLimitedError, isUnauthorizedError } from './admin-auth.ts'
 
 /** 账号派生状态（design.md 决策 5：状态列 / 工具栏计数 / 筛选共用同一判定） */
 export type AccountState =
@@ -90,17 +91,29 @@ export function accountStatusTargets(items: readonly CredentialStatusItem[], sel
 export async function batchSetDisabled(
   ids: readonly number[],
   disabled: boolean,
-  update: (id: number, disabled: boolean) => Promise<unknown>,
+  update: (id: number, disabled: boolean) => Promise<boolean>,
+  isCurrent: () => boolean,
 ) {
   const failed = new Map<number, unknown>()
+  let skipped = 0
   for (const id of ids) {
+    if (!isCurrent()) return
     try {
-      await update(id, disabled)
+      if (!await update(id, disabled)) skipped++
     } catch (error) {
+      if (isUnauthorizedError(error) || isRateLimitedError(error)) return
       failed.set(id, error)
     }
   }
-  return failed
+  if (isCurrent()) return { failed, skipped }
+}
+
+export function remainingSelection(
+  current: ReadonlySet<number>,
+  pending: ReadonlySet<number>,
+  failed: ReadonlyMap<number, unknown>,
+) {
+  return new Set([...current].filter(id => !pending.has(id) || failed.has(id)))
 }
 
 /** 仅在跨过旧到期点时同步快照，不对已过期账号反复轮询。 */

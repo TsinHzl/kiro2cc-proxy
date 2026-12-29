@@ -186,7 +186,7 @@ pub(crate) mod tests {
         for _ in 0..MAX_FAILURES_PER_CREDENTIAL {
             manager.report_failure(2);
         }
-        manager.set_disabled(3, true).await.unwrap();
+        manager.set_disabled(3, true, false).await.unwrap();
 
         let msg = manager.describe_unavailable(None, &[]);
         assert!(msg.contains("1 个额度用尽"), "实际: {}", msg);

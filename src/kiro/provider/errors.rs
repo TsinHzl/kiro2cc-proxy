@@ -705,7 +705,7 @@ mod fast_path_regressions {
                 .selection_error(None, &[1])
                 .is::<PermanentSelectionError>()
         );
-        manager.set_disabled(2, true).await.unwrap();
+        manager.set_disabled(2, true, false).await.unwrap();
         assert!(
             manager
                 .selection_error(None, &[2])

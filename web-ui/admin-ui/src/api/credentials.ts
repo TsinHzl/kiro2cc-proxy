@@ -147,6 +147,13 @@ export async function setCredentialDisabled(
   return data
 }
 
+/** 批量启停：204 表示账号已处于目标状态，未写入。 */
+export async function setBatchCredentialDisabled(id: number, disabled: boolean): Promise<boolean> {
+  const payload: SetDisabledRequest = { disabled, onlyIfChanged: true }
+  const response = await api.post(`/credentials/${id}/disabled`, payload)
+  return response.status !== 204
+}
+
 // 设置凭据优先级
 export async function setCredentialPriority(
   id: number,

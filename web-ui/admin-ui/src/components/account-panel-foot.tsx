@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FOOT_BTN, PANEL_FOOT, Pager } from '@/components/table-kit'
 import { Button } from '@/components/ui/button'
@@ -43,6 +44,23 @@ export function AccountPanelFoot({
   onPageChange,
 }: AccountPanelFootProps) {
   const { t } = useTranslation()
+  const hintId = useId()
+  const statusButton = (action: 'enable' | 'disable', run?: () => void) => {
+    const reason = busy ? t('dashboard.batchBusy') : run ? undefined
+      : t(action === 'enable' ? 'dashboard.batchEnableBlocked' : 'dashboard.batchDisableBlocked')
+    const id = `${hintId}-${action}`
+    return (
+      <span className="flex-none" title={reason}>
+        <Button
+          type="button" variant="ghost" className={FOOT_BTN}
+          disabled={busy || !run} aria-describedby={reason ? id : undefined} onClick={run}
+        >
+          {t(action === 'enable' ? 'dashboard.batchEnable' : 'dashboard.batchDisable')}
+        </Button>
+        {reason && <span id={id} className="sr-only">{reason}</span>}
+      </span>
+    )
+  }
 
   return (
     <div className={PANEL_FOOT}>
@@ -55,12 +73,8 @@ export function AccountPanelFoot({
           <button type="button" className={FOOT_BTN} onClick={onBatchExport}>
             {t('dashboard.batchExport')}
           </button>
-          <Button type="button" variant="ghost" className={FOOT_BTN} disabled={busy || !onBatchEnable} onClick={onBatchEnable}>
-            {t('dashboard.batchEnable')}
-          </Button>
-          <Button type="button" variant="ghost" className={FOOT_BTN} disabled={busy || !onBatchDisable} onClick={onBatchDisable}>
-            {t('dashboard.batchDisable')}
-          </Button>
+          {statusButton('enable', onBatchEnable)}
+          {statusButton('disable', onBatchDisable)}
           <button type="button" className={FOOT_BTN} disabled={busy} onClick={onBatchRestore}>
             {t('dashboard.batchRestore')}
           </button>

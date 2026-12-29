@@ -191,7 +191,7 @@ export function CredentialList({
               onClearFilters={clearFilters}
               footer={
                 <AccountPanelFoot
-                  selectedCount={enable.length + disable.length}
+                  selectedCount={selectedIds.size}
                   busy={batchBusy}
                   onBatchEnable={enable.length ? () => handleBatchDisabled(enable, false) : undefined}
                   onBatchDisable={disable.length ? () => handleBatchDisabled(disable, true) : undefined}

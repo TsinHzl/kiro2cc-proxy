@@ -105,6 +105,9 @@ pub struct CredentialStatusItem {
 pub struct SetDisabledRequest {
     /// 是否禁用
     pub disabled: bool,
+    /// 批量操作仅在状态变化时写入，旧客户端仍按单账号操作处理。
+    #[serde(default)]
+    pub only_if_changed: bool,
 }
 
 /// 修改优先级请求

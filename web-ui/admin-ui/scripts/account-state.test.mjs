@@ -12,7 +12,7 @@ registerHooks({
 })
 const {
   deriveAccountState: derive, accountStateGroup, crossedAccountExpiry,
-  accountStatusTargets, batchSetDisabled,
+  accountStatusTargets, batchSetDisabled, remainingSelection,
 } = await import('../src/lib/account-state.ts')
 const now = Date.parse('2026-12-14T12:00:00+08:00')
 const item = {
@@ -88,23 +88,49 @@ test('批量启停按跨页勾选和当前状态分组，跳过已删除和未�
 test('批量启用逐个等待，失败后继续，保留失败账号和原因', async () => {
   const events = []
   const error = new Error('低于保留底线')
-  const failed = await batchSetDisabled([3, 51, 52], false, async (id, disabled) => {
+  const result = await batchSetDisabled([3, 51, 52], false, async (id, disabled) => {
     events.push([id, disabled])
     await Promise.resolve()
     events.push(id)
     if (id === 51) throw error
-  })
+    return id !== 52
+  }, () => true)
   assert.deepEqual(events, [[3, false], 3, [51, false], 51, [52, false], 52])
-  assert.deepEqual(failed, new Map([[51, error]]))
+  assert.deepEqual(result, { failed: new Map([[51, error]]), skipped: 1 })
 })
 
 test('批量禁用只处理仍启用的账号，全部成功时没有失败项', async () => {
   const rows = [item, { ...item, id: 51, disabled: true, disabledReason: 'quota_limit_reached' }]
   const { disable } = accountStatusTargets(rows, new Set([3, 51]))
   const requests = []
-  const failed = await batchSetDisabled(disable, true, async (id, disabled) => {
+  const result = await batchSetDisabled(disable, true, async (id, disabled) => {
     requests.push([id, disabled])
-  })
+    return true
+  }, () => true)
   assert.deepEqual(requests, [[3, true]])
-  assert.equal(failed.size, 0)
+  assert.deepEqual(result, { failed: new Map(), skipped: 0 })
+})
+
+test('会话结束或鉴权失效时停止派发，旧批次不返回完成统计', async () => {
+  for (const reason of ['logout', 401, 429]) {
+    let active = true
+    const sent = []
+    const result = await batchSetDisabled([1, 2], true, async id => {
+      sent.push(id)
+      if (reason !== 'logout') throw { response: { status: reason } }
+      active = false
+      return true
+    }, () => active)
+    assert.deepEqual(sent, [1])
+    assert.equal(result, undefined)
+  }
+})
+
+test('清理成功和跳过项，保留失败、重新勾选、未参与及新增项', () => {
+  const current = new Set([1, 2, 3, 4, 5, 6])
+  const pending = new Set([1, 2, 3, 4])
+  pending.delete(3)
+  const failed = new Map([[2, new Error()]])
+  assert.deepEqual(remainingSelection(current, pending, failed), new Set([2, 3, 5, 6]))
+  assert.equal(current.size, 6)
 })

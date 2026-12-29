@@ -35,7 +35,7 @@ import { ChangelogPage } from '@/components/changelog-page'
 import { SystemPromptsPage } from '@/components/system-prompts-page'
 import { ThemeSettingsPage } from '@/components/theme-settings-page'
 import { DailyDetailPage } from '@/components/daily-detail-page'
-import { exportCredentials, setCredentialDisabled } from '@/api/credentials'
+import { exportCredentials, setBatchCredentialDisabled } from '@/api/credentials'
 import { extractErrorMessage } from '@/lib/utils'
 import {
   accountLabel,
@@ -43,6 +43,7 @@ import {
   batchSetDisabled,
   crossedAccountExpiry,
   deriveAccountState,
+  remainingSelection,
   type AccountStateFor,
   sortCredentials,
   type AccountSortKey,
@@ -111,7 +112,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [kiroLoginChoiceOpen, setKiroLoginChoiceOpen] = useState(false)
   const [batchImportDialogOpen, setBatchImportDialogOpen] = useState(false)
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [rawSelectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  // 只跟踪本批仍可清理的勾选；取消勾选后即使重选，也不再属于旧批次。
+  const statusBatch = useRef<Set<number> | null>(null)
+  useEffect(() => () => { statusBatch.current = null }, [])
   const [batchBusy, setBatchBusy] = useState(false)
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false)
   const [verifying, setVerifying] = useState(false)
@@ -232,6 +236,9 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   // ===== 指标条派生数据（仅用现有接口，缺数据一律降级为 null）=====
   const allCredentials = data?.credentials ?? []
+  const selectedIds = useMemo(() => new Set(
+    allCredentials.filter(c => rawSelectedIds.has(c.id)).map(c => c.id),
+  ), [allCredentials, rawSelectedIds])
   // 关闭开关时不计 Codex：useCodexAccounts 停止后缓存数据仍会保留
   const codexAccountCount = codexOn ? (codexAccountsData?.accounts.length ?? 0) : 0
   // Kiro / Codex 切换 Tab：放进账号管理页头的面包屑行右侧，Kiro 与 Codex 两个分支共用
@@ -453,6 +460,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   }
 
   const handleLogout = () => {
+    statusBatch.current = null
     storage.removeApiKey()
     queryClient.clear()
     onLogout()
@@ -498,6 +506,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const toggleSelect = (id: number) => {
     const newSelected = new Set(selectedIds)
     if (newSelected.has(id)) {
+      statusBatch.current?.delete(id)
       newSelected.delete(id)
     } else {
       newSelected.add(id)
@@ -506,6 +515,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   }
 
   const deselectAll = () => {
+    statusBatch.current?.clear()
     setSelectedIds(new Set())
   }
 
@@ -522,6 +532,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   const toggleSelectPage = () => {
     const next = new Set(selectedIds)
+    if (allPagedSelected) paged.forEach(c => statusBatch.current?.delete(c.id))
     paged.forEach(c => (allPagedSelected ? next.delete(c.id) : next.add(c.id)))
     setSelectedIds(next)
   }
@@ -559,26 +570,38 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
   const handleBatchDisabled = async (ids: number[], disabled: boolean) => {
     const count = ids.length
+    const session = storage.getApiKey()
+    if (!count || !session || batchBusy) return
+    const pending = new Set(ids)
+    statusBatch.current = pending
+    const isCurrent = () => statusBatch.current === pending && storage.getApiKey() === session
     const prompt = disabled ? 'dashboard.confirmBatchDisable' : 'dashboard.confirmBatchEnable'
-    if (!count || !(await confirmDialog(t(prompt, { count })))) return
-
-    setBatchBusy(true)
     try {
-      const failed = await batchSetDisabled(ids, disabled, setCredentialDisabled)
+      if (!(await confirmDialog(t(prompt, { count }))) || !isCurrent()) return
+      setBatchBusy(true)
+      const result = await batchSetDisabled(ids, disabled, setBatchCredentialDisabled, isCurrent)
+      if (!result || !isCurrent()) return
       await queryClient.invalidateQueries({ queryKey: ['credentials'] })
-      // 仅清理本次勾选，保留失败项及执行期间新勾选的账号。
-      setSelectedIds(current => new Set([...current].filter(id => !selectedIds.has(id) || failed.has(id))))
+      if (!isCurrent()) return
+      const { failed, skipped } = result
+      const success = count - skipped - failed.size
+      setSelectedIds(current => remainingSelection(current, pending, failed))
       if (failed.size) {
         toast.warning(t('dashboard.toastBatchStatusFailed', {
-          success: count - failed.size,
+          success, skipped,
           fail: failed.size,
           message: extractErrorMessage(failed.values().next().value),
         }))
+      } else if (skipped) {
+        toast.success(t('dashboard.toastBatchStatusSkipped', { success, skipped }))
       } else {
         toast.success(t(disabled ? 'dashboard.toastBatchDisabled' : 'dashboard.toastBatchEnabled', { count }))
       }
     } finally {
-      setBatchBusy(false)
+      if (statusBatch.current === pending) {
+        statusBatch.current = null
+        setBatchBusy(false)
+      }
     }
   }
 

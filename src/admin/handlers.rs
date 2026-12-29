@@ -38,8 +38,13 @@ pub async fn set_credential_disabled(
     Path(id): Path<u64>,
     Json(payload): Json<SetDisabledRequest>,
 ) -> impl IntoResponse {
-    match state.service.set_disabled(id, payload.disabled).await {
-        Ok(_) => {
+    match state
+        .service
+        .set_disabled(id, payload.disabled, payload.only_if_changed)
+        .await
+    {
+        Ok(false) => StatusCode::NO_CONTENT.into_response(),
+        Ok(true) => {
             let action = if payload.disabled { "禁用" } else { "启用" };
             Json(SuccessResponse::new(format!("账号 #{} 已{}", id, action))).into_response()
         }
@@ -1065,6 +1070,50 @@ mod tests {
     /// 每个测试用独立子目录，避免并行测试共享同一 temp 目录互删
     fn temp_config_dir(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("kiro-admin-test-{}-{}", tag, std::process::id()))
+    }
+
+    #[tokio::test]
+    async fn conditional_disable_preserves_quota_and_single_account_behavior() {
+        use crate::admin::AdminService;
+        use crate::kiro::model::credentials::KiroCredentials;
+        use crate::kiro::token_manager::{DisabledReason, MultiTokenManager};
+        use std::sync::Arc;
+
+        let cred = KiroCredentials {
+            subscription_title: Some("KIRO PRO".into()),
+            ..Default::default()
+        };
+        let manager =
+            MultiTokenManager::new(Default::default(), vec![cred], None, None, false).unwrap();
+        let state = AdminState::new(
+            Default::default(),
+            AdminService::new(Arc::new(manager.clone())),
+        );
+        let send = |json: &str| {
+            let payload = serde_json::from_str(json).unwrap();
+            set_credential_disabled(State(state.clone()), Path(1), Json(payload))
+        };
+        let disable = r#"{"disabled":true,"onlyIfChanged":true}"#;
+        let enable = r#"{"disabled":false,"onlyIfChanged":true}"#;
+        manager.report_quota_exhausted(1);
+        assert_eq!(
+            send(disable).await.into_response().status(),
+            StatusCode::NO_CONTENT
+        );
+        let reason = || manager.snapshot().entries[0].disabled_reason;
+        assert_eq!(reason(), Some(DisabledReason::QuotaExceeded));
+        let single = send(r#"{"disabled":true}"#).await.into_response();
+        assert_eq!(single.status(), StatusCode::OK);
+        assert_eq!(reason(), Some(DisabledReason::Manual));
+        assert_eq!(send(enable).await.into_response().status(), StatusCode::OK);
+        manager.report_failure(1);
+        assert_eq!(
+            send(enable).await.into_response().status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(manager.snapshot().entries[0].failure_count, 1);
+        assert_eq!(send(disable).await.into_response().status(), StatusCode::OK);
+        assert_eq!(reason(), Some(DisabledReason::Manual));
     }
 
     async fn check_password_persistence() {

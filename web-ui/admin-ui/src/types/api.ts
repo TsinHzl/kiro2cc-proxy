@@ -126,6 +126,7 @@ export interface SuccessResponse {
 // 请求类型
 export interface SetDisabledRequest {
   disabled: boolean
+  onlyIfChanged?: boolean
 }
 
 export interface SetPriorityRequest {

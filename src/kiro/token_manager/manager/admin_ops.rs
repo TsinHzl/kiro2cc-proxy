@@ -396,10 +396,25 @@ impl MultiTokenManager {
     }
 
     /// 设置账号禁用状态（Admin API）
-    pub async fn set_disabled(&self, id: u64, disabled: bool) -> anyhow::Result<()> {
+    pub async fn set_disabled(
+        &self,
+        id: u64,
+        disabled: bool,
+        only_if_changed: bool,
+    ) -> anyhow::Result<bool> {
         let _operation_guard = self.credential_admin_lock.lock().await;
 
         if !disabled {
+            // 已启用时无需发起订阅查询；异步查询结束后仍须在写锁内复核。
+            if only_if_changed
+                && self
+                    .entries
+                    .lock()
+                    .iter()
+                    .any(|e| e.id == id && !e.disabled)
+            {
+                return Ok(false);
+            }
             self.ensure_subscription_before_enable(id).await?;
         }
 
@@ -422,6 +437,9 @@ impl MultiTokenManager {
                 .iter_mut()
                 .find(|e| e.id == id)
                 .ok_or_else(|| anyhow::anyhow!("账号不存在: {}", id))?;
+            if only_if_changed && entry.disabled == disabled {
+                return Ok(false);
+            }
             if !disabled {
                 // 启用时重置失败计数与额度禁用元数据
                 entry.clear_quota_disable();
@@ -438,7 +456,7 @@ impl MultiTokenManager {
         // 持久化更改（stats 承载自动禁用原因，必须同步落盘避免重启后复活）
         self.persist_credentials()?;
         self.save_changed_stats();
-        Ok(())
+        Ok(true)
     }
 
     /// 设置账号优先级（Admin API）

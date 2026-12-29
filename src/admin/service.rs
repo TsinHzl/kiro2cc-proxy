@@ -407,12 +407,18 @@ impl AdminService {
     }
 
     /// 设置账号禁用状态
-    pub async fn set_disabled(&self, id: u64, disabled: bool) -> Result<(), AdminServiceError> {
+    pub async fn set_disabled(
+        &self,
+        id: u64,
+        disabled: bool,
+        only_if_changed: bool,
+    ) -> Result<bool, AdminServiceError> {
         // 先获取当前账号 ID，用于判断是否需要切换（零拷贝）
         let current_id = self.token_manager.current_id();
 
-        self.token_manager
-            .set_disabled(id, disabled)
+        let changed = self
+            .token_manager
+            .set_disabled(id, disabled, only_if_changed)
             .await
             .map_err(|e| {
                 if disabled {
@@ -423,10 +429,10 @@ impl AdminService {
             })?;
 
         // 只有禁用的是当前账号时才尝试切换到下一个
-        if disabled && id == current_id {
+        if changed && disabled && id == current_id {
             let _ = self.token_manager.switch_to_next();
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// 设置账号优先级

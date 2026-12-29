@@ -10,6 +10,12 @@ export function formatTokenCount(n: number): string {
   return n.toLocaleString(localeTag())
 }
 
+const compactRequests = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 })
+
+export function formatRequests(count: number): string {
+  return compactRequests.format(count).replace('K', 'k')
+}
+
 /** 紧凑 SI 缩写：764573906 → 764.57M，用于表格内避免超长数字撑高行高 */
 export function formatCompactToken(n: number): string {
   const trim = (s: string) => s.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')

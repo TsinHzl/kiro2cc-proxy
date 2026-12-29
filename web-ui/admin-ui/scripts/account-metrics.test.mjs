@@ -35,3 +35,19 @@ test('Kiro 账号页只展示五栏，保留三个今日统计入口', async t =
   assert.deepEqual(labels, ['账号池', '全局剩余积分', '今日调用', '今日 Tokens', '今日消耗积分'])
   assert.equal(html.match(/<button\b/g)?.length, 3)
 })
+
+test('账号请求次数保留小整数，按 k、M、B 缩写并在舍入时进位', async t => {
+  const server = await createServer({
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
+  const { formatRequests } = await server.ssrLoadModule('/src/lib/locale.ts')
+  for (const [count, expected] of [
+    [0, '0'], [999, '999'], [1000, '1k'], [1250, '1.25k'], [7999, '8k'],
+    [999999, '1M'], [1000000, '1M'], [1234567, '1.23M'], [1000000000, '1B'],
+  ]) {
+    assert.equal(formatRequests(count), expected)
+  }
+})

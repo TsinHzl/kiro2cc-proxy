@@ -31,7 +31,7 @@ import {
 } from '@/hooks/use-credentials'
 import { useNowTick } from '@/hooks/use-now-tick'
 import { ACCOUNT_STATE_VISUAL, accountLabel, type AccountState } from '@/lib/account-state'
-import { formatAgo, formatCredits, localeTag } from '@/lib/locale'
+import { formatAgo, formatCredits, formatRequests, localeTag } from '@/lib/locale'
 import { formatQuotaResetCountdown, isValidResetTimestamp } from '@/lib/quota-reset'
 import { cn, extractErrorMessage, getSubscriptionColor } from '@/lib/utils'
 import type { BalanceResponse, CredentialStatusItem } from '@/types/api'
@@ -389,7 +389,7 @@ export function AccountRow({
               credential.successCount > 0 ? 'text-ink' : 'text-ink-3'
             }`}
           >
-            {credential.successCount.toLocaleString(numFmt)}
+            {formatRequests(credential.successCount)}
           </span>
           {credential.failureCount > 0 ? (
             <button
@@ -398,7 +398,7 @@ export function AccountRow({
               title={t('credentials.failureLabel', { count: credential.failureCount })}
               className="rounded-[4px] font-mono text-[11px] font-semibold tabular-nums text-danger hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
-              {credential.failureCount.toLocaleString(numFmt)}
+              {formatRequests(credential.failureCount)}
             </button>
           ) : (
             <span
@@ -415,7 +415,7 @@ export function AccountRow({
               title={t('credentials.throttleLabel', { count: credential.throttleCount })}
               className="rounded-[4px] font-mono text-[11px] font-semibold tabular-nums text-warn hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
-              {credential.throttleCount.toLocaleString(numFmt)}
+              {formatRequests(credential.throttleCount)}
             </button>
           ) : (
             <span

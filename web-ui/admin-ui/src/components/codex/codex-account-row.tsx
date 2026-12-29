@@ -23,7 +23,7 @@ import {
 } from '@/hooks/use-codex'
 import { useNowTick } from '@/hooks/use-now-tick'
 import { codexLabel, codexStatusVisual, describeCodexSubscription, planLabel, planTone, resetSeconds } from '@/lib/codex'
-import { formatCompactToken, localeTag } from '@/lib/locale'
+import { formatCompactToken, formatRequests, localeTag } from '@/lib/locale'
 import { formatQuotaResetCountdown } from '@/lib/quota-reset'
 import { cn, extractErrorMessage } from '@/lib/utils'
 import type { CodexAccount } from '@/types/codex'
@@ -238,19 +238,19 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
             title={t('codex.successTitle', { count: account.successRequests })}
             className={`font-mono text-[12.5px] font-semibold tabular-nums ${account.successRequests > 0 ? 'text-ink' : 'text-ink-3'}`}
           >
-            {account.successRequests.toLocaleString(numFmt)}
+            {formatRequests(account.successRequests)}
           </span>
           <span
             title={t('codex.errorTitle', { count: account.errorRequests })}
             className={`font-mono text-[11px] tabular-nums ${account.errorRequests > 0 ? 'font-semibold text-danger' : 'text-ink-3'}`}
           >
-            {account.errorRequests.toLocaleString(numFmt)}
+            {formatRequests(account.errorRequests)}
           </span>
           <span
             title={t('codex.rateLimitTitle', { count: account.rateLimitHits })}
             className={`font-mono text-[11px] tabular-nums ${account.rateLimitHits > 0 ? 'font-semibold text-warn' : 'text-ink-3'}`}
           >
-            {account.rateLimitHits.toLocaleString(numFmt)}
+            {formatRequests(account.rateLimitHits)}
           </span>
         </div>
       </td>

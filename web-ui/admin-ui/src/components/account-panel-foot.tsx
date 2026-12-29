@@ -52,7 +52,10 @@ export function AccountPanelFoot({
     return (
       <span className="flex-none" title={reason}>
         <Button
-          type="button" variant="ghost" className={FOOT_BTN}
+          type="button" variant="ghost"
+          className={action === 'disable'
+            ? `${FOOT_BTN} text-danger hover:text-danger`
+            : `${FOOT_BTN} text-enable hover:text-enable`}
           disabled={busy || !run} aria-describedby={reason ? id : undefined} onClick={run}
         >
           {t(action === 'enable' ? 'dashboard.batchEnable' : 'dashboard.batchDisable')}

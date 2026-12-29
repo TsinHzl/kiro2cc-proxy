@@ -164,9 +164,9 @@ export function BalanceDialog({ credentialId, credential, state, open, onOpenCha
   const { data: usage7Days } = useCredential7DaysSummary(credentialId ?? 0, statsEnabled)
   const { data: usage30Days } = useCredential30DaysSummary(credentialId ?? 0, statsEnabled)
 
-  const formatTimestamp = (timestamp: number | null) => {
+  const formatTimestamp = (timestamp: number | null, options?: Intl.DateTimeFormatOptions) => {
     if (!timestamp) return t('credentials.unknown')
-    return new Date(timestamp * 1000).toLocaleString(localeTag())
+    return new Date(timestamp * 1000).toLocaleString(localeTag(), options)
   }
 
   const formatNumber = (num: number) => {
@@ -387,7 +387,9 @@ export function BalanceDialog({ credentialId, credential, state, open, onOpenCha
                     </span>
                     <span className="shrink-0">
                       {t('credentials.bonusExpiresLabel')}{' '}
-                      <span className="font-mono text-ink-2">{formatTimestamp(bonus.expiresAt)}</span>
+                      <span className="font-mono text-ink-2">
+                        {formatTimestamp(bonus.expiresAt, { dateStyle: 'medium', timeStyle: 'medium', hour12: false })}
+                      </span>
                     </span>
                   </div>
                   {/* 用量 + 百分比进度 */}

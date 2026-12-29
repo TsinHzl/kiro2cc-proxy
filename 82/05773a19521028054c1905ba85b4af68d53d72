@@ -1,0 +1,29 @@
+web-ui/admin-ui/src/lib/locale.ts
+  4d354db8e37feeb1 13-18
+web-ui/admin-ui/scripts/account-metrics.test.mjs
+  4d354db8e37feeb1 38-53
+web-ui/admin-ui/src/components/codex/codex-account-row.tsx
+  4d354db8e37feeb1 26,241,247,253
+web-ui/admin-ui/src/components/account-row.tsx
+  4d354db8e37feeb1 34,392,401,418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "8205773a19521028054c1905ba85b4af68d53d72",
+  "prompts": {
+    "4d354db8e37feeb1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3fa72e0-10f2-4912-86a8-19a21956e838",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 35,
+      "total_deletions": 13,
+      "accepted_lines": 31,
+      "overriden_lines": 0
+    }
+  }
+}

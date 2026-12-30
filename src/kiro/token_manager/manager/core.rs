@@ -512,6 +512,7 @@ impl MultiTokenManager {
         &self,
         model: Option<&str>,
         allowed_ids: &[u64],
+        excluded: &[u64],
     ) -> Option<(u64, KiroCredentials, u64)> {
         let mut entries = self.entries.lock();
         for e in entries.iter_mut() {
@@ -527,7 +528,7 @@ impl MultiTokenManager {
         let available: Vec<_> = entries
             .iter()
             .filter(|e| {
-                if e.disabled {
+                if e.disabled || excluded.contains(&e.id) {
                     return false;
                 }
                 // 账号 ID 白名单过滤（空列表表示不限制）
@@ -617,13 +618,19 @@ impl MultiTokenManager {
     /// # 参数
     /// - `model`: 可选的模型名称，用于过滤支持该模型的账号（如 opus 模型需要付费订阅）
     pub async fn acquire_context(&self, model: Option<&str>) -> anyhow::Result<CallContext> {
+        self.acquire_global(model, &mut Vec::new()).await
+    }
+
+    async fn acquire_global(
+        &self,
+        model: Option<&str>,
+        throttled_ids: &mut Vec<u64>,
+    ) -> anyhow::Result<CallContext> {
         // 跨自然月后，额度已重置，先把此前判定耗尽的账号放回可用池
         self.recover_expired_quota_disables();
 
         let total = self.total_count();
         let mut tried_count = 0;
-        // 本次调用中刷新被限流的账号：不计失败就不会被禁用，切换时须显式跳过
-        let mut throttled_ids: Vec<u64> = Vec::new();
 
         loop {
             if tried_count >= total {
@@ -653,6 +660,7 @@ impl MultiTokenManager {
                         .iter()
                         .find(|e| {
                             e.id == current_id
+                                && !throttled_ids.contains(&e.id)
                                 && !e.disabled
                                 && Self::compute_health(e) != HealthStatus::Unhealthy
                                 && self.tier_allows_model(e.id, &e.credentials, model)
@@ -665,10 +673,10 @@ impl MultiTokenManager {
                     hit
                 } else {
                     // 当前账号不可用或 balanced 模式，根据负载均衡策略选择
-                    let mut best = self.select_next_credential(model, &[]);
+                    let mut best = self.select_next_credential(model, &[], throttled_ids);
 
                     // 没有可用账号：如果是"自动禁用导致全灭"，做一次类似重启的自愈
-                    if best.is_none() {
+                    if best.is_none() && throttled_ids.is_empty() {
                         let mut entries = self.entries.lock();
                         if entries.iter().any(|e| {
                             e.disabled
@@ -699,7 +707,7 @@ impl MultiTokenManager {
                             drop(entries);
                             // 落盘清除的禁用原因，否则重启后 load_stats 会让禁用态复活
                             self.save_changed_stats();
-                            best = self.select_next_credential(model, &[]);
+                            best = self.select_next_credential(model, &[], throttled_ids);
                         }
                     }
 
@@ -737,7 +745,7 @@ impl MultiTokenManager {
                     }
 
                     // 切换到下一个优先级的账号
-                    self.switch_to_next_by_priority(&throttled_ids);
+                    self.switch_to_next_by_priority(throttled_ids);
                     tried_count += 1;
                 }
             }
@@ -753,8 +761,18 @@ impl MultiTokenManager {
         model: Option<&str>,
         allowed_ids: &[u64],
     ) -> anyhow::Result<CallContext> {
+        self.acquire_scoped(model, allowed_ids, &mut Vec::new())
+            .await
+    }
+
+    async fn acquire_scoped(
+        &self,
+        model: Option<&str>,
+        allowed_ids: &[u64],
+        throttled_ids: &mut Vec<u64>,
+    ) -> anyhow::Result<CallContext> {
         if allowed_ids.is_empty() {
-            return self.acquire_context(model).await;
+            return self.acquire_global(model, throttled_ids).await;
         }
 
         // 跨自然月后，额度已重置，先把此前判定耗尽的账号放回可用池
@@ -774,8 +792,11 @@ impl MultiTokenManager {
                 .copied()
                 .collect();
 
+            if effective_ids.is_empty() {
+                return Err(self.selection_error(model, allowed_ids));
+            }
             let (id, credentials, captured_ver) = {
-                match self.select_next_credential(model, &effective_ids) {
+                match self.select_next_credential(model, &effective_ids, throttled_ids) {
                     Some((new_id, new_creds, new_ver)) => (new_id, new_creds, new_ver),
                     None => {
                         return Err(self.selection_error(model, allowed_ids));
@@ -798,6 +819,8 @@ impl MultiTokenManager {
                         self.report_refresh_token_invalid(id);
                     } else if e.downcast_ref::<RefreshThrottledError>().is_none() {
                         self.report_refresh_failure(id);
+                    } else {
+                        throttled_ids.push(id);
                     }
 
                     tried_ids.push(id);
@@ -815,6 +838,7 @@ impl MultiTokenManager {
         model: Option<&str>,
         allowed_ids: &[u64],
         avoid_ids: &[u64],
+        throttled_ids: &mut Vec<u64>,
     ) -> anyhow::Result<CallContext> {
         let base_ids: Vec<u64> = if allowed_ids.is_empty() {
             self.entries.lock().iter().map(|e| e.id).collect()
@@ -827,15 +851,13 @@ impl MultiTokenManager {
             .copied()
             .collect();
 
-        if remaining.is_empty() {
-            // 所有候选账号都已限流：回到原逻辑，由上层重试与退避处理
-            return self.acquire_context_filtered(model, allowed_ids).await;
+        if !remaining.is_empty()
+            && let Ok(ctx) = self.acquire_scoped(model, &remaining, throttled_ids).await
+        {
+            return Ok(ctx);
         }
-
-        match self.acquire_context_filtered(model, &remaining).await {
-            Ok(ctx) => Ok(ctx),
-            Err(_) => self.acquire_context_filtered(model, allowed_ids).await,
-        }
+        // 端点避让允许回退，但本轮刷新已被限流的账号仍须排除。
+        self.acquire_scoped(model, allowed_ids, throttled_ids).await
     }
 
     /// 基于 agentContinuationId 的 sticky 路由
@@ -852,13 +874,14 @@ impl MultiTokenManager {
         continuation_id: Option<&str>,
         avoid_ids: &[u64],
     ) -> anyhow::Result<CallContext> {
+        let mut throttled_ids = Vec::new();
         let Some(cid) = continuation_id else {
             // 新会话无 continuation_id 是正常流程，不计入 miss；但若本次请求内已有避让列表，
             // 仍需尊重 avoid_ids 以免重试时反复打回刚限流的同一账号。
             return if avoid_ids.is_empty() {
                 self.acquire_context_filtered(model, allowed_ids).await
             } else {
-                self.acquire_context_avoiding(model, allowed_ids, avoid_ids)
+                self.acquire_context_avoiding(model, allowed_ids, avoid_ids, &mut throttled_ids)
                     .await
             };
         };
@@ -933,6 +956,8 @@ impl MultiTokenManager {
                         self.report_refresh_token_invalid(id);
                     } else if e.downcast_ref::<RefreshThrottledError>().is_none() {
                         self.report_refresh_failure(id);
+                    } else {
+                        throttled_ids.push(id);
                     }
 
                     self.sticky_cache.lock().remove(cid);
@@ -950,9 +975,10 @@ impl MultiTokenManager {
 
         // 步骤 ④：走原有选择逻辑（排除本次请求内已限流的账号）
         let ctx = if avoid_ids.is_empty() {
-            self.acquire_context_filtered(model, allowed_ids).await?
+            self.acquire_scoped(model, allowed_ids, &mut throttled_ids)
+                .await?
         } else {
-            self.acquire_context_avoiding(model, allowed_ids, avoid_ids)
+            self.acquire_context_avoiding(model, allowed_ids, avoid_ids, &mut throttled_ids)
                 .await?
         };
 

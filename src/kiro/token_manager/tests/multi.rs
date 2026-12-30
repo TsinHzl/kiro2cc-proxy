@@ -62,6 +62,63 @@ pub(crate) mod tests {
         assert_ne!(first, second);
     }
 
+    async fn throttled_credential() -> KiroCredentials {
+        KiroCredentials {
+            auth_method: Some("external_idp".into()),
+            refresh_token: Some("fixture-refresh".into()),
+            client_id: Some("fixture-client".into()),
+            token_endpoint: Some(spawn_single_response_server(429, "{}").await),
+            subscription_title: Some("KIRO PRO".into()),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn refresh_429_skips_ineligible_priority_and_balanced_bias() {
+        for mode in ["priority", "balanced"] {
+            let mut config = Config::default();
+            config.load_balancing_mode = mode.into();
+            let mut free = make_valid_cred("free");
+            free.priority = 1;
+            free.subscription_title = Some("KIRO FREE".into());
+            let mut paid = make_valid_cred("paid");
+            paid.priority = 2;
+            paid.subscription_title = Some("KIRO PRO".into());
+            let creds = vec![throttled_credential().await, free, paid];
+            let manager = MultiTokenManager::new(config, creds, None, None, false).unwrap();
+            manager.report_throttled_for_rotation(3);
+            let ctx = manager.acquire_context(Some("claude-opus-4-7")).await;
+            assert_eq!(ctx.unwrap().id, 3, "{mode}");
+            assert_eq!(manager.entries.lock()[0].refresh_failure_count, 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn sticky_refresh_429_cannot_reenter_or_escape_binding() {
+        for scope in [&[1u64][..], &[1, 2][..]] {
+            let creds = vec![throttled_credential().await, make_valid_cred("other")];
+            let manager =
+                MultiTokenManager::new(Config::default(), creds, None, None, false).unwrap();
+            manager.sticky_cache.lock().insert(
+                "session".into(),
+                super::super::super::types::StickyCacheEntry {
+                    credential_id: 1,
+                    inserted_at: std::time::Instant::now(),
+                    consecutive_throttles: 0,
+                },
+            );
+            let ctx = manager
+                .acquire_context_sticky(None, scope, Some("session"), &[2])
+                .await;
+            if scope.len() == 1 {
+                assert!(ctx.is_err());
+            } else {
+                assert_eq!(ctx.unwrap().id, 2);
+            }
+            assert_eq!(manager.entries.lock()[0].refresh_failure_count, 0);
+        }
+    }
+
     #[tokio::test]
     async fn test_priority_refresh_throttled_reaches_third_account() {
         // 前两个优先级的账号刷新都被限流时，要能选到第三个账号

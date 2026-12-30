@@ -69,6 +69,62 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn build_release_notes() -> Vec<ReleaseNote> {
     let mut notes = vec![
         ReleaseNote {
+            version: "3.6.19".to_string(),
+            is_latest: false,
+            groups: vec![
+                feat_group(vec![
+                    Bilingual::new(
+                        "管理端新增「图片生成」工作台：支持文生图与图生图、模型档位 / 比例 / 风格预设、提示词模板与历史任务，数据保存在配置目录 image_studio/",
+                        "Admin UI adds an Image Generation studio with text-to-image and image-to-image, model tiers / aspect ratios / style presets, prompt templates and task history; data is stored under image_studio/ in the config directory",
+                    ),
+                    Bilingual::new(
+                        "按 API Key 绑定隔离 Kiro 与 Codex 账号池：未绑定的 Key 仅走 Kiro，使用 Codex 需显式绑定，历史混绑 Key 需先保留一个池后才能恢复推理",
+                        "Kiro and Codex account pools are isolated by API Key binding: unbound keys use Kiro only, Codex requires an explicit binding, and legacy mixed-binding keys must keep a single pool to resume inference",
+                    ),
+                    Bilingual::new(
+                        "Kiro 账号支持批量启用和禁用（#89），跳过无需变更的账号并保留失败项供重试",
+                        "Kiro accounts support bulk enable and disable (#89), skipping accounts already in the target state and keeping failed items for retry",
+                    ),
+                    Bilingual::new(
+                        "使用日志页新增「昨日」时间段，并移除 14 天统计选项",
+                        "The usage logs page adds a Yesterday range and removes the 14-day range",
+                    ),
+                ]),
+                improve_group(vec![
+                    Bilingual::new(
+                        "Kiro 上游新增读空闲超时 upstreamReadTimeoutSecs（默认 300 秒，0 表示不限制），长时间静默的思考可调大避免被中断，修改后重启生效",
+                        "Adds the upstreamReadTimeoutSecs Kiro read idle timeout (default 300s, 0 disables it) so long silent thinking can be kept alive by raising it; requires a restart",
+                    ),
+                    Bilingual::new(
+                        "Codex 账号列表展示各账号今日已用周额度，账号管理与使用日志的今日请求数和 Token 统一按北京时间统计",
+                        "The Codex account list shows each account's weekly quota used today, and today's request and token counts in account management and usage logs are aligned to Beijing time",
+                    ),
+                    Bilingual::new(
+                        "图片生成默认模型改为 gpt-image-2.6-sunburst",
+                        "The default image generation model is now gpt-image-2.6-sunburst",
+                    ),
+                ]),
+                fix_group(vec![
+                    Bilingual::new(
+                        "非法工具参数不再替换为空对象：非流式返回 502，流式返回错误事件；工具结果中的 tool_reference 保留工具名",
+                        "Invalid tool arguments are no longer replaced with an empty object: non-streaming requests return 502 and streams emit an error event; tool_reference in tool results keeps its tool name",
+                    ),
+                    Bilingual::new(
+                        "修复刷新 Token 遇 429 被计入失败、网络发送失败未切换账号，以及同轮选号重复刷新被限流账号的问题",
+                        "Fixed refresh 429 responses counting as failures, network send failures not switching accounts, and throttled accounts being refreshed again within the same selection round",
+                    ),
+                    Bilingual::new(
+                        "加固图片生成的任务存储与隐私门控，隔离鉴权图片缓存，修复重复提交、隐藏参考图外发和轮询竞态问题",
+                        "Hardened image generation job storage and privacy gating, isolated authenticated image caching, and fixed duplicate submission, hidden reference image forwarding and polling races",
+                    ),
+                    Bilingual::new(
+                        "修复按模型分组的空值崩溃与排序、Codex 今日用量跨重置统计，以及 Kiro 批量启停跨会话执行和重复写入问题",
+                        "Fixed null crashes and sorting in per-model grouping, Codex today usage across quota resets, and Kiro bulk enable/disable running across sessions or writing duplicates",
+                    ),
+                ]),
+            ],
+        },
+        ReleaseNote {
             version: "3.6.18".to_string(),
             is_latest: false,
             groups: vec![

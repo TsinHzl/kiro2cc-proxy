@@ -250,6 +250,22 @@ impl DailyStore {
         self.map.iter()
     }
 
+    /// 按 (API Key, 日期) 定位各 Key 当天的聚合行，不扫描其他日期的历史。
+    pub(super) fn iter_day(&self, day: &str) -> impl Iterator<Item = (&DailyKey, &DayTotals)> {
+        self.key_totals.keys().flat_map(move |&api_key_id| {
+            let start = DailyKey {
+                api_key_id,
+                date: day.to_owned(),
+                credential_id: None,
+                codex: None,
+                model: String::new(),
+            };
+            self.map
+                .range(start..)
+                .take_while(move |(k, _)| k.api_key_id == api_key_id && k.date == day)
+        })
+    }
+
     /// 单个 API Key 的全部聚合行
     pub fn iter_key(&self, api_key_id: u32) -> impl Iterator<Item = (&DailyKey, &DayTotals)> {
         let start = DailyKey {

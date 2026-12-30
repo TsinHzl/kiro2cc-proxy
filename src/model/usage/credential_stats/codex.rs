@@ -60,10 +60,8 @@ impl UsageTracker {
     pub(crate) fn codex_today_totals(&self) -> BTreeMap<CodexIdentity, (u64, u64)> {
         let today = cst_date_of(&Utc::now());
         let mut totals = BTreeMap::new();
-        for (key, row) in self.daily.read().iter() {
-            if let Some(id) = key.codex
-                && key.date == today
-            {
+        for (key, row) in self.daily.read().iter_day(&today) {
+            if let Some(id) = key.codex {
                 let (requests, tokens) = totals.entry(id).or_insert((0, 0_u64));
                 *requests += row.requests;
                 *tokens = tokens

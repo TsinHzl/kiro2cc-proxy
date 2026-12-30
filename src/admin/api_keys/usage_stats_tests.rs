@@ -78,16 +78,20 @@ async fn codex_account_today_matches_usage_log() {
     old.created_at -= Duration::days(1);
     let today = (Utc::now() + Duration::hours(8)).date_naive();
     let start = utc_at(&format!("{today}T00:00:00+08:00"));
-    for (key, identity, seconds) in [
-        (1, account, -1),
-        (1, account, 0),
-        (2, account, 28_800),
-        (1, old, 0),
+    let before = start - Duration::seconds(1);
+    let utc_midnight = start + Duration::hours(8);
+    for (key, identity, at, model, input, output) in [
+        (0, account, before, "gpt-6.3-astra", 100, 10),
+        (1, account, before, "gpt-6.3-astra", 100, 10),
+        (1, account, start, "gpt-6.3-astra", 100, 10),
+        (1, account, start, "gpt-5.5", 20, 5),
+        (2, account, utc_midnight, "gpt-6.3-astra", 100, 10),
+        (1, old, start, "gpt-6.3-astra", 100, 10),
     ] {
         let row = serde_json::from_value(json!({
-            "apiKeyId": key, "model": "gpt-6.3-astra", "createdAt": start + Duration::seconds(seconds),
+            "apiKeyId": key, "model": model, "createdAt": at,
             "codex": {"account": identity, "retried": false},
-            "inputTokens": 100, "outputTokens": 10, "cacheReadInputTokens": 80, "estimatedCost": 0.0
+            "inputTokens": input, "outputTokens": output, "cacheReadInputTokens": 10, "estimatedCost": 0.0
         })).unwrap();
         tracker.daily.write().add(&row);
     }
@@ -97,7 +101,8 @@ async fn codex_account_today_matches_usage_log() {
     let query = parse_test_query("source=codex&codex_account_id=1");
     let log =
         tracker.get_daily_summaries_filtered(super::parse_log_filter(&state, &query).unwrap());
-    assert_eq!(log[0].total_requests, 2);
+    assert_eq!(log[0].total_requests, 3);
+    assert_eq!(log[0].total_input_tokens + log[0].total_output_tokens, 245);
     let response = crate::codex::admin::list_accounts(State(state)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), 65536)

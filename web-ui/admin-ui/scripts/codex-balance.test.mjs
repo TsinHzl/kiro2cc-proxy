@@ -84,7 +84,9 @@ test('Codex 额度卡保留当前占用，今日使用取整且不显示环形�
     assert.ok(metric.includes('2.0%') && metric.includes(`今日使用 ${expected}`))
     assert.doesNotMatch(metric, /id="ring-/)
     const rows = html.slice(html.indexOf('<tbody'), html.indexOf('</tbody>'))
-    assert.ok(rows.includes(`aria-label="今日 1 次请求 / 4 tokens，今日已用周额度 ${rowValue}"`))
+    const label = `今日（北京时间）：1 次请求 / 4 tokens；今日已用周额度（服务器本地时间）：${rowValue}`
+    assert.ok(rows.includes(`title="${label}"`))
+    assert.ok(rows.includes(`aria-label="${label}"`))
     assert.ok(rows.includes(`>今日已用周额度</span><span class="font-semibold text-ink-2">${rowValue}</span>`))
   }
 })

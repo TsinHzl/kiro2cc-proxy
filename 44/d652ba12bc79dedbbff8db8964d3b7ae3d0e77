@@ -1,0 +1,27 @@
+openspec/project.md
+  4d354db8e37feeb1 10,16-17,23-31,59-70,74-75,77,92-93,109,119,127,133-135,151-154
+openspec/config.yaml
+  4d354db8e37feeb1 2,10-11,16-17,20,30-33,39,46-47,50-52,54
+CLAUDE.md
+  4d354db8e37feeb1 5,7,9,12,20-23,25,29-32,34-35,39,41,46,48,50,52-55,57,59,61,63-65,67,69-74,76,78-81,83-90,92-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "44d652ba12bc79dedbbff8db8964d3b7ae3d0e77",
+  "prompts": {
+    "4d354db8e37feeb1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3fa72e0-10f2-4912-86a8-19a21956e838",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 113,
+      "total_deletions": 152,
+      "accepted_lines": 113,
+      "overriden_lines": 0
+    }
+  }
+}

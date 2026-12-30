@@ -1,0 +1,57 @@
+web-ui/admin-ui/src/components/image-studio/image-studio-templates.ts
+  4d354db8e37feeb1 24
+web-ui/admin-ui/scripts/image-studio.test.mjs
+  4d354db8e37feeb1 75-80,156-157,164-167,172,178-183,228-230,292-326
+src/image_studio/handler.rs
+  4d354db8e37feeb1 76-89,214-238,367,398,665-740
+web-ui/admin-ui/src/components/image-studio/studio-canvas.tsx
+  4d354db8e37feeb1 2,40,45,61,79-80,91-95,130-134,136,239,355
+src/codex/image_gen.rs
+  4d354db8e37feeb1 12-13,18,38-39,43-47,55,86-87,94,195,204-206,211-212,242,251-252,256-262,274,279-281,294-295,316-319,322-332,334-338,352-361,365-368,371-376,380-381,383,403,498,526-575,711-713,748,1031-1032,1065-1071,1159-1175,1178-1182
+web-ui/admin-ui/src/components/image-studio/prompt-library-view.tsx
+  4d354db8e37feeb1 2,47,64,78-80,112,175
+web-ui/admin-ui/src/components/image-studio/image-studio-models.ts
+  4d354db8e37feeb1 22-27,29,220,224,238,241
+web-ui/admin-ui/src/components/image-studio/history-view.tsx
+  4d354db8e37feeb1 20,46,184
+src/admin/router.rs
+  4d354db8e37feeb1 326-328,352-353
+web-ui/admin-ui/src/components/image-studio/asset-image.tsx
+  4d354db8e37feeb1 2,55-66,68
+src/image_studio/store/deletion.rs
+  4d354db8e37feeb1 1-112
+web-ui/admin-ui/src/lib/storage.ts
+  4d354db8e37feeb1 2
+web-ui/admin-ui/src/components/image-studio/studio-composer.tsx
+  4d354db8e37feeb1 42,50,126-127,141-142,169,183-194,196-198,357,365-366,661,667
+src/image_studio/service.rs
+  4d354db8e37feeb1 15,193-195,197-200,206,218,294-295
+src/image_studio/store.rs
+  4d354db8e37feeb1 7,47-49,55-56,65,94,97-98,101,104-133,135-155,159,183-186,194,202,220,222,243,276,286-288,310,313,315-319,322,355-360,366,492-511,562,591-599,620-621,754-759,769-772,784,798,802-821,832-834,856,1146-1204,1234-1286
+web-ui/admin-ui/src/api/image-studio.ts
+  4d354db8e37feeb1 28,30-31,56-58,65,72-92,94-100,194,197-198,207-219,223-225,235,237-238,240-241,246,263
+web-ui/admin-ui/src/components/image-studio/image-studio-page.tsx
+  4d354db8e37feeb1 10,12,93-95,121-124,129-143,146,148,151,153,159,167,177-178,185-186,188-189,201-206,210,212-215,220-223,227-230,250,254-256,260-263,278,280-281,284,292,298,304,318,423-424,452-460,467,471-475,571,682-683,694,734
+src/image_studio/model.rs
+  4d354db8e37feeb1 224-225,228-236,350-362,715-720,752-775
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "409b6b41aee76cfdbbc0d52704f8208b6c33ea1a",
+  "prompts": {
+    "4d354db8e37feeb1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3fa72e0-10f2-4912-86a8-19a21956e838",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1032,
+      "overriden_lines": 0
+    }
+  }
+}

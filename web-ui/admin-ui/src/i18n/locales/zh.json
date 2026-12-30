@@ -1579,7 +1579,7 @@
       "disabled": "已禁用"
     },
     "atOnlyHint": "仅有 access_token，无法自动续期，过期后需重新添加",
-    "todayTitle": "今日 {{requests}} 次请求 / {{tokens}} tokens",
+    "todayTitle": "今日 {{requests}} 次请求 / {{tokens}} tokens，今日已用周额度 {{quota}}",
     "unitRequests": "请求",
     "unitTokens": "tokens",
     "successTitle": "成功 {{count}}",

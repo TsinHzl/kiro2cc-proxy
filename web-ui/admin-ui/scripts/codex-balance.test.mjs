@@ -66,7 +66,10 @@ test('Codex 额度卡保留当前占用，今日使用取整且不显示环形�
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
   const { CodexAccountsPage } = await server.ssrLoadModule('/src/components/codex/codex-accounts-page.tsx')
   const client = new QueryClient()
-  for (const [todayPercent7d, expected] of [[8, '8%'], [8.6, '9%'], [0, '0%'], [null, '—']]) {
+  for (const [todayPercent7d, expected, rowValue] of [
+    [8, '8%', '8%'], [8.6, '9%', '8.6%'], [0, '0%', '0%'], [null, '—', '—'],
+    [108.25, '108%', '108.3%'],
+  ]) {
     const account = {
       id: 1, status: 'active', disabled: false, email: 'demo@example.test', planType: 'plus',
       usage: { percent5h: null, percent7d: 2, reset5hAt: null, reset7dAt: null },
@@ -80,5 +83,8 @@ test('Codex 额度卡保留当前占用，今日使用取整且不显示环形�
     const metric = html.slice(html.indexOf('平均额度占用'), html.indexOf('今日请求'))
     assert.ok(metric.includes('2.0%') && metric.includes(`今日使用 ${expected}`))
     assert.doesNotMatch(metric, /id="ring-/)
+    const rows = html.slice(html.indexOf('<tbody'), html.indexOf('</tbody>'))
+    assert.ok(rows.includes(`aria-label="今日 1 次请求 / 4 tokens，今日已用周额度 ${rowValue}"`))
+    assert.ok(rows.includes(`>今日已用周额度</span><span class="font-semibold text-ink-2">${rowValue}</span>`))
   }
 })

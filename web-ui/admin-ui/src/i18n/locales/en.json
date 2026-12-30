@@ -1581,7 +1581,7 @@
       "disabled": "Disabled"
     },
     "atOnlyHint": "Only an access_token is stored. It cannot be renewed and the account must be re-added once it expires",
-    "todayTitle": "{{requests}} requests / {{tokens}} tokens today",
+    "todayTitle": "{{requests}} requests / {{tokens}} tokens today, weekly quota used today: {{quota}}",
     "unitRequests": "req",
     "unitTokens": "tok",
     "successTitle": "Succeeded {{count}}",

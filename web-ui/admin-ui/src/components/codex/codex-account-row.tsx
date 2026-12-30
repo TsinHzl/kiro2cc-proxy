@@ -78,10 +78,13 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
   const { t } = useTranslation()
   const nowMs = useNowTick()
   const numFmt = localeTag()
-  // 可见文本是请求数 / Token 数：accessible name 必须带上这两个数值，而不是只念按钮用途
+  const todayQuota = account.todayPercent7d != null && Number.isFinite(account.todayPercent7d)
+    ? `${account.todayPercent7d.toLocaleString(numFmt, { maximumFractionDigits: 1 })}%`
+    : '—'
   const todayLabel = t('codex.todayTitle', {
     requests: account.todayRequests.toLocaleString(numFmt),
     tokens: account.todayTokens.toLocaleString(numFmt),
+    quota: todayQuota,
   })
   const label = codexLabel(account)
   const visual = codexStatusVisual(account.status)
@@ -215,7 +218,7 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
       <td className={CELL}>
         <Button
           variant="ghost"
-          className="gap-2.5 px-1 font-mono text-[11.5px] tabular-nums"
+          className="inline-grid h-auto grid-cols-[auto_auto] justify-items-start gap-x-2.5 gap-y-0.5 px-1 py-0.5 font-mono text-[11.5px] tabular-nums"
           onClick={() => onUsage(account)}
           title={todayLabel}
           aria-label={todayLabel}
@@ -229,6 +232,10 @@ export function CodexAccountRow({ account, sequence, selected, onToggleSelect, o
             <Sparkles className="size-3 flex-none text-ok" aria-hidden="true" />
             {formatCompactToken(account.todayTokens)}
             <span className="font-sans text-[10.5px] font-normal text-ink-3">{t('codex.unitTokens')}</span>
+          </span>
+          <span className="col-span-2 inline-flex items-baseline gap-1">
+            <span className="font-sans text-[10.5px] font-normal text-ink-3">{t('codex.todayWeekly')}</span>
+            <span className="font-semibold text-ink-2">{todayQuota}</span>
           </span>
         </Button>
       </td>

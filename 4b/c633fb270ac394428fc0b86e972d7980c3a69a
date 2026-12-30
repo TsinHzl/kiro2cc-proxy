@@ -1,0 +1,25 @@
+web-ui/admin-ui/src/components/codex/codex-usage-dialog.tsx
+  4d354db8e37feeb1 41-45
+web-ui/admin-ui/src/components/ui/dialog.tsx
+  4d354db8e37feeb1 30-31,35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4bc633fb270ac394428fc0b86e972d7980c3a69a",
+  "prompts": {
+    "4d354db8e37feeb1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3fa72e0-10f2-4912-86a8-19a21956e838",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 8,
+      "total_deletions": 4,
+      "accepted_lines": 8,
+      "overriden_lines": 0
+    }
+  }
+}

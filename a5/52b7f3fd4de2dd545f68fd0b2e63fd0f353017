@@ -1,0 +1,23 @@
+src/admin/changelog_data.rs
+  7a3c6662c09db3a0 74-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a552b7f3fd4de2dd545f68fd0b2e63fd0f353017",
+  "prompts": {
+    "7a3c6662c09db3a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "269c5696-1170-4ce9-aaa5-07a9558f487c",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 14,
+      "total_deletions": 52,
+      "accepted_lines": 14,
+      "overriden_lines": 0
+    }
+  }
+}

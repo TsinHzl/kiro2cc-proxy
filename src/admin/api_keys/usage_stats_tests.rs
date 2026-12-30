@@ -59,6 +59,62 @@ async fn codex_today_returns_one_calendar_day() {
 }
 
 #[tokio::test]
+async fn codex_account_today_matches_usage_log() {
+    use chrono::{Duration, Utc};
+    use serde_json::{Value, json};
+
+    let (state, tracker, guard) = admin_state_with_usage_tracker();
+    let path = guard.0.join("accounts.json");
+    let accounts = [1, 2].map(|id| {
+        json!({
+            "id": id, "email": "test@example.invalid", "chatgptAccountId": id.to_string(),
+            "planType": "free", "accessToken": "sample", "createdAt": "2026-01-01T00:00:00Z"
+        })
+    });
+    std::fs::write(&path, serde_json::to_vec(&accounts).unwrap()).unwrap();
+    let svc = crate::codex::CodexService::new(path, None, Default::default()).unwrap();
+    let account = svc.store.get(1).unwrap().usage_identity();
+    let mut old = account;
+    old.created_at -= Duration::days(1);
+    let today = (Utc::now() + Duration::hours(8)).date_naive();
+    let start = utc_at(&format!("{today}T00:00:00+08:00"));
+    for (key, identity, seconds) in [
+        (1, account, -1),
+        (1, account, 0),
+        (2, account, 28_800),
+        (1, old, 0),
+    ] {
+        let row = serde_json::from_value(json!({
+            "apiKeyId": key, "model": "gpt-6.3-astra", "createdAt": start + Duration::seconds(seconds),
+            "codex": {"account": identity, "retried": false},
+            "inputTokens": 100, "outputTokens": 10, "cacheReadInputTokens": 80, "estimatedCost": 0.0
+        })).unwrap();
+        tracker.daily.write().add(&row);
+    }
+    svc.store.record_success(1, 100, 10);
+    svc.store.record_error(2, "test");
+    let state = state.with_codex(svc);
+    let query = parse_test_query("source=codex&codex_account_id=1");
+    let log =
+        tracker.get_daily_summaries_filtered(super::parse_log_filter(&state, &query).unwrap());
+    assert_eq!(log[0].total_requests, 2);
+    let response = crate::codex::admin::list_accounts(State(state)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    let data: Value = serde_json::from_slice(&bytes).unwrap();
+    let rows = &data["accounts"];
+    assert_eq!(rows[0]["todayRequests"], log[0].total_requests);
+    assert_eq!(
+        rows[0]["todayTokens"],
+        log[0].total_input_tokens + log[0].total_output_tokens
+    );
+    assert_eq!(rows[1]["todayRequests"], 0);
+    assert_eq!(rows[1]["errorRequests"], 1);
+}
+
+#[tokio::test]
 async fn test_credential_usage_stats_days_validation_and_503() {
     let (state, tracker, _guard) = admin_state_with_usage_tracker();
     let rec = crate::model::usage::UsageRecord {

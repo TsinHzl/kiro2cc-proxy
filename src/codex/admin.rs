@@ -61,15 +61,21 @@ struct AccountView {
     created_at: DateTime<Utc>,
 }
 
-impl From<CodexAccount> for AccountView {
-    fn from(a: CodexAccount) -> Self {
+type TodayTotals = std::collections::BTreeMap<crate::model::usage::CodexIdentity, (u64, u64)>;
+
+async fn today_totals(state: &AdminState) -> Result<TodayTotals, StatusCode> {
+    let tracker = state
+        .usage_tracker
+        .clone()
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    crate::common::blocking_query("codex/accounts", move || tracker.codex_today_totals()).await
+}
+
+impl AccountView {
+    fn new(a: CodexAccount, totals: &TodayTotals) -> Self {
+        let (today_requests, today_tokens) =
+            totals.get(&a.usage_identity()).copied().unwrap_or_default();
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let today_is_current = a.stats.today == today;
-        let (today_requests, today_tokens) = if today_is_current {
-            (a.stats.today_requests, a.stats.today_tokens)
-        } else {
-            (0, 0)
-        };
         let today_percent_7d = a.usage.today_used_percent_7d(&today);
         let status = a.status();
         let at_only = a.at_only();
@@ -119,7 +125,16 @@ pub async fn list_accounts(State(state): State<AdminState>) -> Response {
         Ok(svc) => svc,
         Err(resp) => return *resp,
     };
-    let accounts: Vec<AccountView> = svc.store.list().into_iter().map(Into::into).collect();
+    let totals = match today_totals(&state).await {
+        Ok(totals) => totals,
+        Err(status) => return status.into_response(),
+    };
+    let accounts: Vec<_> = svc
+        .store
+        .list()
+        .into_iter()
+        .map(|a| AccountView::new(a, &totals))
+        .collect();
     Json(AccountsResponse {
         total: accounts.len(),
         accounts,
@@ -380,10 +395,7 @@ pub async fn refresh_account(State(state): State<AdminState>, Path(id): Path<u64
     if let Err(message) = svc.refresh_account(id, true).await {
         return failure(StatusCode::BAD_GATEWAY, message);
     }
-    match svc.refresh_usage(id).await {
-        Ok(account) => Json(AccountView::from(account)).into_response(),
-        Err(message) => failure(StatusCode::BAD_GATEWAY, message),
-    }
+    refresh_usage(State(state), Path(id)).await
 }
 
 /// POST /api/admin/codex/accounts/{id}/usage：只拉取额度
@@ -392,9 +404,13 @@ pub async fn refresh_usage(State(state): State<AdminState>, Path(id): Path<u64>)
         Ok(svc) => svc,
         Err(resp) => return *resp,
     };
-    match svc.refresh_usage(id).await {
-        Ok(account) => Json(AccountView::from(account)).into_response(),
-        Err(message) => failure(StatusCode::BAD_GATEWAY, message),
+    let account = match svc.refresh_usage(id).await {
+        Ok(account) => account,
+        Err(message) => return failure(StatusCode::BAD_GATEWAY, message),
+    };
+    match today_totals(&state).await {
+        Ok(totals) => Json(AccountView::new(account, &totals)).into_response(),
+        Err(status) => status.into_response(),
     }
 }
 
@@ -594,7 +610,8 @@ mod tests {
             usage,
             stats: CodexStats::default(),
         };
-        let view = serde_json::to_value(AccountView::from(account.clone())).unwrap();
+        let totals = TodayTotals::new();
+        let view = serde_json::to_value(AccountView::new(account.clone(), &totals)).unwrap();
         assert!((view["todayPercent7d"].as_f64().unwrap() - 6.0).abs() < 1e-9);
 
         let mut usage = account.usage;
@@ -606,7 +623,8 @@ mod tests {
             }}}),
         );
         let view =
-            serde_json::to_value(AccountView::from(CodexAccount { usage, ..account })).unwrap();
+            serde_json::to_value(AccountView::new(CodexAccount { usage, ..account }, &totals))
+                .unwrap();
         assert_eq!(view["todayPercent7d"], 8.0);
         assert!(view["usage"].get("preResetUsed7d").is_none());
     }

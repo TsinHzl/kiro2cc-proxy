@@ -56,6 +56,24 @@ pub(crate) struct CodexStats {
 }
 
 impl UsageTracker {
+    /// 与使用日志共用北京时间日汇总，跨 Key、模型合并同一账号的请求数与输入输出 Token。
+    pub(crate) fn codex_today_totals(&self) -> BTreeMap<CodexIdentity, (u64, u64)> {
+        let today = cst_date_of(&Utc::now());
+        let mut totals = BTreeMap::new();
+        for (key, row) in self.daily.read().iter() {
+            if let Some(id) = key.codex
+                && key.date == today
+            {
+                let (requests, tokens) = totals.entry(id).or_insert((0, 0_u64));
+                *requests += row.requests;
+                *tokens = tokens
+                    .saturating_add(row.input_tokens)
+                    .saturating_add(row.output_tokens);
+            }
+        }
+        totals
+    }
+
     pub(crate) fn codex_stats(&self, id: CodexIdentity, days: u32) -> CodexStats {
         let range = StatsRange::resolve(days, &cst_date_of(&Utc::now()));
         let mut agg = DailyAggregate::default();

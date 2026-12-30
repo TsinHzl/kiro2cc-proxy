@@ -1,0 +1,72 @@
+web-ui/admin-ui/src/i18n/locales/zh.json
+  4d354db8e37feeb1 1582
+web-ui/admin-ui/scripts/codex-balance.test.mjs
+  4d354db8e37feeb1 87-89
+web-ui/admin-ui/src/i18n/locales/en.json
+  4d354db8e37feeb1 1584
+src/model/usage/credential_stats/codex.rs
+  4d354db8e37feeb1 63-64
+src/model/usage/aggregate.rs
+  4d354db8e37feeb1 253-268
+src/admin/api_keys/usage_stats_tests.rs
+  4d354db8e37feeb1 81-89,92,94,104-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "75ba2ba053968a215d15dc0f3c1eb0e0f1697586",
+  "prompts": {
+    "2f47789d061ce451": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47bd016c-64e1-4091-b1f0-cfc68cb2f670",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 98,
+      "total_deletions": 0,
+      "accepted_lines": 98,
+      "overriden_lines": 0
+    },
+    "4d354db8e37feeb1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3fa72e0-10f2-4912-86a8-19a21956e838",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 36,
+      "total_deletions": 15,
+      "accepted_lines": 36,
+      "overriden_lines": 0
+    },
+    "c11bda520c3b0c85": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "639dfb3a-26ac-4da5-9cdf-9b306f16634b",
+        "model": "kimi-k3.2-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 151,
+      "total_deletions": 0,
+      "accepted_lines": 151,
+      "overriden_lines": 0
+    },
+    "d3feca635220b2af": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae23134f-82af-464c-bc1f-2f9f86a017d1",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 171,
+      "total_deletions": 0,
+      "accepted_lines": 171,
+      "overriden_lines": 0
+    }
+  }
+}

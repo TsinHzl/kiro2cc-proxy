@@ -72,6 +72,12 @@ function makeJob(overrides) {
   }
 }
 
+test('提示词去除首尾空白后按 Unicode 码点判断 8000 字上限', () => {
+  const prompt = 'a'.repeat(7999) + '😀'
+  assert.equal(models.imageRequestError({ prompt: ` ${prompt} ` }), null)
+  assert.equal(models.imageRequestError({ prompt: `${prompt}字` }), 'promptTooLong')
+})
+
 test('图片生成按完整请求的 UTF-8 字节数和风格词码点数校验', () => {
   const request = { prompt: '猫', inputImages: [''] }
   const remaining = 48 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(request))
@@ -147,22 +153,32 @@ test('buildJobsQuery 过滤默认参数并保留非默认筛选', () => {
 
 test('planRerunFromJob 区分文生图与图生图参考图可用性', () => {
   const genJob = makeJob({ mode: 'generate' })
-  const p1 = models.planRerunFromJob(genJob, [])
+  const hidden = { mode: 'generate', inputImages: ['data:image/png;base64,AA'] }
+  const p1 = models.planRerunFromJob(genJob, hidden)
   assert.equal(p1.kind, 'submit')
   assert.equal(p1.request.model, 'gpt-image-2-2k')
   assert.equal(p1.request.size, '2048x2048')
   assert.equal(p1.request.inputImages, undefined)
 
   const editJob = makeJob({ mode: 'edit', inputImageCount: 2 })
-  const p2 = models.planRerunFromJob(editJob, ['data:image/png;base64,AA'])
+  const blocked = models.planRerunFromJob(editJob, hidden)
+  assert.equal(blocked.kind, 'fillOnly')
+  assert.equal(blocked.request.inputImages, undefined)
+  const p2 = models.planRerunFromJob(editJob, { ...hidden, mode: 'edit' })
   assert.equal(p2.kind, 'submit')
   assert.deepEqual(p2.request.inputImages, ['data:image/png;base64,AA'])
   assert.equal(p2.messageKey, 'usingCurrentRefs')
 
-  const p3 = models.planRerunFromJob(editJob, [])
+  const p3 = models.planRerunFromJob(editJob, { mode: 'edit', inputImages: [] })
   assert.equal(p3.kind, 'fillOnly', '图生图缺参考图时只回填不自动提交')
   assert.equal(p3.messageKey, 'missingReference')
   assert.equal(p3.request.inputImages, undefined)
+})
+
+test('用户标签 all 和全部模板是两个不同的筛选条件', () => {
+  const list = [makeTemplate({ id: 1, tags: ['all'] }), makeTemplate({ id: 2, tags: ['other'] })]
+  assert.deepEqual(templatesLib.selectTemplates(list, { tag: 'all' }).map(t => t.id), [1])
+  assert.equal(templatesLib.selectTemplates(list, { tag: '' }).length, 2)
 })
 
 test('模板搜索、标签、收藏筛选与三种排序', () => {
@@ -209,7 +225,9 @@ test('标签解析最多 12 个、去重截断与精选模板 payload', () => {
   for (const meta of templatesLib.STARTER_METAS) {
     const style = models.IMAGE_STYLE_PRESETS.find((s) => s.id === meta.styleId)
     assert.ok(style, `starter ${meta.id} 引用存在的风格预设`)
-    assert.ok(models.sizeForAspect(models.splitImageModel('gpt-image-2.6').tier, models.aspectForSize('1k', meta.size) ?? 'auto') || meta.size)
+    const ratio = models.aspectForSize('1k', meta.size)
+    assert.notEqual(ratio, null, `精选模板 ${meta.id} 的尺寸无法识别`)
+    assert.equal(models.sizeForAspect('1k', ratio), meta.size)
     const payload = templatesLib.starterToTemplateUpsert(meta, zh.imageGen.starters[meta.id].prompt, style.value, ['精选示例'])
     assert.ok(payload.prompt.length > 0)
     assert.equal(payload.outputFormat, 'png')
@@ -269,6 +287,41 @@ test('zh.json 与 en.json 新增键严格对称且包含生图导航键', () => 
     assert.ok(zh.imageGen.starters[meta.id]?.prompt)
     assert.ok(en.imageGen.starters[meta.id]?.prompt)
   }
+})
+
+test('鉴权图片只在持有期间共享，取消旧请求不能清掉同 ID 的新请求', async t => {
+  const { createServer } = await import('vite')
+  const server = await createServer({
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
+  const images = await server.ssrLoadModule('/src/api/image-studio.ts')
+  const requests = []
+  t.mock.method(globalThis, 'fetch', (_, options) => new Promise(resolve => {
+    requests.push({ ...options, finish: () => resolve(new Response('fixture')) })
+  }))
+  const first = images.acquireAssetObjectUrl('one', 'a')
+  assert.equal(images.acquireAssetObjectUrl('one', 'b'), first)
+  assert.equal(requests[0].cache, 'no-store')
+  images.releaseAssetObjectUrl('a')
+  assert.equal(requests[0].signal.aborted, false)
+  images.releaseAssetObjectUrl('b')
+  assert.equal(requests[0].signal.aborted, true)
+  const next = images.acquireAssetObjectUrl('one', 'a')
+  requests[0].finish()
+  await assert.rejects(first, { name: 'AbortError' })
+  assert.equal(images.acquireAssetObjectUrl('one', 'a'), next)
+  requests[1].finish()
+  const url = await next
+  const revoke = t.mock.method(URL, 'revokeObjectURL')
+  const direct = images.fetchAssetBlob('two')
+  images.clearImageAssets()
+  assert.equal(revoke.mock.calls[0].arguments[0], url)
+  assert.equal(requests[2].signal.aborted, true)
+  requests[2].finish()
+  await assert.rejects(direct, { name: 'AbortError' })
 })
 
 test('Sidebar 真实 SSR 渲染随 codexEnabled 缓存显隐「生图」项', { timeout: 20000 }, async (t) => {

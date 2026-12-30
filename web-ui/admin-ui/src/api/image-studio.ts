@@ -25,9 +25,10 @@ export async function createImageTemplate(payload: TemplateUpsert): Promise<Prom
 
 export async function updateImageTemplate(
   id: number,
-  payload: TemplateUpsert
+  payload: TemplateUpsert | Pick<PromptTemplate, 'favorite'>
 ): Promise<PromptTemplate> {
-  const { data } = await api.put<{ template: PromptTemplate }>(`/image-studio/templates/${id}`, payload)
+  const path = `/image-studio/templates/${id}`
+  const { data } = await api.put<{ template: PromptTemplate }>('prompt' in payload ? path : `${path}/favorite`, payload)
   return data.template
 }
 
@@ -52,36 +53,52 @@ export async function getImageJob(id: number): Promise<ImageJob> {
   return data.job
 }
 
-export async function deleteImageJob(id: number): Promise<void> {
-  await api.delete(`/image-studio/jobs/${id}`)
+export async function deleteImageJob(job: ImageJob): Promise<void> {
+  await api.delete(`/image-studio/jobs/${job.id}`)
+  for (const asset of job.assets) invalidateAsset(asset.id)
 }
 
 // ===== 图片资产文件（带管理密码鉴权拉取 Blob） =====
 
 export async function deleteImageAsset(assetId: string): Promise<void> {
   await api.delete(`/image-studio/assets/${encodeURIComponent(assetId)}`)
+  invalidateAsset(assetId)
 }
 
 function assetFileUrl(assetId: string): string {
   return `/api/admin/image-studio/assets/${encodeURIComponent(assetId)}/file`
 }
 
-export async function fetchAssetBlob(assetId: string, signal?: AbortSignal): Promise<Blob> {
-  const res = await fetch(assetFileUrl(assetId), {
-    headers: { 'x-api-key': storage.getApiKey() ?? '' },
-    signal,
-  })
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`
-    try {
-      const body = (await res.json()) as { error?: { message?: string } }
-      if (body.error?.message) msg = body.error.message
-    } catch {
-      // 非 JSON 响应保留 HTTP 状态
+const downloads = new Map<AbortController, string>()
+
+export async function fetchAssetBlob(assetId: string, controller = new AbortController()): Promise<Blob> {
+  downloads.set(controller, assetId)
+  const key = storage.getApiKey()
+  try {
+    const res = await fetch(assetFileUrl(assetId), {
+      headers: { 'x-api-key': key ?? '' },
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    if (!res.ok) {
+      if (res.status === 401 && key === storage.getApiKey()) clearImageAssets()
+      let msg = `HTTP ${res.status}`
+      try {
+        const body = (await res.json()) as { error?: { message?: string } }
+        if (body.error?.message) msg = body.error.message
+      } catch {
+        // 非 JSON 响应保留 HTTP 状态
+      }
+      throw new Error(msg)
     }
-    throw new Error(msg)
+    const blob = await res.blob()
+    if (controller.signal.aborted || storage.getApiKey() !== key) {
+      throw new DOMException('图片请求已失效', 'AbortError')
+    }
+    return blob
+  } finally {
+    downloads.delete(controller)
   }
-  return res.blob()
 }
 
 export async function downloadImageAsset(asset: ImageAsset): Promise<void> {
@@ -174,32 +191,38 @@ export async function copyImageToClipboard(blob: Blob): Promise<'ok' | 'unsuppor
   }
 }
 
-// ===== 图片 Blob URL 共享缓存（引用计数 + 空闲 LRU 上限，避免同图重复拉取与泄漏） =====
+// ===== 只共享仍有使用者的图片，最后一个使用者释放时取消请求或撤销 URL =====
 
 interface BlobCacheEntry {
+  assetId: string
+  controller: AbortController
   url?: string
   promise: Promise<string>
   holders: Set<string>
-  lastUsed: number
-  size: number
 }
 
-const MAX_CACHED_URLS = 24
-const MAX_IDLE_BYTES = 96 * 1024 * 1024
 const blobUrlCache = new Map<string, BlobCacheEntry>()
 const activeUrlsByToken = new Map<string, BlobCacheEntry>()
 
-function evictIdleBlobUrls(): void {
-  const idle = [...blobUrlCache.entries()]
-    .filter(([, v]) => v.holders.size === 0 && v.url)
-    .sort((a, b) => a[1].lastUsed - b[1].lastUsed)
-  let bytes = idle.reduce((sum, [, entry]) => sum + entry.size, 0)
-  for (const [key, entry] of idle) {
-    if (blobUrlCache.size <= MAX_CACHED_URLS && bytes <= MAX_IDLE_BYTES) break
-    if (entry.url) URL.revokeObjectURL(entry.url)
-    bytes -= entry.size
-    blobUrlCache.delete(key)
+function discardEntry(entry: BlobCacheEntry) {
+  if (blobUrlCache.get(entry.assetId) !== entry) return
+  blobUrlCache.delete(entry.assetId)
+  for (const token of entry.holders) activeUrlsByToken.delete(token)
+  entry.controller.abort()
+  if (entry.url) URL.revokeObjectURL(entry.url)
+}
+
+function invalidateAsset(assetId: string) {
+  const entry = blobUrlCache.get(assetId)
+  if (entry) discardEntry(entry)
+  for (const [controller, id] of downloads) {
+    if (id === assetId) controller.abort()
   }
+}
+
+export function clearImageAssets() {
+  for (const entry of blobUrlCache.values()) discardEntry(entry)
+  for (const controller of downloads.keys()) controller.abort()
 }
 
 /** 请求开始即登记持有者。同一个 token 重复获取同图只持有一次。 */
@@ -209,19 +232,18 @@ export function acquireAssetObjectUrl(assetId: string, token: string): Promise<s
   if (previous) releaseAssetObjectUrl(token)
   let entry = blobUrlCache.get(assetId)
   if (!entry) {
+    const controller = new AbortController()
     const pending: BlobCacheEntry = {
+      assetId,
+      controller,
       holders: new Set(),
-      lastUsed: Date.now(),
-      size: 0,
-      promise: fetchAssetBlob(assetId).then((blob) => {
+      promise: fetchAssetBlob(assetId, controller).then((blob) => {
+        controller.signal.throwIfAborted()
         const url = URL.createObjectURL(blob)
         pending.url = url
-        pending.size = blob.size
-        evictIdleBlobUrls()
         return url
       }).catch((error) => {
-        blobUrlCache.delete(assetId)
-        for (const holder of pending.holders) activeUrlsByToken.delete(holder)
+        discardEntry(pending)
         throw error
       }),
     }
@@ -229,7 +251,6 @@ export function acquireAssetObjectUrl(assetId: string, token: string): Promise<s
     entry = pending
   }
   entry.holders.add(token)
-  entry.lastUsed = Date.now()
   activeUrlsByToken.set(token, entry)
   return entry.promise
 }
@@ -239,6 +260,5 @@ export function releaseAssetObjectUrl(token: string): void {
   if (!entry) return
   activeUrlsByToken.delete(token)
   entry.holders.delete(token)
-  entry.lastUsed = Date.now()
-  evictIdleBlobUrls()
+  if (!entry.holders.size) discardEntry(entry)
 }

@@ -323,6 +323,10 @@ pub fn create_admin_router(state: AdminState) -> Router {
                 .delete(crate::image_studio::handler::delete_template),
         )
         .route(
+            "/image-studio/templates/{id}/favorite",
+            put(crate::image_studio::handler::set_favorite),
+        )
+        .route(
             "/image-studio/jobs",
             get(crate::image_studio::handler::list_jobs)
                 .post(crate::image_studio::handler::create_job),
@@ -342,6 +346,10 @@ pub fn create_admin_router(state: AdminState) -> Router {
         )
         .layer(DefaultBodyLimit::max(
             crate::image_studio::handler::IMAGE_STUDIO_BODY_LIMIT,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::image_studio::handler::check_access,
         ))
         .layer(middleware::from_fn_with_state(
             state.clone(),

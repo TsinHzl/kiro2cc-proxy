@@ -4,7 +4,7 @@
 //! 一致性模型：所有变更先在锁内构造新快照并 `atomic_write` 落盘 JSON，成功后才替换内存索引；
 //! 失败终态写盘失败时暂存于内存，恢复新任务准入前先补写；计数器允许跳号但不复用。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -44,11 +44,16 @@ struct TemplatesFile {
     templates: Vec<PromptTemplate>,
 }
 
+mod deletion;
+use deletion::PendingDeletes;
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct JobsFile {
     next_job_id: u64,
     jobs: Vec<ImageJob>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pending_deletes: PendingDeletes,
 }
 
 struct InnerState {
@@ -57,6 +62,7 @@ struct InnerState {
     jobs: HashMap<u64, ImageJob>,
     next_job_id: u64,
     pending_failure: bool,
+    pending_deletes: PendingDeletes,
     /// asset_id -> 所属 job_id
     assets_index: HashMap<String, u64>,
 }
@@ -85,32 +91,72 @@ fn write_counter(path: &Path, value: u64) -> Result<(), StoreError> {
     atomic_write(path, value.to_string().as_bytes()).map_err(|e| StoreError::Io(e.to_string()))
 }
 
-fn load_json_file<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+fn load_templates(path: &Path) -> Result<Option<TemplatesFile>, StoreError> {
     let bytes = match fs::read(path) {
         Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(e) => {
-            tracing::error!("读取 {} 失败: {}", path.display(), e);
-            return None;
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(StoreError::Io(format!("读取 templates.json 失败: {e}"))),
     };
     if bytes.iter().all(|b| b.is_ascii_whitespace()) {
-        return None;
+        return Err(StoreError::Io("模板文件为空，已保留原文件".into()));
     }
-    match serde_json::from_slice::<T>(&bytes) {
-        Ok(v) => Some(v),
-        Err(e) => {
-            let backup = path.with_extension(format!(
-                "corrupt-{}.json",
-                chrono::Utc::now().format("%Y%m%d%H%M%S%3f")
-            ));
-            if let Err(bak_err) = fs::rename(path, &backup) {
-                tracing::error!("备份损坏文件 {} 失败: {}", path.display(), bak_err);
-            }
-            tracing::error!("解析 {} 失败（已备份）: {}", path.display(), e);
-            None
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => Ok(Some(v)),
+        Err(_) => {
+            let backup = path.with_extension(format!("corrupt-{}.json", uuid::Uuid::new_v4()));
+            fs::rename(path, &backup)
+                .map_err(|e| StoreError::Io(format!("备份损坏模板失败: {e}")))?;
+            tracing::error!("模板解析失败，原文件已备份至 {}", backup.display());
+            Ok(None)
         }
     }
+}
+
+fn image_extension(mime: &str) -> Option<&'static str> {
+    match mime {
+        "image/png" => Some("png"),
+        "image/jpeg" => Some("jpg"),
+        "image/webp" => Some("webp"),
+        "image/gif" => Some("gif"),
+        _ => None,
+    }
+}
+
+fn asset_filename(asset: &ImageAsset) -> Option<String> {
+    let id = uuid::Uuid::parse_str(&asset.id).ok()?;
+    let ext = image_extension(&asset.mime_type)?;
+    (id.to_string() == asset.id).then(|| format!("{id}.{ext}"))
+}
+
+fn check_assets_dir(dir: &Path) -> std::io::Result<()> {
+    if !fs::symlink_metadata(dir)?.is_dir() {
+        return Err(std::io::Error::other("图片目录不是普通目录"));
+    }
+    Ok(())
+}
+
+fn validate_index(file: &JobsFile, assets: &Path) -> Result<(), StoreError> {
+    let mut jobs = HashSet::new();
+    let mut ids = HashSet::new();
+    for job in &file.jobs {
+        if !jobs.insert(job.id) {
+            return Err(StoreError::Io("任务编号重复，已停止恢复".into()));
+        }
+        for asset in &job.assets {
+            if asset.job_id != job.id
+                || !ids.insert(&asset.id)
+                || asset_filename(asset).as_ref() != Some(&asset.filename)
+            {
+                return Err(StoreError::Io("图片索引不一致，已停止恢复".into()));
+            }
+            match fs::symlink_metadata(assets.join(&asset.filename)) {
+                Ok(meta) if meta.is_file() => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return Err(StoreError::Io("图片不是可访问的普通文件".into())),
+            }
+        }
+    }
+    deletion::validate_pending(file, &jobs, &ids)
 }
 
 // 任务索引是判定孤儿图片的唯一依据，不能把读取或解析失败当作空库。
@@ -134,9 +180,10 @@ fn load_jobs(path: &Path, assets: &Path) -> Result<Option<JobsFile>, StoreError>
         }
         Err(e) => return Err(StoreError::Io(format!("读取 jobs.json 失败: {e}"))),
     };
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|e| StoreError::Io(format!("任务索引 jobs.json 无效，已保留原文件和图片: {e}")))
+    let file = serde_json::from_slice(&bytes)
+        .map_err(|e| StoreError::Io(format!("任务索引 jobs.json 无效，已保留原文件和图片: {e}")))?;
+    validate_index(&file, assets)?;
+    Ok(Some(file))
 }
 
 impl ImageStudioStore {
@@ -144,6 +191,7 @@ impl ImageStudioStore {
         let dir = dir.as_ref().to_path_buf();
         let assets_dir = dir.join("assets");
         fs::create_dir_all(&assets_dir).map_err(|e| StoreError::Io(e.to_string()))?;
+        check_assets_dir(&assets_dir).map_err(|e| StoreError::Io(e.to_string()))?;
 
         let templates_path = dir.join("templates.json");
         let templates_counter_path = dir.join("templates.counter");
@@ -151,7 +199,7 @@ impl ImageStudioStore {
         let jobs_counter_path = dir.join("jobs.counter");
 
         let jobs_file = load_jobs(&jobs_path, &assets_dir)?;
-        let tpl_file = load_json_file::<TemplatesFile>(&templates_path);
+        let tpl_file = load_templates(&templates_path)?;
 
         let mut templates: HashMap<u64, PromptTemplate> = HashMap::new();
         let mut next_template_id = 1u64;
@@ -169,7 +217,9 @@ impl ImageStudioStore {
         let mut jobs: HashMap<u64, ImageJob> = HashMap::new();
         let mut next_job_id = 1u64;
         let jobs_path_present = jobs_file.is_some();
+        let mut pending_deletes = PendingDeletes::new();
         if let Some(f) = jobs_file {
+            pending_deletes = f.pending_deletes;
             next_job_id = next_job_id.max(f.next_job_id);
             for j in f.jobs {
                 next_job_id = next_job_id.max(j.id.saturating_add(1));
@@ -190,6 +240,7 @@ impl ImageStudioStore {
                 jobs,
                 next_job_id,
                 pending_failure: false,
+                pending_deletes,
                 assets_index: HashMap::new(),
             }),
         };
@@ -222,7 +273,7 @@ impl ImageStudioStore {
                     }
                 }
                 store
-                    .persist_jobs(next_job_id, &snapshot)
+                    .persist_jobs(next_job_id, &snapshot, &inner.pending_deletes)
                     .map_err(|e| StoreError::Io(e.to_string()))?;
                 inner.jobs = snapshot.into_iter().map(|j| (j.id, j)).collect();
                 store.rebuild_asset_index_locked(&mut inner);
@@ -232,13 +283,11 @@ impl ImageStudioStore {
         }
 
         if jobs_path_present {
-            store.cleanup_orphan_asset_files(&store.inner.lock());
+            let mut inner = store.inner.lock();
+            store.retry_pending(&mut inner);
+            store.cleanup_orphan_asset_files(&inner);
         }
         Ok(store)
-    }
-
-    fn asset_path_by_filename(&self, filename: &str) -> PathBuf {
-        self.assets_dir.join(filename)
     }
 
     fn cleanup_orphan_asset_files(&self, inner: &InnerState) {
@@ -258,24 +307,19 @@ impl ImageStudioStore {
                 }
             };
             let path = entry.path();
-            if !path.is_file() {
+            if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
                 continue;
             }
-            let is_uuid_stem = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .and_then(|s| uuid::Uuid::parse_str(s).ok())
-                .map(|u| u.hyphenated().to_string())
-                .is_some();
-            if !is_uuid_stem {
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let Some((id, ext)) = name.rsplit_once('.') else {
+                continue;
+            };
+            if !deletion::valid_image_name(id, ext) {
                 continue;
             }
-            let asset_id = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or_default()
-                .to_string();
-            if !inner.assets_index.contains_key(&asset_id)
+            if !inner.assets_index.contains_key(id)
                 && let Err(e) = fs::remove_file(&path)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
@@ -308,12 +352,18 @@ impl ImageStudioStore {
         atomic_write(&self.templates_path, &bytes).map_err(|e| StoreError::Io(e.to_string()))
     }
 
-    fn persist_jobs(&self, next_id: u64, jobs: &[ImageJob]) -> Result<(), StoreError> {
+    fn persist_jobs(
+        &self,
+        next_id: u64,
+        jobs: &[ImageJob],
+        pending: &PendingDeletes,
+    ) -> Result<(), StoreError> {
         let mut list: Vec<ImageJob> = jobs.to_vec();
         list.sort_by_key(|item| std::cmp::Reverse(item.id));
         let file = JobsFile {
             next_job_id: next_id,
             jobs: list,
+            pending_deletes: pending.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&file).map_err(|e| StoreError::Io(e.to_string()))?;
         atomic_write(&self.jobs_path, &bytes).map_err(|e| StoreError::Io(e.to_string()))
@@ -439,6 +489,26 @@ impl ImageStudioStore {
         Ok(Some(updated))
     }
 
+    pub(crate) fn set_favorite(
+        &self,
+        id: u64,
+        favorite: bool,
+    ) -> Result<Option<PromptTemplate>, StoreError> {
+        let mut inner = self.inner.lock();
+        let Some(mut updated) = inner.templates.get(&id).cloned() else {
+            return Ok(None);
+        };
+        if updated.favorite != favorite {
+            updated.favorite = favorite;
+            updated.updated_at = now_ms();
+            let mut candidate = inner.templates.clone();
+            candidate.insert(id, updated.clone());
+            self.persist_templates(inner.next_template_id, &candidate)?;
+            inner.templates = candidate;
+        }
+        Ok(Some(updated))
+    }
+
     pub(crate) fn delete_template(&self, id: u64) -> Result<bool, StoreError> {
         let mut inner = self.inner.lock();
         if !inner.templates.contains_key(&id) {
@@ -489,7 +559,7 @@ impl ImageStudioStore {
         let mut inner = self.inner.lock();
         if inner.pending_failure {
             let jobs: Vec<_> = inner.jobs.values().cloned().collect();
-            self.persist_jobs(inner.next_job_id, &jobs)?;
+            self.persist_jobs(inner.next_job_id, &jobs, &inner.pending_deletes)?;
             inner.pending_failure = false;
         }
         let inflight = Self::count_inflight_locked(&inner);
@@ -518,13 +588,15 @@ impl ImageStudioStore {
         });
         snapshot.push(job.clone());
 
-        self.persist_jobs(inner.next_job_id, &snapshot)?;
-        inner.jobs = snapshot.into_iter().map(|j| (j.id, j)).collect();
-        self.rebuild_asset_index_locked(&mut inner);
-        drop(inner);
-
-        for ev in evicted {
-            self.remove_asset_files(&ev.assets);
+        let mut pending = inner.pending_deletes.clone();
+        for ev in &evicted {
+            if !ev.assets.is_empty() {
+                pending.insert(ev.id.to_string(), deletion::filenames(&ev.assets)?);
+            }
+        }
+        self.commit_removal(&mut inner, snapshot, pending)?;
+        if !evicted.is_empty() {
+            self.retry_pending(&mut inner);
         }
         Ok(job)
     }
@@ -545,7 +617,8 @@ impl ImageStudioStore {
                 *item = updated.clone();
             }
         }
-        if let Err(error) = self.persist_jobs(inner.next_job_id, &snapshot) {
+        if let Err(error) = self.persist_jobs(inner.next_job_id, &snapshot, &inner.pending_deletes)
+        {
             if updated.status == ImageJobStatus::Failed {
                 inner.jobs.insert(id, updated);
                 inner.pending_failure = true;
@@ -678,7 +751,12 @@ impl ImageStudioStore {
 
     fn remove_asset_files(&self, assets: &[ImageAsset]) {
         for asset in assets {
-            if let Err(e) = fs::remove_file(self.asset_path_by_filename(&asset.filename))
+            let Some(name) = asset_filename(asset) else {
+                tracing::error!("跳过无效图片文件名");
+                continue;
+            };
+            if let Err(e) = check_assets_dir(&self.assets_dir)
+                .and_then(|()| fs::remove_file(self.assets_dir.join(name)))
                 && e.kind() != std::io::ErrorKind::NotFound
             {
                 tracing::warn!("删除图片文件 {} 失败: {}", asset.filename, e);
@@ -688,6 +766,10 @@ impl ImageStudioStore {
 
     pub(crate) fn delete_job(&self, id: u64) -> Result<bool, StoreError> {
         let mut inner = self.inner.lock();
+        let key = id.to_string();
+        if inner.pending_deletes.contains_key(&key) {
+            return self.finish_removal(&mut inner, &key);
+        }
         let Some(existing) = inner.jobs.get(&id).cloned() else {
             return Ok(false);
         };
@@ -699,12 +781,7 @@ impl ImageStudioStore {
         }
         let mut snapshot: Vec<ImageJob> = inner.jobs.values().cloned().collect();
         snapshot.retain(|j| j.id != id);
-        self.persist_jobs(inner.next_job_id, &snapshot)?;
-        inner.jobs = snapshot.into_iter().map(|j| (j.id, j)).collect();
-        self.rebuild_asset_index_locked(&mut inner);
-        drop(inner);
-        self.remove_asset_files(&existing.assets);
-        Ok(true)
+        self.remove_indexed(&mut inner, snapshot, &key, &existing.assets)
     }
 
     /// 校验 UUID 格式且在内存索引中存在，返回元数据与磁盘路径（不直接使用外部字符串拼路径）。
@@ -718,8 +795,30 @@ impl ImageStudioStore {
         let job_id = inner.assets_index.get(asset_id)?;
         let job = inner.jobs.get(job_id)?;
         let asset = job.assets.iter().find(|a| a.id == asset_id)?.clone();
-        let path = self.asset_path_by_filename(&asset.filename);
+        let path = self.assets_dir.join(asset_filename(&asset)?);
         Some((asset, path))
+    }
+
+    pub(crate) fn read_asset(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        use std::io::Read;
+
+        check_assets_dir(&self.assets_dir)?;
+        if path.parent() != Some(self.assets_dir.as_path())
+            || !fs::symlink_metadata(path)?.is_file()
+        {
+            return Err(std::io::Error::other("图片路径无效"));
+        }
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut file = options.open(path)?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
     }
 
     pub(crate) fn delete_asset(&self, asset_id: &str) -> Result<bool, StoreError> {
@@ -730,6 +829,9 @@ impl ImageStudioStore {
             return Ok(false);
         }
         let mut inner = self.inner.lock();
+        if inner.pending_deletes.contains_key(asset_id) {
+            return self.finish_removal(&mut inner, asset_id);
+        }
         let Some(job_id) = inner.assets_index.get(asset_id).copied() else {
             return Ok(false);
         };
@@ -751,12 +853,7 @@ impl ImageStudioStore {
                 *item = updated.clone();
             }
         }
-        self.persist_jobs(inner.next_job_id, &snapshot)?;
-        inner.jobs = snapshot.into_iter().map(|j| (j.id, j)).collect();
-        self.rebuild_asset_index_locked(&mut inner);
-        drop(inner);
-        self.remove_asset_files(&removed);
-        Ok(true)
+        self.remove_indexed(&mut inner, snapshot, asset_id, &removed)
     }
 
     /// 供 service 生成服务端受控落盘路径使用（调用方只传 UUID 与白名单扩展名）。
@@ -1046,6 +1143,66 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_or_blank_templates_do_not_start_an_empty_store() {
+        let tmp = TempDir::new();
+        let path = tmp.0.join("templates.json");
+        fs::create_dir(&path).unwrap();
+        assert!(ImageStudioStore::load(&tmp.0).is_err());
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, b" \n").unwrap();
+        assert!(ImageStudioStore::load(&tmp.0).is_err());
+        assert_eq!(fs::read(path).unwrap(), b" \n");
+    }
+
+    #[test]
+    fn invalid_job_metadata_stops_before_recovery_and_cleanup() {
+        let mut job = make_job("历史", "gpt-image-2");
+        job.id = 1;
+        let mut row = serde_json::to_value(job).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let asset = serde_json::json!({
+            "id":id, "jobId":1, "filename":format!("{id}.png"), "mimeType":"image/png",
+            "bytes":1, "width":1, "height":1, "model":"gpt-image-2", "requestedSize":"auto",
+            "actualSize":"1x1", "quality":"auto", "outputFormat":"PNG",
+            "revisedPrompt":"", "createdAt":0
+        });
+        row["assets"] = serde_json::json!([asset]);
+        serde_json::from_value::<ImageJob>(row.clone()).unwrap();
+        for case in ["job", "asset", "owner", "name", "mime", "uuid"] {
+            let tmp = TempDir::new();
+            let dir = tmp.0.join("assets");
+            fs::create_dir(&dir).unwrap();
+            let keep = dir.join(format!("{}.png", uuid::Uuid::new_v4()));
+            fs::write(&keep, b"keep").unwrap();
+            let mut file = serde_json::json!({"nextJobId":2,"jobs":[row]});
+            let jobs = &mut file["jobs"];
+            match case {
+                "job" => jobs.as_array_mut().unwrap().push(row.clone()),
+                "asset" => jobs[0]["assets"] = serde_json::json!([asset, asset]),
+                "owner" => jobs[0]["assets"][0]["jobId"] = 2.into(),
+                "name" => jobs[0]["assets"][0]["filename"] = "../outside.png".into(),
+                "mime" => jobs[0]["assets"][0]["mimeType"] = "image/jpeg".into(),
+                _ => jobs[0]["assets"][0]["id"] = "invalid".into(),
+            }
+            let index = tmp.0.join("jobs.json");
+            let bytes = serde_json::to_vec(&file).unwrap();
+            fs::write(&index, &bytes).unwrap();
+            assert!(ImageStudioStore::load(&tmp.0).is_err(), "{case}");
+            assert_eq!(fs::read(index).unwrap(), bytes);
+            assert_eq!(fs::read(keep).unwrap(), b"keep");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_assets_directory_is_rejected() {
+        let tmp = TempDir::new();
+        let outside = TempDir::new();
+        std::os::unix::fs::symlink(&outside.0, tmp.0.join("assets")).unwrap();
+        assert!(ImageStudioStore::load(&tmp.0).is_err());
+    }
+
+    #[test]
     fn unavailable_job_index_preserves_existing_assets() {
         for case in ["missing", "empty", "blank", "invalid", "unreadable"] {
             let tmp = TempDir::new();
@@ -1070,6 +1227,60 @@ mod tests {
                 assert_eq!(fs::read(&index).ok(), original, "{case}");
                 assert!(result.is_err(), "{case}: 不应启用空索引");
             }
+        }
+    }
+
+    #[test]
+    fn failed_file_removal_survives_updates_and_retries() {
+        for delete_job in [true, false] {
+            let tmp = TempDir::new();
+            let store = ImageStudioStore::load(&tmp.0).unwrap();
+            let job = store
+                .create_job_if_below_limit(2, make_job("删除", "gpt-image-2"))
+                .unwrap();
+            let id = uuid::Uuid::new_v4().to_string();
+            let path = store.asset_write_path(&id, "png");
+            let asset = serde_json::from_value(serde_json::json!({
+                "id":id, "jobId":job.id, "filename":format!("{id}.png"), "mimeType":"image/png",
+                "bytes":1, "width":1, "height":1, "model":"gpt-image-2", "requestedSize":"auto",
+                "actualSize":"1x1", "quality":"auto", "outputFormat":"PNG",
+                "revisedPrompt":"", "createdAt":0
+            }))
+            .unwrap();
+            store
+                .complete_job_with_images(job.id, vec![asset], 1, String::new())
+                .unwrap();
+            fs::create_dir(&path).unwrap();
+            if delete_job {
+                assert!(store.delete_job(job.id).is_err());
+            } else {
+                assert!(store.delete_asset(&id).is_err());
+            }
+            let next = store
+                .create_job_if_below_limit(2, make_job("新任务", "gpt-image-2"))
+                .unwrap();
+            store.mark_running(next.id).unwrap();
+            let index = tmp.0.join("jobs.json");
+            assert!(
+                fs::read_to_string(&index)
+                    .unwrap()
+                    .contains("pendingDeletes")
+            );
+            fs::remove_dir(&path).unwrap();
+            fs::write(&path, b"retry").unwrap();
+            if delete_job {
+                assert!(store.delete_job(job.id).unwrap());
+            } else {
+                drop(store);
+                let reopened = ImageStudioStore::load(&tmp.0).unwrap();
+                assert!(reopened.get_job(job.id).unwrap().assets.is_empty());
+            }
+            assert!(!path.exists());
+            assert!(
+                !fs::read_to_string(index)
+                    .unwrap()
+                    .contains("pendingDeletes")
+            );
         }
     }
 

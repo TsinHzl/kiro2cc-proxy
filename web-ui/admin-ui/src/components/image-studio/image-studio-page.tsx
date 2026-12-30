@@ -7,7 +7,9 @@ import { Segmented } from '@/components/toolbar'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/lib/toast'
 import { extractErrorMessage } from '@/lib/utils'
+import { API_KEY_STORAGE_KEY } from '@/lib/storage'
 import {
+  clearImageAssets,
   copyImageToClipboard,
   copyTextToClipboard,
   createImageJob,
@@ -88,6 +90,9 @@ export function ImageStudioPage() {
   const [draft, setDraft] = useState<ComposerDraft>(INITIAL_DRAFT)
   const [selectedTemplateId, setSelectedTemplateId] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const creating = useRef(false)
+  const reads = useRef(new Set<symbol>())
+  const [reading, setReading] = useState(false)
   const [saveDialogOpen, setSaveDialogOpen] = useState(false)
   const [saveSourcePrompt, setSaveSourcePrompt] = useState('')
   const [saveFromDraft, setSaveFromDraft] = useState(false)
@@ -113,29 +118,45 @@ export function ImageStudioPage() {
 
   const references = useRef<string[]>([])
   const updateDraft = useCallback((patch: Partial<ComposerDraft>) => {
+    if (patch.inputImages?.length === 0) {
+      reads.current.clear()
+      setReading(false)
+    }
     if (patch.inputImages) references.current = patch.inputImages
     setDraft((prev) => ({ ...prev, ...patch }))
   }, [])
 
-  const addReferences = useCallback((incoming: string[]) => {
-    const result = appendReferences(references.current, incoming)
-    if (result.overflow) toast.warning(t('imageGen.composer.refOverflow', { max: MAX_REF_IMAGES }))
-    if (!result.added) return false
-    updateDraft({ mode: 'edit', inputImages: result.images })
-    return true
+  const readReferences = useCallback(async (read: () => Promise<string[]>) => {
+    const token = Symbol()
+    reads.current.add(token)
+    setReading(true)
+    try {
+      const incoming = await read()
+      if (!reads.current.has(token)) return false
+      const result = appendReferences(references.current, incoming)
+      if (result.overflow) toast.warning(t('imageGen.composer.refOverflow', { max: MAX_REF_IMAGES }))
+      if (!result.added) return false
+      updateDraft({ mode: 'edit', inputImages: result.images })
+      return true
+    } finally {
+      if (reads.current.delete(token)) setReading(reads.current.size > 0)
+    }
   }, [t, updateDraft])
 
+  const templateSeq = useRef(0)
   const loadTemplates = useCallback(async () => {
+    const seq = ++templateSeq.current
     try {
       const list = await listImageTemplates()
-      setTemplates(list)
+      if (seq === templateSeq.current) setTemplates(list)
     } catch (e) {
-      toast.error(extractErrorMessage(e))
+      if (seq === templateSeq.current) toast.error(extractErrorMessage(e))
     }
   }, [])
 
   const recentSeq = useRef(0)
   const historySeq = useRef(0)
+  const historyBusy = useRef(false)
   const detailSeq = useRef(0)
 
   const loadRecentJobs = useCallback(async (showSpinner = false, notify = showSpinner) => {
@@ -143,7 +164,7 @@ export function ImageStudioPage() {
     setRecentRefreshing(showSpinner)
     try {
       const data = await listImageJobs({ page: '1', pageSize: '12' })
-      if (seq !== recentSeq.current) return null
+      if (seq !== recentSeq.current) return undefined
       setRecentJobs(data.jobs)
       // 同步当前展示任务（若它在最近 12 条中）
       const cur = currentJobRef.current
@@ -153,16 +174,19 @@ export function ImageStudioPage() {
       }
       return data.jobs
     } catch (error) {
-      if (notify && seq === recentSeq.current) toast.error(extractErrorMessage(error))
+      if (seq !== recentSeq.current) return undefined
+      if (notify) toast.error(extractErrorMessage(error))
       return null
     } finally {
       if (seq === recentSeq.current) setRecentRefreshing(false)
     }
   }, [])
 
-  const loadHistoryJobs = useCallback(async () => {
+  const loadHistoryJobs = useCallback(async (background = false) => {
+    if (background && historyBusy.current) return
     const seq = ++historySeq.current
-    setHistoryLoading(true)
+    historyBusy.current = true
+    if (!background) setHistoryLoading(true)
     try {
       const q = historyQueryRef.current
       const data = await listImageJobs(
@@ -174,20 +198,36 @@ export function ImageStudioPage() {
           model: q.model,
         })
       )
-      if (seq !== historySeq.current) return
+      if (seq !== historySeq.current || q !== historyQueryRef.current) return
+      const lastPage = Math.max(1, Math.ceil(data.total / HISTORY_PAGE_SIZE))
+      if (q.page > lastPage) {
+        setHistoryQuery(prev => prev === q ? { ...prev, page: lastPage } : prev)
+        return
+      }
       setHistoryJobs(data.jobs)
       setHistoryTotal(data.total)
     } catch (e) {
-      if (seq === historySeq.current) toast.error(extractErrorMessage(e))
+      if (!background && seq === historySeq.current) toast.error(extractErrorMessage(e))
     } finally {
-      if (seq === historySeq.current) setHistoryLoading(false)
+      if (seq === historySeq.current) {
+        historyBusy.current = false
+        if (!background) setHistoryLoading(false)
+      }
     }
   }, [])
 
   useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === API_KEY_STORAGE_KEY || event.key === null) clearImageAssets()
+    }
+    window.addEventListener('storage', onStorage)
     void loadTemplates()
     void loadRecentJobs(false, true)
     return () => {
+      window.removeEventListener('storage', onStorage)
+      reads.current.clear()
+      clearImageAssets()
+      templateSeq.current++
       recentSeq.current++
       historySeq.current++
       detailSeq.current++
@@ -207,16 +247,20 @@ export function ImageStudioPage() {
     )
   }, [currentJob, recentJobs, historyJobs, pageTab])
 
-  const refreshDetail = useCallback(async (id: number) => {
+  const refreshDetail = useCallback(async (id: number, background = false) => {
     const seq = ++detailSeq.current
     try {
       const fresh = await getImageJob(id)
-      if (seq === detailSeq.current) setCurrentJob(prev => prev?.id === id ? fresh : prev)
+      if (seq !== detailSeq.current) return
+      setCurrentJob(prev => prev?.id === id ? fresh : prev)
+      setRecentJobs(prev => prev.map(job => job.id === id ? fresh : job))
     } catch (error) {
       if (seq !== detailSeq.current || currentJobRef.current?.id !== id) return
       const status = (error as { response?: { status?: number } })?.response?.status
-      if (status === 404) setCurrentJob(prev => prev?.id === id ? null : prev)
-      else toast.error(extractErrorMessage(error))
+      if (status === 404) {
+        setCurrentJob(prev => prev?.id === id ? null : prev)
+        setRecentJobs(prev => prev.filter(job => job.id !== id))
+      } else if (!background) toast.error(extractErrorMessage(error))
     }
   }, [])
 
@@ -231,34 +275,33 @@ export function ImageStudioPage() {
       pollInflightRef.current = true
       try {
         const list = await loadRecentJobs(false)
+        if (list === undefined) return
         const cur = currentJobRef.current
-        if (cur && isJobActive(cur)) {
-          if (list && !list.some((j) => j.id === cur.id)) {
-            await refreshDetail(cur.id)
-          }
+        if (cur && isJobActive(cur) && !list?.some(j => j.id === cur.id)) {
+          await refreshDetail(cur.id, true)
         }
         if (pageTabRef.current === 'history') {
-          await loadHistoryJobs()
+          await loadHistoryJobs(true)
         }
-        // 有任务完成时刷新模板使用次数
-        await loadTemplates()
       } finally {
         pollInflightRef.current = false
       }
     }
     const timer = window.setInterval(() => void tick(), 4000)
     return () => window.clearInterval(timer)
-  }, [hasActiveJobs, loadRecentJobs, loadHistoryJobs, loadTemplates, refreshDetail])
+  }, [hasActiveJobs, loadRecentJobs, loadHistoryJobs, refreshDetail])
 
   // ===== 跨子组件动作编排 =====
 
   const runCreateJob = useCallback(
     async (request: CreateJobRequest): Promise<ImageJob | null> => {
+      if (creating.current || reads.current.size) return null
       const problem = imageRequestError(request)
       if (problem) {
         toast.warning(t(`imageGen.composer.${problem}`))
         return null
       }
+      creating.current = true
       setSubmitting(true)
       try {
         const job = await createImageJob(request)
@@ -272,6 +315,7 @@ export function ImageStudioPage() {
         toast.error(extractErrorMessage(e))
         return null
       } finally {
+        creating.current = false
         setSubmitting(false)
       }
     },
@@ -282,10 +326,6 @@ export function ImageStudioPage() {
     const prompt = draft.prompt.trim()
     if (!prompt) {
       toast.warning(t('imageGen.composer.promptRequired'))
-      return
-    }
-    if (prompt.length > 8000) {
-      toast.warning(t('imageGen.composer.promptTooLong'))
       return
     }
     if (draft.mode === 'edit' && draft.inputImages.length === 0) {
@@ -380,7 +420,8 @@ export function ImageStudioPage() {
 
   const rerunFromJob = useCallback(
     (job: ImageJob) => {
-      const plan = planRerunFromJob(job, draft.inputImages, DEFAULT_IMAGE_MODEL)
+      if (creating.current || reads.current.size) return
+      const plan = planRerunFromJob(job, draft)
       // 两种分支都先回填该任务参数到左侧草稿
       setDraft((prev) => ({
         ...prev,
@@ -402,34 +443,36 @@ export function ImageStudioPage() {
         toast.warning(t('imageGen.canvas.rerunNeedRefs'))
       }
     },
-    [draft.inputImages, runCreateJob, t]
+    [draft, runCreateJob, t]
   )
 
   const continueEditFromAsset = useCallback(
     async (asset: ImageAsset) => {
       try {
-        const blob = await fetchAssetBlob(asset.id)
-        if (blob.size > MAX_REF_BYTES) {
-          toast.warning(t('imageGen.composer.imageTooLarge'))
-          return
-        }
-        const dataUrl = await blobToDataUrl(blob)
-        if (!addReferences([dataUrl])) return
+        const added = await readReferences(async () => {
+          const blob = await fetchAssetBlob(asset.id)
+          if (blob.size > MAX_REF_BYTES) {
+            toast.warning(t('imageGen.composer.imageTooLarge'))
+            return []
+          }
+          return [await blobToDataUrl(blob)]
+        })
+        if (!added) return
         setPageTab('studio')
         toast.success(t('imageGen.canvas.continueEditAdded'))
       } catch {
         toast.error(t('imageGen.canvas.continueEditFailed'))
       }
     },
-    [addReferences, t]
+    [readReferences, t]
   )
 
   const copyPromptAction = useCallback(
-    (text: string) => {
-      void copyTextToClipboard(text).then((ok) => {
-        if (ok) toast.success(t('imageGen.canvas.promptCopied'))
-        else toast.warning(t('imageGen.canvas.copyFailed'))
-      })
+    async (text: string) => {
+      const ok = await copyTextToClipboard(text)
+      if (ok) toast.success(t('imageGen.canvas.promptCopied'))
+      else toast.warning(t('imageGen.canvas.copyFailed'))
+      return ok
     },
     [t]
   )
@@ -491,7 +534,7 @@ export function ImageStudioPage() {
   const deleteJobFromHistory = useCallback(
     async (job: ImageJob) => {
       try {
-        await deleteImageJob(job.id)
+        await deleteImageJob(job)
         toast.success(t('imageGen.history.jobDeleted'))
         if (currentJobRef.current?.id === job.id) setCurrentJob(null)
         await loadHistoryJobs()
@@ -525,7 +568,7 @@ export function ImageStudioPage() {
   )
 
   const handleUpdateTemplate = useCallback(
-    async (id: number, payload: TemplateUpsert) => {
+    async (id: number, payload: TemplateUpsert | Pick<PromptTemplate, 'favorite'>) => {
       try {
         const updated = await updateImageTemplate(id, payload)
         await loadTemplates()
@@ -636,7 +679,8 @@ export function ImageStudioPage() {
             <StudioComposer
               draft={draft}
               onChange={updateDraft}
-              onAddReferences={addReferences}
+              onReadReferences={readReferences}
+              reading={reading}
               templates={templates}
               selectedTemplateId={selectedTemplateId}
               onSelectTemplate={applyTemplate}
@@ -647,6 +691,7 @@ export function ImageStudioPage() {
             />
             <div className="flex min-w-0 flex-col gap-4 lg:h-full">
               <StudioCanvas
+                rerunDisabled={submitting || reading}
                 currentJob={currentJob}
                 onInspirationSelect={applyInspirationByIndex}
                 onDownload={downloadAssetAction}
@@ -686,6 +731,7 @@ export function ImageStudioPage() {
 
       {pageTab === 'history' && (
         <HistoryView
+          rerunDisabled={submitting || reading}
           jobs={historyJobs}
           total={historyTotal}
           page={historyQuery.page}

@@ -5,8 +5,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use tokio::sync::Semaphore;
 
 use crate::codex::CodexService;
@@ -14,7 +12,7 @@ use crate::common::fs::run_blocking_io;
 
 use super::model::{
     CONCURRENCY_LIMIT, CreateJobRequest, DEFAULT_JOB_TIMEOUT_SECS, ImageAsset, ImageJob, JobParams,
-    MAX_INFLIGHT_JOBS, NormalizedJob, TemplateUpsert, image_dimensions, normalize_template_input,
+    MAX_INFLIGHT_JOBS, NormalizedJob, TemplateUpsert, normalize_template_input,
     validate_and_normalize_job,
 };
 use super::store::{ImageStudioStore, StoreError};
@@ -192,33 +190,20 @@ impl ImageStudioService {
             Ok(Ok(outcome)) => {
                 let mut saved_assets: Vec<ImageAsset> = Vec::new();
                 let mut warnings: Vec<String> = Vec::new();
+                if outcome.invalid_images > 0 {
+                    warnings.push(format!("已跳过 {} 项无效图片结果", outcome.invalid_images));
+                }
 
-                for (idx, item) in outcome.images.iter().enumerate() {
-                    let raw_b64 = item
-                        .b64
-                        .split_once(";base64,")
-                        .map(|(_, tail)| tail)
-                        .unwrap_or(&item.b64)
-                        .trim();
-                    let bytes = match STANDARD.decode(raw_b64.as_bytes()) {
-                        Ok(b) if !b.is_empty() => b,
-                        _ => {
-                            warnings.push(format!("第 {} 张图片 base64 解码失败", idx + 1));
-                            continue;
-                        }
-                    };
-                    let (ext, mime) = sniff_image_format(&bytes, &item.output_format);
+                for (idx, item) in outcome.images.into_iter().enumerate() {
+                    let (ext, mime) = (item.ext, item.mime);
+                    let (w, h) = (item.width, item.height);
+                    let bytes = item.bytes;
                     let asset_id = uuid::Uuid::new_v4().to_string();
                     let filename = format!("{asset_id}.{ext}");
                     let write_path = self.store.asset_write_path(&asset_id, ext);
                     match tokio::fs::write(&write_path, &bytes).await {
                         Ok(()) => {
-                            let (w, h) = image_dimensions(&bytes);
-                            let actual_size = if w > 0 && h > 0 {
-                                format!("{w}x{h}")
-                            } else {
-                                params.size.clone()
-                            };
+                            let actual_size = format!("{w}x{h}");
                             saved_assets.push(ImageAsset {
                                 id: asset_id,
                                 job_id,
@@ -230,13 +215,13 @@ impl ImageStudioService {
                                 model: if item.reported_model.is_empty() {
                                     params.model.clone()
                                 } else {
-                                    item.reported_model.clone()
+                                    item.reported_model
                                 },
                                 requested_size: params.size.clone(),
                                 actual_size,
                                 quality: params.quality.clone(),
                                 output_format: ext.to_uppercase().replace("JPG", "JPEG"),
-                                revised_prompt: item.revised_prompt.clone(),
+                                revised_prompt: item.revised_prompt,
                                 created_at: chrono::Utc::now().timestamp_millis(),
                             });
                         }
@@ -298,26 +283,6 @@ impl ImageStudioService {
     }
 }
 
-fn sniff_image_format(bytes: &[u8], declared: &str) -> (&'static str, &'static str) {
-    if bytes.starts_with(b"\x89PNG") {
-        return ("png", "image/png");
-    }
-    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        return ("jpg", "image/jpeg");
-    }
-    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return ("webp", "image/webp");
-    }
-    if bytes.starts_with(b"GIF8") {
-        return ("gif", "image/gif");
-    }
-    match declared.trim().to_lowercase().as_str() {
-        "webp" => ("webp", "image/webp"),
-        "jpeg" | "jpg" => ("jpg", "image/jpeg"),
-        _ => ("png", "image/png"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +291,8 @@ mod tests {
     use axum::http::HeaderMap;
     use axum::response::Response;
     use axum::routing::post;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
     use serde_json::{Value, json};
 
     use crate::codex::image_gen::test_support::build_mock_service;

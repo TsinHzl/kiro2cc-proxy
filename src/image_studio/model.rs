@@ -221,9 +221,19 @@ pub(crate) fn normalize_studio_model(model: Option<&str>) -> String {
         return DEFAULT_IMAGE_MODEL.to_string();
     }
     let (base, tier) = split_size_alias(raw);
-    if !base.to_lowercase().starts_with("gpt-image-") {
+    let lower = base.to_ascii_lowercase();
+    if !lower.starts_with("gpt-image-") {
         return DEFAULT_IMAGE_MODEL.to_string();
     }
+    let base = match lower.as_str() {
+        "gpt-image-2"
+        | "gpt-image-2.5-flare"
+        | "gpt-image-2.5-sunburst"
+        | "gpt-image-2.6"
+        | "gpt-image-2.6-flare"
+        | "gpt-image-2.6-sunburst" => lower,
+        _ => base,
+    };
     compose_model(&base, tier)
 }
 
@@ -337,7 +347,19 @@ pub(crate) fn append_style(prompt: &str, style: &str) -> String {
 }
 
 fn contains_any(lower: &str, keywords: &[&str]) -> bool {
-    keywords.iter().any(|k| lower.contains(k))
+    keywords.iter().any(|k| {
+        if k.contains(':') {
+            lower
+                .split(|c: char| !c.is_ascii_digit() && c != ':')
+                .any(|part| part.trim_matches(':') == *k)
+        } else if k.is_ascii() {
+            lower
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|word| word == *k)
+        } else {
+            lower.contains(k)
+        }
+    })
 }
 
 /// `gpt-image-2` 家族在比例为 auto 时按档位与提示词方向关键词推导上游尺寸。
@@ -690,6 +712,13 @@ mod tests {
     }
 
     #[test]
+    fn auto_size_accepts_colon_separators() {
+        assert_eq!(infer_default_size("style:landscape", "1k"), "1536x864");
+        assert_eq!(infer_default_size("ratio:16:9", "1k"), "1536x864");
+        assert_eq!(infer_default_size("11:10 landscape", "1k"), "1536x864");
+    }
+
+    #[test]
     fn model_and_tier_split_compose() {
         assert_eq!(
             split_size_alias("gpt-image-2-2k"),
@@ -717,6 +746,31 @@ mod tests {
             compose_model("gpt-image-2.5-flare", "2k"),
             "gpt-image-2.5-flare-2k"
         );
+    }
+
+    #[test]
+    fn known_models_are_canonical_but_custom_names_survive() {
+        assert_eq!(
+            normalize_studio_model(Some("GPT-IMAGE-2.6-SUNBURST-4K")),
+            "gpt-image-2.6-sunburst-4k"
+        );
+        assert_eq!(
+            normalize_studio_model(Some("gpt-image-Custom-2K")),
+            "gpt-image-Custom-2k"
+        );
+    }
+
+    #[test]
+    fn auto_size_matches_whole_keywords() {
+        for (prompt, size) in [
+            ("16:9 Silicon Valley landscape", "1536x864"),
+            ("discover a wide valley", "1536x864"),
+            ("logo, landscape", "1024x1024"),
+            ("画一张竖版海报", "864x1536"),
+            ("比例16:9", "1536x864"),
+        ] {
+            assert_eq!(infer_default_size(prompt, "1k"), size, "{prompt}");
+        }
     }
 
     #[test]

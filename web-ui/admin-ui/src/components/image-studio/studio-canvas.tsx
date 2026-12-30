@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ClipboardCopy,
   Copy,
@@ -37,11 +37,12 @@ const CANVAS_CHECKERBOARD_CLASS = [
 ].join(' ')
 
 interface StudioCanvasProps {
+  rerunDisabled: boolean
   currentJob: ImageJob | null
   onInspirationSelect: (starterIndex: number) => void
   onDownload: (asset: ImageAsset) => void
   onContinueEdit: (asset: ImageAsset) => void
-  onCopyPrompt: (text: string) => void
+  onCopyPrompt: (text: string) => Promise<boolean>
   onCopyImage: (asset: ImageAsset) => void
   onFillForm: (job: ImageJob) => void
   onRerun: (job: ImageJob) => void
@@ -57,6 +58,7 @@ function statusBadgeVariant(status: ImageJobStatus): 'success' | 'warning' | 'de
 }
 
 export function StudioCanvas({
+  rerunDisabled,
   currentJob,
   onInspirationSelect,
   onDownload,
@@ -74,6 +76,8 @@ export function StudioCanvas({
   const [retry, setRetry] = useState(0)
   const [elapsedSec, setElapsedSec] = useState(0)
   const [copiedPromptFlash, setCopiedPromptFlash] = useState(false)
+  const copySeq = useRef(0)
+  const copyTimer = useRef<number | undefined>(undefined)
 
   const jobId = currentJob?.id
   const isBusy = currentJob?.status === 'queued' || currentJob?.status === 'running'
@@ -84,6 +88,11 @@ export function StudioCanvas({
   useEffect(() => {
     setActiveAssetIdx(0)
     setLightboxId(null)
+    setCopiedPromptFlash(false)
+    return () => {
+      copySeq.current++
+      window.clearTimeout(copyTimer.current)
+    }
   }, [jobId])
 
   useEffect(() => {
@@ -118,10 +127,13 @@ export function StudioCanvas({
     return w > 0 && h > 0 ? `${w} / ${h}` : '16 / 9'
   })()
 
-  const handleCopyPrompt = (text: string) => {
-    onCopyPrompt(text)
+  const handleCopyPrompt = async (text: string) => {
+    const seq = ++copySeq.current
+    window.clearTimeout(copyTimer.current)
+    setCopiedPromptFlash(false)
+    if (!(await onCopyPrompt(text)) || seq !== copySeq.current) return
     setCopiedPromptFlash(true)
-    window.setTimeout(() => setCopiedPromptFlash(false), 1600)
+    copyTimer.current = window.setTimeout(() => setCopiedPromptFlash(false), 1600)
   }
 
   return (
@@ -224,7 +236,7 @@ export function StudioCanvas({
                 <Pencil className="size-3.5" aria-hidden="true" />
                 {t('imageGen.canvas.fillForm')}
               </Button>
-              <Button type="button" size="sm" onClick={() => onRerun(currentJob)}>
+              <Button type="button" size="sm" disabled={rerunDisabled} onClick={() => onRerun(currentJob)}>
                 <RefreshCcw className="size-3.5" aria-hidden="true" />
                 {t('imageGen.canvas.rerun')}
               </Button>
@@ -340,6 +352,7 @@ export function StudioCanvas({
                 className="size-[30px]"
                 aria-label={t('imageGen.canvas.rerun')}
                 title={t('imageGen.canvas.rerun')}
+                disabled={rerunDisabled}
                 onClick={() => onRerun(currentJob)}
               >
                 <RefreshCcw className="size-3.5" aria-hidden="true" />

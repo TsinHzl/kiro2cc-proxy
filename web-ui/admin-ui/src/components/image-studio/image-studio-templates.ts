@@ -21,7 +21,7 @@ export function selectTemplates(
   filter: TemplateFilterInput
 ): PromptTemplate[] {
   const q = normalizeSearch(filter.query ?? '')
-  const tag = filter.tag && filter.tag !== 'all' ? filter.tag.toLowerCase() : ''
+  const tag = filter.tag?.trim().toLowerCase() ?? ''
   const favoriteOnly = filter.favoriteOnly === true
   const sort = filter.sort ?? 'updated'
 

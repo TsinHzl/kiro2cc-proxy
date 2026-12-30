@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ImageOff, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { acquireAssetObjectUrl, releaseAssetObjectUrl } from '@/api/image-studio'
@@ -52,8 +52,20 @@ interface AssetImageProps {
 
 export function AssetImage({ assetId, alt, className, onClick }: AssetImageProps) {
   const { t } = useTranslation()
-  const { url, loading, error } = useAssetImageUrl(assetId)
+  const placeholder = useRef<HTMLDivElement>(null)
+  const [visibleId, setVisibleId] = useState<string>()
+  const visible = visibleId === assetId || typeof IntersectionObserver === 'undefined'
+  useEffect(() => {
+    if (visible || !placeholder.current) return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setVisibleId(assetId)
+    })
+    observer.observe(placeholder.current)
+    return () => observer.disconnect()
+  }, [assetId, visible])
+  const { url, loading, error } = useAssetImageUrl(visible ? assetId : undefined)
 
+  if (!visible) return <div ref={placeholder} className={className} aria-hidden="true" />
   if (loading) {
     return (
       <div className={cn('flex items-center justify-center bg-surface-3 text-ink-3', className)}>

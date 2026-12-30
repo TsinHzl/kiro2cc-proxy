@@ -39,6 +39,7 @@ import {
   IMAGE_STYLE_PRESETS,
   MAX_REF_BYTES,
   MAX_REF_IMAGES,
+  PROMPT_LIMIT,
   type AspectRatioId,
   type BackgroundMode,
   type ImageSizeTier,
@@ -46,14 +47,13 @@ import {
   aspectForSize,
   normalizeBaseModel,
   normalizeQualityForModel,
+  promptLength,
   qualityOptionsForModel,
   sizeForAspect,
   splitImageModel,
 } from './image-studio-models'
 import { INSPIRATION_STARTER_IDS, inspirationStyleId } from './image-studio-templates'
 import { QuickTemplatePicker } from './save-template-dialog'
-
-const PROMPT_LIMIT = 8000
 
 const PRESET_ICONS: Record<string, LucideIcon> = {
   cinematic: Clapperboard,
@@ -123,7 +123,8 @@ export function dataUrlsToPromptStripped(p: string): string {
 interface StudioComposerProps {
   draft: ComposerDraft
   onChange: (patch: Partial<ComposerDraft>) => void
-  onAddReferences: (images: string[]) => boolean
+  onReadReferences: (read: () => Promise<string[]>) => Promise<boolean>
+  reading: boolean
   templates: PromptTemplate[]
   selectedTemplateId: number | null
   onSelectTemplate: (tpl: PromptTemplate) => void
@@ -137,7 +138,8 @@ interface StudioComposerProps {
 export function StudioComposer({
   draft,
   onChange,
-  onAddReferences,
+  onReadReferences,
+  reading,
   templates,
   selectedTemplateId,
   onSelectTemplate,
@@ -164,6 +166,7 @@ export function StudioComposer({
   }, [base])
 
   const qualityOptions = qualityOptionsForModel(draft.model)
+  const charCount = promptLength(draft.prompt)
 
   const appendImages = async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith('image/'))
@@ -177,20 +180,22 @@ export function StudioComposer({
     if (candidates.length > room) {
       toast.warning(t('imageGen.composer.refOverflow', { max: MAX_REF_IMAGES }))
     }
-    const added: string[] = []
-    for (const f of candidates.slice(0, room)) {
-      try {
-        const url = await fileToSupportedDataUrl(f)
-        const end = url.endsWith('==') ? 2 : url.endsWith('=') ? 1 : 0
-        const bytes = (url.length - url.indexOf(',') - 1) / 4 * 3 - end
-        if (bytes > MAX_REF_BYTES) toast.warning(t('imageGen.composer.imageTooLarge'))
-        else added.push(url)
-      } catch {
-        toast.error(t('imageGen.composer.imageReadFailed'))
+    const added = await onReadReferences(async () => {
+      const urls: string[] = []
+      for (const f of candidates.slice(0, room)) {
+        try {
+          const url = await fileToSupportedDataUrl(f)
+          const end = url.endsWith('==') ? 2 : url.endsWith('=') ? 1 : 0
+          const bytes = (url.length - url.indexOf(',') - 1) / 4 * 3 - end
+          if (bytes > MAX_REF_BYTES) toast.warning(t('imageGen.composer.imageTooLarge'))
+          else urls.push(url)
+        } catch {
+          toast.error(t('imageGen.composer.imageReadFailed'))
+        }
       }
-    }
-    if (!added.length || !onAddReferences(added)) return
-    if (draft.mode !== 'edit') toast.success(t('imageGen.composer.autoSwitchedEdit'))
+      return urls
+    })
+    if (added && draft.mode !== 'edit') toast.success(t('imageGen.composer.autoSwitchedEdit'))
   }
 
   // 页面（工作台子视图）挂载期间支持全局粘贴图片；弹窗打开时忽略
@@ -349,7 +354,7 @@ export function StudioComposer({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
                   e.preventDefault()
-                  if (!submitting) onSubmit()
+                  if (!submitting && !reading) onSubmit()
                 }
               }}
               placeholder={t('imageGen.composer.promptPlaceholder')}
@@ -357,8 +362,8 @@ export function StudioComposer({
               className="block max-h-[280px] min-h-[118px] w-full resize-y bg-transparent px-3 pt-2.5 pb-1.5 text-[12.5px] leading-6 text-ink outline-none placeholder:text-ink-3"
             />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t-[0.5px] border-hairline px-2.5 py-1.5 text-[10.5px] text-ink-3">
-              <span className={cn('tabular-nums', draft.prompt.length > PROMPT_LIMIT && 'font-semibold text-danger')}>
-                {t('imageGen.composer.charCount', { count: draft.prompt.length })}
+              <span className={cn('tabular-nums', charCount > PROMPT_LIMIT && 'font-semibold text-danger')}>
+                {t('imageGen.composer.charCount', { count: charCount })}
               </span>
               <span className="flex items-center gap-2">
                 <span className="hidden sm:inline">{t('imageGen.composer.pasteHint')}</span>
@@ -653,13 +658,13 @@ export function StudioComposer({
             variant="ghost"
             size="sm"
             className="text-ink-3"
-            disabled={!hasCustomDraft}
+            disabled={!hasCustomDraft && !reading}
             onClick={clearForm}
           >
             {t('imageGen.composer.clearForm')}
           </Button>
         </div>
-        <Button type="button" size="lg" className="w-full" disabled={submitting} onClick={onSubmit}>
+        <Button type="button" size="lg" className="w-full" disabled={submitting || reading} onClick={onSubmit}>
           <Wand2 className="size-4" aria-hidden="true" />
           {submitting ? t('imageGen.composer.submitting') : t('imageGen.composer.generate')}
           <span className="ml-auto text-[13px] font-normal" aria-hidden="true">→</span>

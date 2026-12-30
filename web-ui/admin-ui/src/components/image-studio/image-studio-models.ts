@@ -19,7 +19,14 @@ export const MAX_REF_BYTES = 20 * 1024 * 1024
 export const MAX_STYLE_CHARS = 2000
 const MAX_REQUEST_BYTES = 48 * 1024 * 1024
 
+export const PROMPT_LIMIT = 8000
+
+export function promptLength(prompt: string) {
+  return Array.from(prompt.trim()).length
+}
+
 export function imageRequestError(request: CreateJobRequest) {
+  if (promptLength(request.prompt) > PROMPT_LIMIT) return 'promptTooLong'
   if (Array.from(request.style?.trim() ?? '').length > MAX_STYLE_CHARS) return 'styleTooLong'
   if (request.inputImages?.length && new Blob([JSON.stringify(request)]).size > MAX_REQUEST_BYTES) {
     return 'requestTooLarge'
@@ -210,11 +217,11 @@ export interface RerunPlan {
 /**
  * 重新生成计划纯函数：
  * - 文生图：直接用该任务参数提交（不带参考图）。
- * - 图生图：当前表单有参考图时带当前参考图提交；当前表单无参考图时仅回填表单并提示补图，不发请求。
+ * - 图生图：仅复用图生图模式下可见的参考图，否则只回填，不发请求。
  */
 export function planRerunFromJob(
   job: ImageJob,
-  currentInputImages: string[],
+  draft: { mode: 'edit' | 'generate'; inputImages: string[] },
   defaultModel = DEFAULT_IMAGE_MODEL
 ): RerunPlan {
   const p = job.params
@@ -228,10 +235,10 @@ export function planRerunFromJob(
     style: p.style || '',
   }
   if (job.mode === 'edit') {
-    if (currentInputImages.length > 0) {
+    if (draft.mode === 'edit' && draft.inputImages.length > 0) {
       return {
         kind: 'submit',
-        request: { ...base, inputImages: [...currentInputImages] },
+        request: { ...base, inputImages: [...draft.inputImages] },
         messageKey: 'usingCurrentRefs',
       }
     }

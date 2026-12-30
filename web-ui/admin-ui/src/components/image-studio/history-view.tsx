@@ -17,6 +17,7 @@ import { AssetImage } from './asset-image'
 export const HISTORY_PAGE_SIZE = 20
 
 interface HistoryViewProps {
+  rerunDisabled: boolean
   jobs: ImageJob[]
   total: number
   page: number
@@ -42,6 +43,7 @@ function badgeVariantForStatus(status: ImageJobStatus): 'success' | 'warning' | 
 }
 
 export function HistoryView({
+  rerunDisabled,
   jobs,
   total,
   page,
@@ -179,7 +181,7 @@ export function HistoryView({
                     <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={t('imageGen.canvas.fillForm')} title={t('imageGen.canvas.fillForm')} onClick={() => onFillForm(job)}>
                       <Pencil className="size-3.5" aria-hidden="true" />
                     </Button>
-                    <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={t('imageGen.canvas.rerun')} title={t('imageGen.canvas.rerun')} onClick={() => onRerun(job)}>
+                    <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={t('imageGen.canvas.rerun')} title={t('imageGen.canvas.rerun')} disabled={rerunDisabled} onClick={() => onRerun(job)}>
                       <RefreshCcw className="size-3.5" aria-hidden="true" />
                     </Button>
                     <Button

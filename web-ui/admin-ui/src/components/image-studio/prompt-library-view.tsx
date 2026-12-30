@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Harllan He. Licensed under MIT.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Copy,
   Edit3,
@@ -44,7 +44,7 @@ interface PromptLibraryViewProps {
   onApplyPayload: (payload: TemplateUpsert) => void
   onCreate: (payload: TemplateUpsert, batch?: boolean) => Promise<PromptTemplate | null>
   onReload: () => Promise<void>
-  onUpdate: (id: number, payload: TemplateUpsert) => Promise<PromptTemplate | null>
+  onUpdate: (id: number, payload: TemplateUpsert | Pick<PromptTemplate, 'favorite'>) => Promise<PromptTemplate | null>
   onDelete: (id: number) => Promise<unknown>
   onCopyPrompt: (text: string) => void
 }
@@ -61,7 +61,7 @@ export function PromptLibraryView({
 }: PromptLibraryViewProps) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const [tag, setTag] = useState('all')
+  const [tag, setTag] = useState('')
   const [favoriteOnly, setFavoriteOnly] = useState(false)
   const [sort, setSort] = useState<TemplateSortKey>('updated')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
@@ -75,6 +75,9 @@ export function PromptLibraryView({
   const [saving, setSaving] = useState(false)
 
   const tags = useMemo(() => collectTemplateTags(templates), [templates])
+  useEffect(() => {
+    if (tag && !tags.includes(tag)) setTag('')
+  }, [tag, tags])
   const filtered = useMemo(
     () => selectTemplates(templates, { query, tag, favoriteOnly, sort }),
     [templates, query, tag, favoriteOnly, sort]
@@ -106,18 +109,7 @@ export function PromptLibraryView({
   }
 
   const toggleFavorite = async (tpl: PromptTemplate) => {
-    await onUpdate(tpl.id, {
-      name: tpl.name,
-      prompt: tpl.prompt,
-      model: tpl.model,
-      size: tpl.size,
-      quality: tpl.quality,
-      outputFormat: tpl.outputFormat,
-      background: tpl.background,
-      style: tpl.style,
-      tags: tpl.tags,
-      favorite: !tpl.favorite,
-    })
+    await onUpdate(tpl.id, { favorite: !tpl.favorite })
   }
 
   const handleDelete = async (tpl: PromptTemplate) => {
@@ -180,7 +172,7 @@ export function PromptLibraryView({
           />
           <div className="w-[140px]">
             <Select value={tag} onChange={(e) => setTag(e.target.value)} aria-label={t('imageGen.library.tagFilterAll')}>
-              <option value="all">{t('imageGen.library.tagFilterAll')}</option>
+              <option value="">{t('imageGen.library.tagFilterAll')}</option>
               {tags.map((item) => (
                 <option key={item} value={item}>{item}</option>
               ))}

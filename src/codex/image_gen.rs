@@ -9,16 +9,18 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use futures::StreamExt;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::image_studio::model::{NormalizedJob, build_upstream_body};
+use crate::image_studio::model::{NormalizedJob, build_upstream_body, image_dimensions};
 use crate::openai::sse::{SseItem, SseParser};
 
 use super::account::{AccountState, CodexAccount};
 use super::service::{CodexService, REFRESH_BEFORE_REQUEST_SECS, SendError};
-use super::{sse, upstream};
+use super::upstream;
 
 /// 驱动主模型候选序列（首选 + 回退），均在本仓库 `MODELS` 清单内。
 const DRIVER_MODELS: [&str; 5] = [
@@ -33,19 +35,24 @@ const DRIVER_MODELS: [&str; 5] = [
 const MAX_ACCOUNT_ATTEMPTS: usize = 3;
 /// 单帧缓冲上限 32MB：4K PNG 的 base64 事件可能超过公共解析器默认的 8MB。
 const IMAGE_SSE_MAX_BUFFERED_BYTES: usize = 32 * 1024 * 1024;
-const TEXT_PREVIEW_MAX_CHARS: usize = 600;
+// 包含 done、completed 中的重复图片以及其余事件，限制整条响应的累计字节。
+const IMAGE_SSE_MAX_TOTAL_BYTES: usize = 3 * IMAGE_SSE_MAX_BUFFERED_BYTES;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ImageUpstreamImage {
-    pub b64: String,
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub ext: &'static str,
+    pub mime: &'static str,
     pub revised_prompt: String,
-    pub output_format: String,
     pub reported_model: String,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct ImageUpstreamOutcome {
     pub images: Vec<ImageUpstreamImage>,
+    pub invalid_images: usize,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub account_label: String,
@@ -73,54 +80,18 @@ fn unsupported_model_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?i)the '([^']+)' model is not supported").expect("valid regex"))
 }
 
-fn url_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"https?://\S+").expect("valid regex"))
-}
-
-/// 清理错误文本：剥掉 URL 与换行，避免前端嵌套错误解析按 `:` 截断，且限制长度。
-pub(crate) fn sanitize_error_message(raw: &str) -> String {
-    let no_url = url_regex().replace_all(raw, "");
-    let single_line: String = no_url.split_whitespace().collect::<Vec<_>>().join(" ");
-    single_line.chars().take(300).collect()
-}
-
-/// 从上游 HTTP 错误 JSON 中提取可读 `error.message`。
-pub(crate) fn extract_upstream_error_message(body: &str, status: u16) -> String {
-    if let Ok(v) = serde_json::from_str::<Value>(body) {
-        for candidate in [
-            v.get("error")
-                .and_then(|e| e.get("message"))
-                .and_then(Value::as_str),
-            v.get("message").and_then(Value::as_str),
-            v.get("detail").and_then(Value::as_str),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if !candidate.trim().is_empty() {
-                return sanitize_error_message(candidate);
-            }
-        }
-    }
-    if body.trim().is_empty() {
-        format!("上游返回 HTTP {status}")
-    } else {
-        sanitize_error_message(body)
-    }
-}
-
 /// 从 HTTP 400 响应体中提取被上游点名不支持的模型名（仅匹配明确模板，避免把正文提到的模型误判为不支持）。
 pub(crate) fn codex_unsupported_model_from_body(body: &str) -> Option<String> {
     let re = unsupported_model_regex();
-    let json: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let parsed = serde_json::from_str::<Value>(body);
+    let json = parsed.as_ref().unwrap_or(&Value::Null);
     let candidates = [
         json.get("error")
             .and_then(|e| e.get("message"))
             .and_then(Value::as_str),
         json.get("detail").and_then(Value::as_str),
         json.get("message").and_then(Value::as_str),
-        Some(body),
+        parsed.is_err().then_some(body),
     ];
     for candidate in candidates.into_iter().flatten() {
         if candidate.trim().is_empty() {
@@ -221,7 +192,7 @@ impl CodexService {
                             }
                             // 被拒的是 gpt-image-* 工具模型或普通参数/内容审核错误：直接失败，不换号不换驱动
                             return Err(ImageUpstreamError::Upstream(
-                                extract_upstream_error_message(&err_body, code),
+                                "上游拒绝生图请求（HTTP 400），请检查模型和生成参数".into(),
                             ));
                         }
                         if code == 401 {
@@ -230,15 +201,15 @@ impl CodexService {
                                 "Codex 账号令牌未授权（401），已切换其他账号".to_string(),
                             ));
                         } else {
-                            last_err = Some(ImageUpstreamError::Upstream(
-                                extract_upstream_error_message(&err_body, code),
-                            ));
+                            last_err = Some(ImageUpstreamError::Upstream(format!(
+                                "上游生图请求失败（HTTP {code}）"
+                            )));
                         }
                         // 401/403/429/5xx 中除 401 刷新失败分支外 send_via 均已落账，这里只换号不重复 record_error
                         break;
                     }
-                    Err(SendError::Transport(msg)) => {
-                        last_err = Some(ImageUpstreamError::Upstream(sanitize_error_message(&msg)));
+                    Err(SendError::Transport(_)) => {
+                        last_err = Some(ImageUpstreamError::Upstream("连接生图上游失败".into()));
                         break;
                     }
                     Err(SendError::NoAccount) => break,
@@ -267,9 +238,8 @@ enum FoldResult {
 fn fold_event(
     item: SseItem,
     by_index: &mut BTreeMap<i64, Value>,
-    text_acc: &mut String,
 ) -> Result<FoldResult, ImageUpstreamError> {
-    let SseItem::Event { name, data } = item else {
+    let SseItem::Event { name, mut data } = item else {
         return Ok(FoldResult::StopStream);
     };
     let kind = data["type"].as_str().unwrap_or(name.as_str());
@@ -278,34 +248,18 @@ fn fold_event(
             let index = data["output_index"]
                 .as_i64()
                 .unwrap_or(by_index.len() as i64);
-            if data["item"].is_object() {
-                by_index.insert(index, data["item"].clone());
+            if data["item"]["type"] == "image_generation_call" {
+                by_index.insert(index, data["item"].take());
             }
             Ok(FoldResult::Continue)
         }
-        "response.output_text.delta" => {
-            if let Some(delta) = data["delta"].as_str()
-                && text_acc.chars().count() < TEXT_PREVIEW_MAX_CHARS
-            {
-                text_acc.push_str(delta);
-            }
-            Ok(FoldResult::Continue)
-        }
-        "response.completed" => Ok(FoldResult::Completed(data["response"].clone())),
-        "response.incomplete" => {
-            let reason = data["response"]["incomplete_details"]["reason"]
-                .as_str()
-                .unwrap_or("incomplete");
-            Err(ImageUpstreamError::Upstream(format!(
-                "上游生图未完成（{reason}）"
-            )))
-        }
-        "response.failed" => Err(ImageUpstreamError::Upstream(sanitize_error_message(
-            &sse::failure_message(&data["response"]["error"]),
-        ))),
-        "error" => Err(ImageUpstreamError::Upstream(sanitize_error_message(
-            &sse::failure_message(&data),
-        ))),
+        "response.completed" => Ok(FoldResult::Completed(
+            data.get_mut("response")
+                .map(Value::take)
+                .unwrap_or_default(),
+        )),
+        "response.incomplete" => Err(ImageUpstreamError::Upstream("上游生图未完成".into())),
+        "response.failed" | "error" => Err(ImageUpstreamError::Upstream("上游生图失败".into())),
         _ => Ok(FoldResult::Continue),
     }
 }
@@ -316,14 +270,17 @@ async fn read_image_sse(
     let mut parser = SseParser::new_with_max_buffer(IMAGE_SSE_MAX_BUFFERED_BYTES);
     let mut upstream_stream = response.bytes_stream();
     let mut by_index: BTreeMap<i64, Value> = BTreeMap::new();
-    let mut text_acc = String::new();
     let mut completed: Option<Value> = None;
+    let mut remaining = IMAGE_SSE_MAX_TOTAL_BYTES;
 
     'outer: loop {
         match upstream_stream.next().await {
             Some(Ok(chunk)) => {
+                remaining = remaining
+                    .checked_sub(chunk.len())
+                    .ok_or_else(|| ImageUpstreamError::Upstream("生图响应总量超限".into()))?;
                 for item in parser.push(&chunk) {
-                    match fold_event(item, &mut by_index, &mut text_acc)? {
+                    match fold_event(item, &mut by_index)? {
                         FoldResult::Continue => {}
                         FoldResult::Completed(resp) => {
                             completed = Some(resp);
@@ -334,15 +291,12 @@ async fn read_image_sse(
                     }
                 }
             }
-            Some(Err(e)) => {
-                return Err(ImageUpstreamError::Upstream(format!(
-                    "读取上游响应失败: {}",
-                    sanitize_error_message(&e.without_url().to_string())
-                )));
+            Some(Err(_)) => {
+                return Err(ImageUpstreamError::Upstream("读取生图响应失败".into()));
             }
             None => {
                 for item in parser.finish() {
-                    match fold_event(item, &mut by_index, &mut text_acc)? {
+                    match fold_event(item, &mut by_index)? {
                         FoldResult::Continue => {}
                         FoldResult::Completed(resp) => {
                             completed = Some(resp);
@@ -356,30 +310,33 @@ async fn read_image_sse(
         }
     }
 
-    build_outcome_from_parts(completed, &by_index, &text_acc)
+    build_outcome_from_parts(completed, &by_index)
 }
 
-fn item_dedup_key(item: &Value, index_key: &str) -> String {
-    item["id"]
-        .as_str()
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| format!("id:{s}"))
-        .unwrap_or_else(|| format!("key:{index_key}"))
-}
-
-fn to_upstream_image(item: &Value) -> Option<ImageUpstreamImage> {
-    let b64 = item["result"].as_str()?.trim().to_string();
-    if b64.is_empty() {
+fn to_upstream_image(item: &Value, b64: &str) -> Option<ImageUpstreamImage> {
+    let bytes = STANDARD.decode(b64).ok()?;
+    let (width, height) = image_dimensions(&bytes);
+    if width == 0 || height == 0 {
         return None;
     }
+    let (ext, mime) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && &bytes[12..16] == b"IHDR" {
+        ("png", "image/png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        ("jpg", "image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        ("gif", "image/gif")
+    } else if bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        ("webp", "image/webp")
+    } else {
+        return None;
+    };
     Some(ImageUpstreamImage {
-        b64,
+        bytes,
+        width,
+        height,
+        ext,
+        mime,
         revised_prompt: item["revised_prompt"]
-            .as_str()
-            .unwrap_or("")
-            .trim()
-            .to_string(),
-        output_format: item["output_format"]
             .as_str()
             .unwrap_or("")
             .trim()
@@ -391,67 +348,39 @@ fn to_upstream_image(item: &Value) -> Option<ImageUpstreamImage> {
 fn build_outcome_from_parts(
     completed: Option<Value>,
     by_index: &BTreeMap<i64, Value>,
-    text_acc: &str,
 ) -> Result<ImageUpstreamOutcome, ImageUpstreamError> {
-    let mut images: Vec<ImageUpstreamImage> = Vec::new();
-    let mut seen_keys: HashSet<String> = HashSet::new();
-    let mut seen_b64: HashSet<String> = HashSet::new();
-
-    for (idx, item) in by_index {
+    let output = completed
+        .as_ref()
+        .and_then(|resp| resp["output"].as_array())
+        .into_iter()
+        .flatten();
+    let mut images = Vec::new();
+    let mut invalid_images = 0;
+    let mut seen_ids: HashSet<&str> = HashSet::new();
+    let mut seen_b64: HashSet<&str> = HashSet::new();
+    for item in by_index.values().chain(output) {
         if item["type"].as_str() != Some("image_generation_call") {
             continue;
         }
-        let key = item_dedup_key(item, &idx.to_string());
-        if seen_keys.contains(&key) {
+        let id = item["id"].as_str().filter(|id| !id.trim().is_empty());
+        let raw = item["result"].as_str().unwrap_or_default().trim();
+        let b64 = raw.split_once(";base64,").map_or(raw, |(_, s)| s.trim());
+        if id.is_some_and(|key| seen_ids.contains(key)) || seen_b64.contains(b64) {
             continue;
         }
-        if let Some(img) = to_upstream_image(item)
-            && seen_b64.insert(img.b64.clone())
-        {
-            seen_keys.insert(key);
-            images.push(img);
-        }
-    }
-
-    if let Some(resp) = &completed
-        && let Some(output) = resp["output"].as_array()
-    {
-        for (i, item) in output.iter().enumerate() {
-            if item["type"].as_str() != Some("image_generation_call") {
-                continue;
-            }
-            let key = item_dedup_key(item, &format!("out:{i}"));
-            if seen_keys.contains(&key) {
-                continue;
-            }
-            if let Some(img) = to_upstream_image(item)
-                && seen_b64.insert(img.b64.clone())
-            {
-                seen_keys.insert(key);
-                images.push(img);
-            }
-        }
-    }
-
-    if images.is_empty() {
-        let text_from_resp = completed.as_ref().map(sse::output_text).unwrap_or_default();
-        let preview = if !text_from_resp.trim().is_empty() {
-            text_from_resp
+        if let Some(image) = to_upstream_image(item, b64) {
+            seen_ids.extend(id);
+            seen_b64.insert(b64);
+            images.push(image);
         } else {
-            text_acc.to_string()
-        };
-        let preview_trimmed: String = preview
-            .trim()
-            .chars()
-            .take(TEXT_PREVIEW_MAX_CHARS)
-            .collect();
-        if preview_trimmed.is_empty() {
-            return Err(ImageUpstreamError::Upstream("上游未返回图片".to_string()));
+            invalid_images += 1;
         }
-        return Err(ImageUpstreamError::Upstream(format!(
-            "上游未返回图片: {}",
-            sanitize_error_message(&preview_trimmed)
-        )));
+    }
+    if images.is_empty() {
+        if invalid_images > 0 {
+            return Err(ImageUpstreamError::Upstream("上游图片数据无效".into()));
+        }
+        return Err(ImageUpstreamError::Upstream("上游未返回图片".into()));
     }
 
     let mut input_tokens = 0u64;
@@ -471,6 +400,7 @@ fn build_outcome_from_parts(
 
     Ok(ImageUpstreamOutcome {
         images,
+        invalid_images,
         input_tokens,
         output_tokens,
         account_label: String::new(),
@@ -565,8 +495,7 @@ mod tests {
     }
 
     fn tiny_png_b64() -> String {
-        use base64::Engine as _;
-        base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n00000000")
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".into()
     }
 
     fn done_sse(id: &str, idx: i64, b64: &str) -> String {
@@ -591,6 +520,57 @@ mod tests {
                 }
             })
         )
+    }
+
+    #[tokio::test]
+    async fn invalid_images_are_not_counted_as_success() {
+        let tmp = TempDir(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        std::fs::create_dir_all(&tmp.0).unwrap();
+        let app = axum::Router::new().route(
+            "/responses",
+            post(|| async {
+                let mut events = done_sse("bad", 0, "not-base64");
+                events.push_str(&done_sse("text", 1, "SGVsbG8="));
+                events.push_str(&done_sse("short", 2, "iVBORw0KGgo="));
+                events.push_str(&completed_sse_empty_output());
+                events
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/responses", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let svc = build_mock_service(&tmp.0, &url, vec![("t".into(), None, "plus")]);
+        let result = svc
+            .generate_image_upstream(&sample_job("无效图片"), &[])
+            .await;
+        server.abort();
+        assert!(result.is_err());
+        let account = &svc.store.list()[0];
+        assert_eq!(account.stats.success_requests, 0);
+        assert_eq!(account.stats.error_requests, 1);
+    }
+
+    #[tokio::test]
+    async fn malformed_completed_payload_does_not_panic() {
+        let end = "event: response.completed\ndata: []\n\n";
+        let empty = axum::http::Response::new(end);
+        assert!(read_image_sse(empty.into()).await.is_err());
+        let events = done_sse("ok", 0, &tiny_png_b64()) + end;
+        let response = axum::http::Response::new(events);
+        let outcome = read_image_sse(response.into()).await.unwrap();
+        assert_eq!(outcome.images.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn valid_images_survive_bad_siblings_and_eof() {
+        let png = tiny_png_b64();
+        let mut events = done_sse("bad", 0, "SGVsbG8=");
+        events.push_str(&done_sse("ok", 1, &png));
+        let data_url = format!("data:image/png;base64,{png}");
+        events.push_str(&done_sse("copy", 2, &data_url));
+        let response = axum::http::Response::new(events);
+        let outcome = read_image_sse(response.into()).await.unwrap();
+        assert_eq!(outcome.images.len(), 1);
     }
 
     #[tokio::test]
@@ -728,7 +708,9 @@ mod tests {
         let app = axum::Router::new().route(
             "/responses",
             post(|| async move {
-                let big_b64 = "A".repeat(9 * 1024 * 1024); // 9MB base64
+                let mut png = STANDARD.decode(tiny_png_b64()).unwrap();
+                png.resize(9 * 1024 * 1024 / 4 * 3, 0);
+                let big_b64 = STANDARD.encode(png);
                 let raw = format!(
                     "event: response.output_item.done\r\ndata: {}\r\n\r\ndata: {}\r\n\r\n",
                     json!({"type":"response.output_item.done","output_index":0,"item":{"id":"big","type":"image_generation_call","result":big_b64}}),
@@ -763,7 +745,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(outcome.images.len(), 1);
-        assert_eq!(outcome.images[0].b64.len(), 9 * 1024 * 1024);
+        assert_eq!(outcome.images[0].bytes.len(), 9 * 1024 * 1024 / 4 * 3);
     }
 
     #[tokio::test]
@@ -1046,7 +1028,8 @@ mod tests {
             .generate_image_upstream(&sample_job("工具模型不支持"), &[])
             .await
             .unwrap_err();
-        assert!(err.user_message().contains("gpt-image-2"));
+        assert!(err.user_message().contains("HTTP 400"));
+        assert!(!err.user_message().contains("gpt-image-2"));
         assert_eq!(
             calls.load(Ordering::SeqCst),
             1,
@@ -1079,7 +1062,13 @@ mod tests {
             .generate_image_upstream(&sample_job("流内失败"), &[])
             .await
             .unwrap_err();
-        assert!(err2.user_message().contains("policy violation detail"));
+        assert_eq!(err2.user_message(), "上游生图失败");
+        assert!(svc2.store.list().iter().all(|a| {
+            !a.last_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("policy violation detail")
+        }));
         assert_eq!(
             calls.load(Ordering::SeqCst),
             before + 1,
@@ -1167,8 +1156,30 @@ mod tests {
         assert_eq!(stale.stats.error_requests, 1);
     }
 
+    #[tokio::test]
+    async fn stream_errors_and_empty_output_do_not_echo_content() {
+        let marker = "private-fixture";
+        for event in [
+            json!({"type":"error","message":marker}),
+            json!({"type":"response.incomplete","response":{"incomplete_details":{"reason":marker}}}),
+            json!({"type":"response.output_text.delta","delta":marker}),
+            json!({"type":"response.completed","response":{"output":[
+                {"type":"message","content":[{"type":"output_text","text":marker}]}
+            ]}}),
+        ] {
+            let response = axum::http::Response::new(format!("data: {event}\n\n"));
+            let error = read_image_sse(response.into()).await.unwrap_err();
+            assert!(!error.user_message().contains(marker));
+        }
+    }
+
     #[test]
     fn unsupported_model_regex_only_matches_exact_template() {
+        let echoed = json!({
+            "error": {"message": "invalid size"},
+            "input": "The 'gpt-5.6-luna' model is not supported"
+        });
+        assert_eq!(codex_unsupported_model_from_body(&echoed.to_string()), None);
         assert_eq!(
             codex_unsupported_model_from_body(
                 r#"{"error":{"message":"The 'gpt-5.6-luna' model is not supported when using Codex"}}"#

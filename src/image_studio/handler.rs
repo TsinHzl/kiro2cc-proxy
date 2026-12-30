@@ -73,6 +73,20 @@ fn guard(state: &AdminState, is_generate: bool) -> Result<(), Box<Response>> {
     .map_err(|(status, msg)| Box::new(error_response(status, msg)))
 }
 
+/// 在提取 JSON、路径和查询参数前检查；处理函数保留复核，以覆盖读取期间的开关变化。
+pub(crate) async fn check_access(
+    State(state): State<AdminState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let generate =
+        request.method() == axum::http::Method::POST && request.uri().path().ends_with("/jobs");
+    if let Err(response) = guard(&state, generate) {
+        return *response;
+    }
+    next.run(request).await
+}
+
 fn svc(state: &AdminState) -> Result<&std::sync::Arc<ImageStudioService>, Box<Response>> {
     state.image_studio.as_ref().ok_or_else(|| {
         Box::new(error_response(
@@ -194,6 +208,31 @@ pub(crate) async fn update_template(
         Ok(Some(template)) => Json(json!({ "template": template })).into_response(),
         Ok(None) => error_response(StatusCode::NOT_FOUND, "模板不存在"),
         Err(e) => map_service_err(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FavoriteUpdate {
+    favorite: bool,
+}
+
+pub(crate) async fn set_favorite(
+    State(state): State<AdminState>,
+    Path(id): Path<u64>,
+    Json(req): Json<FavoriteUpdate>,
+) -> Response {
+    if let Err(r) = guard(&state, false) {
+        return *r;
+    }
+    let store = match svc(&state) {
+        Ok(s) => &s.store,
+        Err(r) => return *r,
+    };
+    match run_blocking_io(|| store.set_favorite(id, req.favorite)) {
+        Ok(Some(template)) => Json(json!({ "template": template })).into_response(),
+        Ok(None) => error_response(StatusCode::NOT_FOUND, "模板不存在"),
+        Err(e) => map_store_err(e),
     }
 }
 
@@ -325,7 +364,7 @@ pub(crate) async fn get_asset_file(
     let Some((asset, path)) = run_blocking_io(|| store.get_asset(&asset_id)) else {
         return error_response(StatusCode::NOT_FOUND, "图片不存在");
     };
-    let bytes = match tokio::fs::read(&path).await {
+    let bytes = match run_blocking_io(|| store.read_asset(&path)) {
         Ok(b) => b,
         Err(error) => return asset_read_error(error),
     };
@@ -356,7 +395,7 @@ pub(crate) async fn get_asset_file(
             ),
             (
                 header::CACHE_CONTROL,
-                HeaderValue::from_static("private, max-age=3600"),
+                HeaderValue::from_static("private, no-store"),
             ),
             (
                 header::X_CONTENT_TYPE_OPTIONS,
@@ -620,6 +659,83 @@ mod tests {
         assert_eq!(res.status(), StatusCode::OK);
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn favorite_updates_only_the_latest_template() {
+        if run_in_child("favorite_updates_only_the_latest_template") {
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("studio-fav-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let (state, studio) = make_state("test-pw", &tmp);
+        let mut input = TemplateUpsert {
+            prompt: "旧正文".into(),
+            ..Default::default()
+        };
+        let id = studio.create_template(&input).unwrap().id;
+        input.prompt = "最新正文".into();
+        studio.update_template(id, &input).unwrap();
+        studio.store.increment_template_usage(id);
+        let app = crate::admin::create_admin_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let url = format!("http://{addr}/image-studio/templates/{id}/favorite");
+        let client = reqwest::Client::new();
+        let put = || client.put(&url).json(&json!({"favorite": true}));
+        crate::codex::set_enabled(true);
+        assert_eq!(put().send().await.unwrap().status(), 401);
+        let response = put().header("x-api-key", "test-pw").send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        let saved = studio.store.get_template(id).unwrap();
+        assert!(saved.favorite);
+        assert_eq!(saved.prompt, "最新正文");
+        assert_eq!(saved.usage_count, 1);
+        server.abort();
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[tokio::test]
+    async fn gate_precedes_invalid_job_parameters() {
+        if run_in_child("gate_precedes_invalid_job_parameters") {
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("studio-gate-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let (state, _) = make_state("test-pw", &tmp);
+        let app = crate::admin::create_admin_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!(
+            "http://{}/image-studio/jobs",
+            listener.local_addr().unwrap()
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = reqwest::Client::new();
+        let invalid = || {
+            client
+                .post(&url)
+                .header("content-type", "application/json")
+                .body("{")
+        };
+        crate::codex::set_enabled(false);
+        assert_eq!(invalid().send().await.unwrap().status(), 401);
+        let post = || invalid().header("x-api-key", "test-pw").send();
+        assert_eq!(post().await.unwrap().status(), 403);
+        let query = client
+            .get(format!("{url}?page=bad"))
+            .header("x-api-key", "test-pw")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(query.status(), 403);
+        crate::codex::set_enabled(true);
+        crate::redact::set_redact_secrets(true);
+        assert_eq!(post().await.unwrap().status(), 503);
+        crate::redact::set_redact_secrets(false);
+        assert_eq!(post().await.unwrap().status(), 400);
+        server.abort();
+        std::fs::remove_dir_all(tmp).unwrap();
     }
 
     #[tokio::test]

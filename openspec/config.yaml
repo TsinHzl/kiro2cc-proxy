@@ -1,5 +1,5 @@
 # openspec/config.yaml
-# 由 /opsx:init 自动生成。可手动编辑以调整约束注入内容。
+# 由 /openspec-init 自动生成。可手动编辑以调整约束注入内容。
 # context 和 rules 在所有 OpenSpec artifact 生成步骤中作为约束条件注入，
 # 不是模板内容，不得直接复制到 artifact 输出文件中。
 
@@ -7,16 +7,17 @@ schema: spec-driven
 
 context: |
   Tech stack: Rust 2024；axum 0.8、tokio 1、hyper 1、reqwest 0.12、serde、tracing、parking_lot、rust-embed 8、tiktoken-rs 0.12、crc32fast 1；React 18.3、TypeScript 5.6、Vite 5.4、Tailwind 3.4、TanStack Query 5
-  Package manager: Cargo（Cargo.toml / Cargo.lock）；CI 使用 Node.js 22，管理端用 pnpm 9，用户端用 npm
-  Architecture: 客户端协议与上游账号池分离。四个推理入口先按原始模型名判断是否直连 Codex，否则走 Kiro。客户端 API Key 与管理密码不是同一种凭据。
+  Package manager: Cargo（Cargo.toml / Cargo.lock）；CI 使用 Rust stable、Node.js 22、Python 3，管理端用 pnpm 9，用户端用 npm
+  Architecture: 客户端协议决定报文格式，API Key 绑定决定推理账号池。未绑定默认走 Kiro，直连 Codex 必须显式绑定；同名模型不跨池。管理端生图用管理密码和 Codex 账号池，不经过客户端推理分流。
   Source layout:
     src/main.rs、src/http_server.rs — 共享状态、路由挂载、维护任务与有界停机
     src/anthropic/ — 鉴权、Messages 入口、Kiro 请求转换、WebSearch 桥接及 SSE 状态机
     src/openai/ — Chat / Responses 未直连时转换为 Messages，调用 post_messages_inner，再转回客户端协议
-    src/codex/ — 模型分流、独立账号池、OAuth、上游请求、三种协议适配与管理接口
+    src/codex/ — 按 Key 和原始模型校验路由、独立账号池、OAuth、三种协议适配、官方统计与生图上游
+    src/image_studio/ — 管理端生图门控、任务队列、模板与历史索引、图片存储和删除重试
     src/kiro/ — provider/ 发送与重试、token_manager/ 刷新与调度、parser/ 解码 AWS Event Stream、endpoint.rs 隔离限流桶
     src/cache/、src/token.rs — select_final_usage 四层降级、断点模拟与 BPE 计数
-    src/model/、src/redact/ — 配置、API Key、用量、系统提示词、会话及隐私脱敏
+    src/model/、src/redact/ — 配置、API Key、用量、客户端 Token 上报比例、系统提示词、会话及隐私脱敏
     src/admin/、src/user/ — 管理端和用户端 API；src/admin_ui/、src/user_ui/ 嵌入 web-ui 下两套前端的 dist
   Test framework: Rust 模块内 #[cfg(test)] 及模块 tests/ 子目录；管理端 node --test；Python 3 发布脚本测试与主题对比度检查
   Target platform: macOS（arm64/x64）、Windows x64、Linux、Docker
@@ -26,22 +27,28 @@ rules:
   specs:
     - 使用 WHEN/THEN 场景格式描述可观测行为变化（协议转换、状态流转、错误响应码）
     - 涉及 Kiro 私有协议时说明 AWS Event Stream 的 CRC32 校验、字段类型、null 容忍度和异常帧处理
-    - 推理接口变更说明受影响的协议与上游；区分 /v1/messages 和 /cc/v1/messages 的 Kiro 流式 300s deadline
-    - 调度变更覆盖 Kiro 的 priority / balanced、重试上限与账号 × 端点的 429 隔离，或 Codex 开关、模型命中、账号可用性与 Key 绑定
+    - 推理与模型发现按 Key 覆盖未绑定、单池绑定和历史混绑；区分模型越权 403、Codex 不可用 503 与模型列表为空
+    - 区分 Kiro HTTP 总超时、upstreamReadTimeoutSecs 读空闲超时和 /cc/v1/messages 的 Kiro 流式 300 秒截止时间；非法工具参数区分非流式 502 与流内错误
+    - 调度变更覆盖 priority / balanced、粘性绑定、重试上限；区分刷新 429、账号级 429 和按账号与端点隔离的 429
+    - 涉及生图时说明管理鉴权、Codex 开关、脱敏与存储状态的检查顺序，以及任务终态、有效图片判定和账号记账
     - 涉及统计时区分 Kiro credits、Codex 本地美元估算和官方工作区数据；本地自然日按北京时间，官方日汇总按 UTC
     - 改动 history[0] 相关逻辑（系统提示、agentContinuationId 派生）须说明对 prompt cache 稳定性的影响
   tasks:
     - 按可独立验证的模块拆分任务；Rust 使用 cargo check 和相关 cargo test，协议转换、帧解析及流式变更须有对应测试
     - 涉及账号池或 provider 时验证绑定、刷新、故障转移和最终账号的用量归属；持久化变更覆盖旧数据加载与编号防复用
+    - 生图回归使用临时目录和模拟上游；存储变更验证异常索引不触发清理、删除失败重试和重启恢复，前端变更验证重复提交、参考图可见性及缓存释放
     - 管理端、用户端和后端分别验证；管理端运行 pnpm build、pnpm test、pnpm check:contrast，用户端运行 npm run build
     - 前端遵循 DESIGN.md，管理端中英文同步，验证窄屏与至少 1024px 桌面布局
     - 新增配置同步 config.example.json；配置、模型映射或端点变更核对 README.md、README.en.md、使用指南和管理端内置文档
   design:
     - 优先复用已有 axum extractor / middleware 模式，不引入新框架
     - 优先复用已有依赖，不新增外部 crate；IP 归属地由 src/model/geo.rs 查询本地 XDB
-    - 状态共享通过 Arc<T> 传递，禁止全局 static mut
-    - async 函数优先，阻塞操作必须放入 tokio::task::spawn_blocking
+    - 状态通过 Arc<T> 共享，禁止全局 static mut；管理端测试连接与推理复用同一 KiroProvider，退避前释放并发许可
+    - 优先异步 I/O；同步磁盘操作沿用 src/common/fs.rs 的 run_blocking_io 或 tokio::task::spawn_blocking，不跨 await 持有同步锁
     - Rust 变更须通过 cargo fmt --all -- --check 和 cargo clippy --all-targets
     - 明确开关默认值、环境变量覆盖和热更新边界；以 src/model/config.rs 和 src/main.rs 为准
-    - 保持客户端与管理端鉴权边界；仅绑定 Codex 的 Key 不得回退至 Kiro，启用脱敏时不支持脱敏的直连路径必须拒绝转发
+    - 管理密码与客户端 Key 分离；只有 codex::route 返回 Ok(None) 才能进入 Kiro，绑定候选耗尽不得放宽为全池
+    - 任一脱敏开关开启时禁止 Codex 直连推理与新生图请求；生图出队和重发前复核，错误信息不得回显上游原文
+    - 生图先校验完整索引再恢复和清理；删除意图与任务索引一起落盘，鉴权图片不得跨会话复用
     - Kiro 断点缓存按 API Key 与映射后模型隔离，成功后提交；本地模拟值不代表上游真实成本
+    - 区分客户端 clientTokenScale 与代理计费；思考控制的文本标签和原生 adaptive 字段不得叠加

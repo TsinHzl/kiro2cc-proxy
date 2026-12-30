@@ -38,7 +38,11 @@ export function CodexUsageDialog({ account, onClose }: Props) {
   const visual = codexStatusVisual(account.status)
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-      <DialogContent className="credential-dialog flex max-h-[90dvh] max-w-[940px] flex-col gap-0 overflow-hidden p-0 sm:p-0" aria-describedby={undefined}>
+      <DialogContent
+        overlayClassName="backdrop-blur-none"
+        className="credential-dialog flex max-h-[90dvh] max-w-[940px] flex-col gap-0 overflow-hidden p-0 sm:p-0"
+        aria-describedby={undefined}
+      >
         <DialogTitle className="truncate px-5 py-4 pr-12">{t('usageDetail.title')}</DialogTitle>
         <div className="min-h-0 overflow-y-auto bg-surface-2 p-3 sm:p-5">
           <div className="rounded-lg bg-surface shadow-panel">
